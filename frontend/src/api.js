@@ -5,7 +5,10 @@
  * means the session is over — expired, signed out elsewhere, or the
  * login was switched off — and the app goes back to the sign-in screen.
  */
-const BASE = '/api';
+// Locally the API is /api on the same address (Vite proxies it). Deployed,
+// the frontend (Vercel) and the API (Render) live on different addresses:
+// VITE_API_URL names the API's, e.g. https://ajpower-api.onrender.com
+const BASE = `${(import.meta.env.VITE_API_URL || '').replace(/\/$/, '')}/api`;
 
 export class ApiError extends Error {
   constructor(status, body) {

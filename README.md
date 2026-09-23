@@ -82,6 +82,22 @@ item master there, exactly as it does locally.
 
 `backend/.env` holds the password and is never committed.
 
+## Deploy it (trial): Render + Vercel + Aiven
+
+**API on Render.** Render → New → Blueprint → this repo. It reads
+`render.yaml`: free plan, Singapore (next to the Aiven database), root
+`backend`, `npm start`. Fill in `DB_PASSWORD` (and a `TRIAL_PASSWORD`)
+when asked. The first start builds the tables on Aiven if they are not
+there. The free plan sleeps after 15 idle minutes and takes about a
+minute to wake; a free monitor (e.g. UptimeRobot) calling
+`https://<your-api>.onrender.com/health` every 10 minutes keeps it awake.
+
+**Frontend on Vercel.** New project → this repo → Root Directory
+`frontend` (Vite is detected). Add the environment variable
+`VITE_API_URL` = the Render address, e.g.
+`https://ajpower-api.onrender.com`, then deploy. `frontend/vercel.json`
+makes a refresh on any page (e.g. `/indents/3`) load the app.
+
 ## Other commands
 
 ```bash
