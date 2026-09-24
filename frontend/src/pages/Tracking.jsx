@@ -104,8 +104,9 @@ function SitePicker({ value, onChange, label = 'Site', allLabel = 'Every site' }
 }
 
 // in and out are directions, not good and bad: no status colour here
-const KIND_IN = { GRN: true, DC_IN: true, RETURN: true };
+const KIND_IN = { GRN: true, DC_IN: true, RETURN: true, OPENING: true };
 const KIND_WORD = {
+  OPENING: 'Opening stock',
   GRN: 'Received from supplier', DC_IN: 'Received off a challan', DC_OUT: 'Dispatched',
   ISSUE: 'Issued to worker', RETURN: 'Taken back from worker', ADJUST: 'Adjusted',
 };

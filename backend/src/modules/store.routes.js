@@ -510,6 +510,23 @@ router.get('/document/:refType/:refId', wrap(async (req, res) => {
     });
   }
 
+  // what the store held when the system started, read as one document
+  if (refType === 'OPENING') {
+    const lines = await many(
+      `SELECT item_code, item_name, uom, make_name, qty, rate, value AS line_value, moved_on, site_name
+         FROM v_stock_movement WHERE kind = 'OPENING' AND site_id = ? ORDER BY item_name`, [refId]);
+    if (!lines.length) throw notFound('No opening stock for that store');
+    return res.json({
+      refType, refId: Number(refId), docNo: lines[0] && 'Opening stock', kind: 'Opening stock',
+      date: lines[0].moved_on, from: 'Stock held when the system started', to: lines[0].site_name,
+      state: 'IN_STOCK', direction: 'IN',
+      totals: { lines: lines.length, qty: lines.reduce((t, l) => t + Number(l.qty), 0),
+        value: lines.reduce((t, l) => t + Number(l.line_value), 0) },
+      lines,
+      href: null,
+    });
+  }
+
   throw badRequest('That is not a document this screen can open');
 }));
 

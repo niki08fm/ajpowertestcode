@@ -853,6 +853,7 @@ function ItemCard({ itemId, onClose }) {
    Movement, read as documents.
    =================================================================== */
 const KIND = {
+  OPENING: 'Opening stock',
   GRN: 'Received from supplier (GRN)',
   DC_OUT: 'Dispatched on a delivery challan',
   DC_IN: 'Received off a delivery challan',
@@ -900,13 +901,15 @@ export function DocPeek({ doc, onClose }) {
   }
   const st = dcState(data.state);
   const isDc = data.refType === 'DC';
+  // opening stock is not bought against an order: show what it is worth
+  const isOpening = data.refType === 'OPENING';
 
   return (
     <Modal wide title={data.docNo} sub={`${data.kind} · ${dmy(data.date)}`}
       onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose}>Close</button>
-        <Link className="btn pri" to={data.href}>Open the full document</Link>
+        {data.href && <Link className="btn pri" to={data.href}>Open the full document</Link>}
       </>}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12,
         flexWrap: 'wrap' }}>
@@ -936,6 +939,7 @@ export function DocPeek({ doc, onClose }) {
         {isDc
           ? <Stat n={qty(data.totals.inTransit)} label="units not yet received at site" one="unit not yet received at site" />
           : null}
+        {isOpening && <Stat n={money(data.totals.value)} label="value, before GST" />}
       </div>
 
       <div className="tw" style={{ maxHeight: 400, overflowY: 'auto' }}>
@@ -946,7 +950,8 @@ export function DocPeek({ doc, onClose }) {
               <th className="rt">{isDc ? 'Dispatched' : 'Received'}</th>
               {isDc
                 ? <><th className="rt">Received at site</th><th className="rt">On the road</th></>
-                : <th className="rt">Ordered</th>}
+                : isOpening ? <><th className="rt">Rate</th><th className="rt">Value</th></>
+                  : <th className="rt">Ordered</th>}
             </tr>
           </thead>
           <tbody>
@@ -962,6 +967,11 @@ export function DocPeek({ doc, onClose }) {
                     <td className="rt mono">
                       {Number(l.in_transit_qty) ? qty(l.in_transit_qty) : '—'}
                     </td>
+                  </>
+                ) : isOpening ? (
+                  <>
+                    <td className="rt mono">{money(l.rate)}</td>
+                    <td className="rt mono">{money(l.line_value)}</td>
                   </>
                 ) : (
                   <td className="rt mono">{qty(l.ordered_qty)}</td>

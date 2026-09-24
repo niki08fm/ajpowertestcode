@@ -334,6 +334,7 @@ export function SiteStock() {
 }
 
 const MOVE_WHY = {
+  OPENING: 'Opening stock',
   DC_IN: 'Received off a delivery challan',
   GRN: 'Received straight from a supplier',
   ISSUE: 'Issued to a worker',

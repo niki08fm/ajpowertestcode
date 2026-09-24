@@ -11,6 +11,7 @@ const path = require('path');
 const mysql = require('mysql2/promise');
 const env = require('./../config/env');
 const password = require('../lib/password');
+const { openingStock } = require('./openingStock');
 const { plural } = require('../lib/words');
 
 const files = (dir) =>
@@ -86,6 +87,9 @@ async function setup({ fresh = false, quiet = false } = {}) {
     }
     say(`  ${plural(nopass.length, 'login')} given the trial password "${env.trialPassword}"`);
   }
+
+  // the central store's opening stock, the first time only
+  await openingStock(conn, say);
 
   await conn.end();
 }
