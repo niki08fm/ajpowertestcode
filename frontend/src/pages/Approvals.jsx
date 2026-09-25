@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
-import { api, money, dmy, plural } from '../api';
+import { api, money, dmy, plural, withBranch } from '../api';
 import {
   useApi, Card, Field, Empty, Loading, ErrorNote, Modal, Stat, useToast, Status, Code,
 } from '../components/ui';
@@ -98,12 +98,16 @@ const ageTone = (d) => (d >= 3 ? 'attention' : 'neutral');
 const ageWord = (d) => (d === 0 ? 'Today' : plural(d, 'day'));
 
 export function Approvals() {
-  const { refreshApprovals, access } = useApp();
+  const { refreshApprovals, access, branchId, branchName } = useApp();
+  // an overseer's picker narrows the inbox to one branch; everyone else
+  // sees everything routed to them
+  const bId = access?.overseer ? branchId : null;
   // what has gone wrong, shown to the people who oversee before anything else
-  const alerts = useApi(access?.overseer ? '/alerts' : null, [access?.overseer]);
+  const alerts = useApi(access?.overseer ? withBranch('/alerts', bId) : null, [access?.overseer, bId]);
   const [type, setType] = useState('');
   const [deciding, setDeciding] = useState(null);   // { row, decision }
-  const { data, error, loading, reload } = useApi(`/approvals${type ? `?type=${type}` : ''}`, [type]);
+  const { data, error, loading, reload } = useApi(
+    withBranch(`/approvals${type ? `?type=${type}` : ''}`, bId), [type, bId]);
 
   const done = () => { setDeciding(null); reload(); refreshApprovals?.(); };
   const me = data?.me;
@@ -111,7 +115,7 @@ export function Approvals() {
   return (
     <>
       <PageHead title="Waiting on me"
-        sub={`Everything routed to ${me ? me.name : 'you'} by name, from every branch. Oldest first.`}
+        sub={`Everything routed to ${me ? me.name : 'you'} by name, ${bId ? `in ${branchName}` : 'from every branch'}. Oldest first.`}
         actions={<button className="btn" onClick={reload}><Icon name="refresh" size={14} />Refresh</button>} />
       <div className="page-body">
         {error && <ErrorNote error={error} onRetry={reload} />}
@@ -278,8 +282,11 @@ function Decide({ row, decision, onClose, onDone }) {
 
 /** What I have decided, read back from each document's own history. */
 export function Decided() {
+  const { access, branchId } = useApp();
+  const bId = access?.overseer ? branchId : null;
   const [days, setDays] = useState(60);
-  const { data, error, loading, reload } = useApi(`/approvals/decided?days=${days}`, [days]);
+  const { data, error, loading, reload } = useApi(
+    withBranch(`/approvals/decided?days=${days}`, bId), [days, bId]);
   const WORD = {
     APPROVED: ['done', 'Approved'], ACCEPTED: ['done', 'Accepted'],
     RETURNED: ['attention', 'Sent back'], REJECTED: ['stopped', 'Rejected'],

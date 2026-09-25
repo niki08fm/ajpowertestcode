@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { PageHead, useApp } from '../App';
-import { dmy, plural } from '../api';
+import { dmy, plural, withBranch } from '../api';
 import { useApi, Card, Empty, Loading, ErrorNote, Status } from '../components/ui';
 import { PrnLink } from '../components/StorePrn';
 
@@ -51,8 +51,10 @@ export function AlertList({ rows, compact }) {
 }
 
 export default function Alerts() {
-  const { refreshAlerts } = useApp();
-  const { data, error, loading, reload } = useApi('/alerts');
+  const { refreshAlerts, access, branchId } = useApp();
+  // an overseer's branch picker narrows them to one branch
+  const bId = access?.overseer ? branchId : null;
+  const { data, error, loading, reload } = useApi(withBranch('/alerts', bId), [bId]);
   const rows = data?.rows || [];
   return (
     <>

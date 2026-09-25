@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { api, canWrite, plural } from '../../api';
@@ -23,9 +23,11 @@ import {
  * to agree.
  */
 export default function Clients() {
-  const { branches } = useApp();
+  const { branches, branchId } = useApp();
   const [q, setQ] = useState('');
-  const [branch, setBranch] = useState('');
+  // starts on the branch the top bar is on; any branch can be chosen here
+  const [branch, setBranch] = useState(branchId ? String(branchId) : '');
+  useEffect(() => { setBranch(branchId ? String(branchId) : ''); }, [branchId]);
   // "Add a client" from search opens the form straight away
   const { state: navState } = useLocation();
   const [editing, setEditing] = useState(navState?.add ? {} : null);   // a client, or {} for new
@@ -47,7 +49,7 @@ export default function Clients() {
 
   return (
     <>
-      <PageHead title="Clients" sub="Who the work is for. One client belongs to one branch. This list ignores the branch picker."
+      <PageHead title="Clients" sub="Who the work is for. One client belongs to one branch. It follows the branch picker; choose Every branch below to see them all."
         actions={
           <>
             {rows.length ? <button className="btn" onClick={grab}>Download</button> : null}

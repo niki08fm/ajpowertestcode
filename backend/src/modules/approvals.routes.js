@@ -240,6 +240,11 @@ const shape = (r) => {
   };
 };
 
+// Management and the GM see every branch; the branch picker narrows
+// what they are shown to one. It only ever narrows: who may see and
+// decide what is still settled by the routing above.
+const branchOf = (q) => (q.branchId ? Number(q.branchId) : null);
+
 async function pending(me, type) {
   const types = type ? [type] : Object.keys(QUERIES);
   const rows = [];
@@ -258,10 +263,12 @@ async function pending(me, type) {
 router.get('/',
   validate(z.object({
     type: z.enum(['PRN', 'EXPENSE', 'PO', 'TRANSFER']).optional(),
+    branchId: z.coerce.number().int().positive().optional(),
   }), 'query'),
   wrap(async (req, res) => {
     const me = req.user ? await one(`SELECT id, name, department FROM users WHERE id = ?`, [req.user.id]) : null;
-    const rows = await pending(me, req.query.type);
+    const bId = branchOf(req.query);
+    const rows = (await pending(me, req.query.type)).filter((r) => !bId || Number(r.branch.id) === bId);
     const byType = {};
     for (const r of rows) byType[r.type] = (byType[r.type] || 0) + 1;
     res.json({
@@ -279,10 +286,13 @@ router.get('/',
 );
 
 /** The rail badge: just the count, cheaply. */
-router.get('/count', wrap(async (req, res) => {
-  const me = req.user ? await one(`SELECT id, name, department FROM users WHERE id = ?`, [req.user.id]) : null;
-  res.json({ waiting: (await pending(me)).length });
-}));
+router.get('/count',
+  validate(z.object({ branchId: z.coerce.number().int().positive().optional() }), 'query'),
+  wrap(async (req, res) => {
+    const me = req.user ? await one(`SELECT id, name, department FROM users WHERE id = ?`, [req.user.id]) : null;
+    const bId = branchOf(req.query);
+    res.json({ waiting: (await pending(me)).filter((r) => !bId || Number(r.branch.id) === bId).length });
+  }));
 
 /**
  * What I have decided.
@@ -295,7 +305,10 @@ router.get('/count', wrap(async (req, res) => {
  * document it is describing.
  */
 router.get('/decided',
-  validate(z.object({ days: z.coerce.number().int().min(1).max(365).default(60) }), 'query'),
+  validate(z.object({
+    days: z.coerce.number().int().min(1).max(365).default(60),
+    branchId: z.coerce.number().int().positive().optional(),
+  }), 'query'),
   wrap(async (req, res) => {
     if (!req.user) return res.json({ rows: [] });
     const me = req.user.id;
@@ -303,7 +316,7 @@ router.get('/decided',
 
     const chained = await many(
       `SELECT ac.doc_type AS type, ac.doc_id AS id, ac.doc_no,
-              COALESCE(s.name, br.name) AS site_name,
+              COALESCE(s.name, br.name) AS site_name, ac.branch_id,
               e.action, e.note, e.level, ac.levels, e.created_at,
               NULL AS amount
          FROM approval_chain_events e
@@ -315,14 +328,14 @@ router.get('/decided',
 
     const single = await many(
       `SELECT * FROM (
-         SELECT 'EXPENSE' AS type, x.id, x.doc_no, s.name AS site_name, e.action, e.note,
+         SELECT 'EXPENSE' AS type, x.id, x.doc_no, s.name AS site_name, s.branch_id, e.action, e.note,
                 1 AS level, 1 AS levels, e.amount, e.created_at
            FROM site_expense_events e JOIN site_expenses x ON x.id = e.expense_id
            JOIN sites s ON s.id = x.site_id
           WHERE e.user_id = ? AND e.action IN ('APPROVED','REJECTED','RETURNED','PARTIAL')
             AND e.created_at >= NOW() - INTERVAL ? DAY
          UNION ALL
-         SELECT 'TRANSFER', r.id, r.doc_no, f.name, e.action, e.note,
+         SELECT 'TRANSFER', r.id, r.doc_no, f.name, f.branch_id, e.action, e.note,
                 1, 1, NULL, e.created_at
            FROM tr_events e JOIN transfer_requests r ON r.id = e.tr_id
            JOIN sites f ON f.id = r.from_site_id
@@ -330,7 +343,9 @@ router.get('/decided',
             AND e.created_at >= NOW() - INTERVAL ? DAY
        ) x`, [me, days, me, days]);
 
+    const bId = branchOf(req.query);
     const rows = [...chained, ...single]
+      .filter((r) => !bId || Number(r.branch_id) === bId)
       .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))
       .slice(0, 200);
 

@@ -314,8 +314,9 @@ function Shell({ children }) {
   const [alertCount, setAlertCount] = useState(0);
   const refreshAlerts = useCallback(() => {
     if (!alerted) return;
-    api.get('/alerts/count').then((r) => setAlertCount(r.count)).catch(() => {});
-  }, [alerted]);
+    const b = access.overseer && branchSel !== 'ALL' ? `?branchId=${branchSel}` : '';
+    api.get(`/alerts/count${b}`).then((r) => setAlertCount(r.count)).catch(() => {});
+  }, [alerted, access.overseer, branchSel]);
   useEffect(() => {
     refreshAlerts();
     const t = setInterval(refreshAlerts, 60000);
@@ -355,8 +356,13 @@ function Shell({ children }) {
     }))
     : null), [planner, board.sites, board.boqs]);
 
-  const site = section.id === 'site' ? allSites.find((x) => x.id === siteId) : null;
-  const store = section.id === 'store' ? allStores.find((x) => x.id === storeId) : null;
+  // an overseer working in one branch sees that branch's sites and
+  // stores only: a site from another branch is put down, not shown
+  const inBranch = (bid) => !access.overseer || branchSel === 'ALL' || bid === branchSel;
+  const branchSites = allSites.filter((x) => inBranch(x.branch.id));
+  const branchStores = allStores.filter((x) => inBranch(x.branch_id));
+  const site = section.id === 'site' ? branchSites.find((x) => x.id === siteId) : null;
+  const store = section.id === 'store' ? branchStores.find((x) => x.id === storeId) : null;
   // A document opened from somewhere else (a PRN from Approvals, a GRN
   // from the register) is shown, not replaced by the site chooser — the
   // document already says which site it belongs to.
@@ -419,7 +425,7 @@ function Shell({ children }) {
           </div>
           <Scope section={section} site={site} store={store} branches={branches}
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore}
-            branchSel={branchSel} setBranch={setBranch} />
+            branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
           <button type="button" className="searchbtn" onClick={() => setCmdOpen(true)}>
             <span>Search or jump to…</span><span className="kbd">Ctrl K</span>
           </button>
@@ -438,7 +444,7 @@ function Shell({ children }) {
             {!reachable(sections, access, pathname)
               ? <NotYours home={sections[0]?.screens[0]?.to || '/'} />
               : choosing
-                ? <Chooser kind={section.id} sites={allSites} stores={allStores} branches={branches}
+                ? <Chooser kind={section.id} sites={branchSites} stores={branchStores} branches={branches}
                     onPick={(id) => (section.id === 'site' ? setSite(id) : setStore(id))} />
                 : children}
           </AppCtx.Provider>
@@ -457,8 +463,24 @@ function Shell({ children }) {
  * Approvals is routed to the person, so it says so rather than showing
  * a branch picker that changes nothing.
  */
-function Scope({ section, site, store, branches, allSites, allStores, setSite, setStore, branchSel, setBranch }) {
+function Scope({
+  section, site, store, branches, allSites, allStores, setSite, setStore, branchSel, setBranch, overseer,
+}) {
   if (section.scope === 'none') return null;
+  // Management and the GM see every branch, so the picker is on every
+  // screen they have: it narrows what they are shown to one branch
+  const branchPick = (
+    <>
+      <label className="scope-l" htmlFor="scope-branch">Branch</label>
+      <select id="scope-branch" value={branchSel ?? 'ALL'}
+        onChange={(e) => setBranch(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}>
+        <option value="ALL">All branches</option>
+        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </>
+  );
+  const shownBranches = overseer && branchSel !== 'ALL' ? branches.filter((b) => b.id === branchSel) : branches;
+  if (section.scope === 'person' && overseer) return <div className="scope">{branchPick}</div>;
   if (section.scope === 'person') {
     return (
       <div className="scope" title="Approvals are routed to you by name, from every branch">
@@ -468,12 +490,13 @@ function Scope({ section, site, store, branches, allSites, allStores, setSite, s
     );
   }
   if (section.id === 'site') {
-    if (!site) return null;
+    if (!site) return overseer ? <div className="scope">{branchPick}</div> : null;
     return (
       <div className="scope">
+        {overseer && branchPick}
         <label className="scope-l" htmlFor="scope-site">Site</label>
         <select id="scope-site" value={site.id} onChange={(e) => setSite(Number(e.target.value))}>
-          {branches.map((b) => {
+          {shownBranches.map((b) => {
             const here = allSites.filter((x) => x.branch.id === b.id);
             return here.length ? (
               <optgroup key={b.id} label={b.name}>
@@ -487,12 +510,13 @@ function Scope({ section, site, store, branches, allSites, allStores, setSite, s
     );
   }
   if (section.id === 'store') {
-    if (!store) return null;
+    if (!store) return overseer ? <div className="scope">{branchPick}</div> : null;
     return (
       <div className="scope">
+        {overseer && branchPick}
         <label className="scope-l" htmlFor="scope-store">Store</label>
         <select id="scope-store" value={store.id} onChange={(e) => setStore(Number(e.target.value))}>
-          {branches.map((b) => {
+          {shownBranches.map((b) => {
             const here = allStores.filter((x) => x.branch_id === b.id);
             return here.length ? (
               <optgroup key={b.id} label={b.name}>
@@ -507,16 +531,7 @@ function Scope({ section, site, store, branches, allSites, allStores, setSite, s
       </div>
     );
   }
-  return (
-    <div className="scope">
-      <label className="scope-l" htmlFor="scope-branch">Branch</label>
-      <select id="scope-branch" value={branchSel ?? 'ALL'}
-        onChange={(e) => setBranch(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}>
-        <option value="ALL">All branches</option>
-        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-      </select>
-    </div>
-  );
+  return <div className="scope">{branchPick}</div>;
 }
 
 /**
@@ -661,9 +676,10 @@ function Workspace({ user, access, signOut }) {
   // what is waiting on the signed-in person: the badge on Approvals
   const [approvalsWaiting, setApprovalsWaiting] = useState(0);
   const refreshApprovals = useCallback(() => {
-    api.get('/approvals/count').then((r) => setApprovalsWaiting(r.waiting))
+    const b = access.overseer && branchSel !== 'ALL' ? `?branchId=${branchSel}` : '';
+    api.get(`/approvals/count${b}`).then((r) => setApprovalsWaiting(r.waiting))
       .catch(() => setApprovalsWaiting(0));
-  }, []);
+  }, [access.overseer, branchSel]);
   useEffect(refreshApprovals, [refreshApprovals]);
 
   useEffect(() => {

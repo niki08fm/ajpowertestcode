@@ -38,6 +38,10 @@ async function alertsFor(req) {
   const role = req.user?.department;
   const scope = req.access?.siteIds || null;   // null: every site
   const out = [];
+  // each alert says which branch it is in, so the branch picker can
+  // narrow them the way it narrows everything else
+  const siteBranch = new Map((await many(`SELECT id, branch_id FROM sites`))
+    .map((s) => [Number(s.id), Number(s.branch_id)]));
 
   if (WHO.challans.includes(role)) {
     const dcs = await many(
@@ -63,6 +67,7 @@ async function alertsFor(req) {
           : `Dispatched from ${d.from_name} ${Math.floor(Number(d.hours_out) / 24)} day(s) ago · nothing entered by the site`,
         since: d.dispatched_at,
         link: `/challans/${d.dc_id}`,
+        branchId: siteBranch.get(Number(d.to_site_id)) || null,
       });
     }
   }
@@ -88,6 +93,7 @@ async function alertsFor(req) {
         since: r.needed_by,
         link: `/indents/${r.indent_id}`,
         indentId: r.indent_id,
+        branchId: siteBranch.get(Number(r.site_id)) || null,
       });
     }
   }
@@ -114,6 +120,7 @@ async function alertsFor(req) {
         since: r.needed_by,
         link: `/indents/${r.indent_id}`,
         indentId: r.indent_id,
+        branchId: siteBranch.get(Number(r.site_id)) || null,
       });
     }
   }
@@ -122,6 +129,7 @@ async function alertsFor(req) {
     const pos = await many(
       `SELECT po_id, doc_no, supplier_name, deliver_to_id, deliver_to_name, expected_date,
               ordered_qty, received_qty, pending_qty, receipt_state,
+              (SELECT po.branch_id FROM purchase_orders po WHERE po.id = v_po_status.po_id) AS branch_id,
               DATEDIFF(CURDATE(), expected_date) AS days_late,
               -- the projects it is buying for: the sites of the PRNs behind it
               (SELECT GROUP_CONCAT(DISTINCT i.site_id)
@@ -151,6 +159,7 @@ async function alertsFor(req) {
           + `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received`,
         since: p.expected_date,
         link: `/purchase-orders/${p.po_id}`,
+        branchId: p.branch_id ? Number(p.branch_id) : null,
       });
     }
   }
@@ -161,13 +170,19 @@ async function alertsFor(req) {
     || String(a.since).localeCompare(String(b.since)));
 }
 
+/** Alerts in one branch when the picker says so, every branch otherwise. */
+const inBranch = async (req) => {
+  const bId = Number(req.query.branchId) || null;
+  return (await alertsFor(req)).filter((a) => !bId || a.branchId === bId);
+};
+
 router.get('/', wrap(async (req, res) => {
-  const rows = await alertsFor(req);
+  const rows = await inBranch(req);
   res.json({ rows, count: rows.length });
 }));
 
 router.get('/count', wrap(async (req, res) => {
-  res.json({ count: (await alertsFor(req)).length });
+  res.json({ count: (await inBranch(req)).length });
 }));
 
 module.exports = router;
