@@ -92,6 +92,19 @@ const inr2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumF
  */
 export const money = (n) => '₹' + inr2.format(Math.round((Number(n) || 0) * 100) / 100);
 
+/**
+ * Money at a glance, the Indian way: ₹42.36 L, ₹2.90 Cr, ₹84,500.
+ * For lists and headlines; a document's own figures stay in full.
+ */
+export const moneyShort = (n) => {
+  const v = Number(n) || 0;
+  const a = Math.abs(v);
+  const s = v < 0 ? '−' : '';
+  if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)} Cr`;
+  if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)} L`;
+  return `${s}₹${Math.round(a).toLocaleString('en-IN')}`;
+};
+
 /** Quantities drop trailing zeros: 10 not 10.000, but 12.5 stays 12.5. */
 export const qty = (n) => {
   const v = Number(n) || 0;

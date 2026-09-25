@@ -1,34 +1,70 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useApp, PageHead } from '../App';
+import { useSearchParams } from 'react-router-dom';
+import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
-import { api, qty, withBranch, canWrite, plural } from '../api';
+import { api, qty, canWrite, plural } from '../../api';
 import {
-  useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Stat, Code,
+  useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Code,
   Status, useDialog,
-} from '../components/ui';
-import { Icon } from '../components/icons';
+} from '../../components/ui';
+import { Icon } from '../../components/icons';
 
-/** A BOQ's status in words: draft, awaiting approval, locked, amendment due. */
-const BoqStatus = ({ b }) => (b.state === 'AMENDMENT_DUE'
-  ? <Status tone="attention" icon="alert" label={`Amendment due · ${Number(b.worst_over_pct ?? b.worstOverPct).toFixed(1)}% over`}
-    hint="A PRN went past the estimate; Planning records a variation to put it right" />
-  : b.status === 'LOCKED' ? <Status tone="done" icon="lock" label="Approved · locked" hint="PRNs are measured against it" />
-    : b.status === 'SUBMITTED' ? <Status tone="info" label="Awaiting approval" hint="With the site's GM, then Management. It locks once both approve." />
-      : <Status tone="neutral" label="Draft" hint="Being prepared; not sent for approval" />);
+/** A BOQ row's state, one word: the same words the Sites screen uses. */
+const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
+  : b.status === 'LOCKED' ? 'LOCKED'
+    : b.status === 'SUBMITTED' ? 'SUBMITTED'
+      : b.approval_status === 'RETURNED' ? 'RETURNED' : 'DRAFT');
+
+/** A BOQ's status in words, and a line under it saying where it is. */
+function boqWords(b) {
+  const k = kOf(b);
+  if (k === 'AMEND') {
+    return { k, tone: 'attention', label: `Amendment due · ${Number(b.worst_over_pct ?? b.worstOverPct).toFixed(1)}% over`, hint: 'A PRN went past the estimate' };
+  }
+  if (k === 'LOCKED') return { k, tone: 'done', label: 'Approved · locked', hint: 'PRNs are measured against it' };
+  if (k === 'SUBMITTED') {
+    return {
+      k, tone: 'info', label: 'Awaiting approval',
+      hint: Number(b.approval_level) === 2 ? 'With Management · level 2 of 2'
+        : `With ${b.gm_name || 'the GM'} (GM) · level 1 of 2`,
+    };
+  }
+  if (k === 'RETURNED') return { k, tone: 'stopped', label: 'Sent back', hint: `By ${b.returned_by || 'an approver'} · change it and send it again` };
+  return { k, tone: 'neutral', label: 'Draft', hint: 'Being prepared; not sent for approval' };
+}
+
+const policyWords = (allow, pct) => (!allow ? 'Not allowed (hard stop)'
+  : Number(pct) ? `Allowed, up to ${Number(pct)}%` : 'Allowed, no ceiling');
+
+const CHIPS = [['All', null], ['Draft', 'DRAFT'], ['Sent back', 'RETURNED'],
+  ['Awaiting approval', 'SUBMITTED'], ['Amendment due', 'AMEND'], ['Locked', 'LOCKED']];
+const OPEN = { AMEND: 'Amend', RETURNED: 'Fix and resend', DRAFT: 'Continue', SUBMITTED: 'Open', LOCKED: 'Open' };
 
 /* ===================================================================
    The list: BOQs, and the work orders still waiting for one.
    =================================================================== */
 export function BoqList() {
-  const { branchId } = useApp();
+  const { board } = useApp();
   const toast = useToast();
-  const { data, error, loading, reload } = useApi(withBranch('/boq', branchId), [branchId]);
-  // the sheet opens over the list rather than taking you somewhere else,
-  // so you never lose your place in the department
-  const [openId, setOpenId] = useState(null);
-  const [amendId, setAmendId] = useState(null);
+  // the board holds every BOQ with where it is with its approvers
+  const data = board.loaded ? { boqs: board.boqs, awaitingPreparation: board.waiting } : null;
+  const loading = !board.loaded;
+  const reload = board.reload;
+  // the sheet opens over the list rather than taking you somewhere
+  // else, so you never lose your place; other screens link straight
+  // to one with ?open= or ?amend=
+  const [params, setParams] = useSearchParams();
+  const [openId, setOpenId] = useState(() => Number(params.get('open')) || null);
+  const [amendId, setAmendId] = useState(() => Number(params.get('amend')) || null);
   const [historyId, setHistoryId] = useState(null);
+  const [filter, setFilter] = useState(null);
+  useEffect(() => {
+    const o = Number(params.get('open')) || null;
+    const a = Number(params.get('amend')) || null;
+    if (o) setOpenId(o);
+    if (a) setAmendId(a);
+    if (o || a) setParams({}, { replace: true });
+  }, [params, setParams]);
 
   const start = async (workOrderId) => {
     try {
@@ -38,33 +74,30 @@ export function BoqList() {
   };
 
   const waiting = data?.awaitingPreparation || [];
+  const all = (data?.boqs || []).map((b) => ({ b, w: boqWords(b) }));
+  const rows = all.filter((r) => !filter || r.w.k === filter);
 
   return (
     <>
-      <PageHead title="BOQ" sub="What each work order line is made of, item by item — and the estimate every PRN is measured against" />
+      <PageHead title="BOQ"
+        sub="The work order is the client's: their scope, their quantity, their rate. The BOQ is ours: what each of those lines is made of. A site cannot raise a PRN until its BOQ is approved and locked." />
       <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-        <Banner kind="info">
-          The <b>work order</b> is the client's — their scope, their quantity, their rate. The <b>BOQ</b> is
-          ours: what each of those lines is actually made of. A site cannot raise a PRN until its BOQ is
-          approved and locked.
-        </Banner>
-
         {loading && !data ? <Loading what="BOQs" /> : (
           <>
             {waiting.length > 0 && (
-              <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet">
+              <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet.">
                 <div className="tw">
                   <table>
-                    <thead><tr><th>Site</th><th>Work order</th><th className="rt">Lines</th><th /></tr></thead>
                     <tbody>
                       {waiting.map((w) => (
                         <tr key={w.work_order_id}>
-                          <td><b>{w.site_name}</b></td>
+                          <td>{w.site_name}</td>
                           <td><Code>{w.client_wo_no || w.doc_no}</Code></td>
-                          <td className="rt mono">{w.line_count}</td>
-                          <td className="rt">
-                            <button className="btn sm pri" onClick={() => start(w.work_order_id)}>Prepare BOQ</button>
+                          <td className="rt mono">{plural(w.line_count, 'line')}</td>
+                          <td className="rt" style={{ width: 150 }}>
+                            {canWrite('/boq/prepare') && (
+                              <button className="btn sm pri" onClick={() => start(w.work_order_id)}>Prepare BOQ</button>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -74,50 +107,68 @@ export function BoqList() {
               </Card>
             )}
 
-            <Card title="BOQs">
+            <div className="fchips" role="group" aria-label="Show BOQs by state">
+              {CHIPS.map(([label, k]) => (
+                <button key={label} type="button" className="fchip" aria-pressed={filter === k}
+                  onClick={() => setFilter(k)}>
+                  <span>{label}</span>
+                  <span className="n">{k ? all.filter((r) => r.w.k === k).length : all.length}</span>
+                </button>
+              ))}
+            </div>
+
+            <Card>
               <div className="tw">
-                <table>
+                <table style={{ minWidth: 900 }}>
                   <thead>
                     <tr>
                       <th>BOQ</th><th>Site</th><th className="rt">Lines</th>
                       <th>Prepared</th><th>Past the estimate</th><th>Status</th>
-                      <th style={{ width: 170 }} />
+                      <th style={{ width: 200 }} />
                     </tr>
                   </thead>
                   <tbody>
-                    {(data?.boqs || []).map((b) => (
-                      <tr key={b.id} className="click" tabIndex={0} onClick={() => setOpenId(b.id)}
-                        onKeyDown={(e) => { if (e.key === 'Enter') setOpenId(b.id); }}>
-                        <td><Code as="b">{b.doc_no}</Code><small>Against <Code>{b.client_wo_no || b.wo_doc_no}</Code></small></td>
-                        <td>{b.site_name}</td>
-                        <td className="rt mono">{b.line_count}</td>
-                        <td style={{ minWidth: 130 }}>
-                          <Meter value={b.prepared_count} max={b.wo_line_count} label="Work order lines prepared" />
-                          <small style={{ color: 'var(--muted)' }}>
-                            {b.prepared_count} of {b.wo_line_count} work order lines
-                          </small>
-                        </td>
-                        <td>
-                          {b.status !== 'LOCKED' ? '—'
-                            : b.over_allow
-                              ? (Number(b.over_pct) ? `Allowed, up to ${b.over_pct}%` : 'Allowed, no ceiling')
-                              : 'Not allowed (hard stop)'}
-                        </td>
-                        <td><BoqStatus b={b} /></td>
-                        <td className="rt" onClick={(e) => e.stopPropagation()}>
-                          <button className="btn sm" onClick={() => setHistoryId(b.id)}>History</button>{' '}
-                          {b.status === 'LOCKED' && canWrite(`/boq/${b.id}/amendments`) && (
-                            <button className={`btn sm ${b.state === 'AMENDMENT_DUE' ? 'pri' : ''}`}
-                              onClick={() => setAmendId(b.id)}>Amend</button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                    {!(data?.boqs || []).length && (
+                    {rows.map(({ b, w }) => {
+                      const mine = canWrite('/boq/prepare') && ['AMEND', 'DRAFT', 'RETURNED'].includes(w.k);
+                      const open = () => (w.k === 'AMEND' && canWrite(`/boq/${b.id}/amendments`)
+                        ? setAmendId(b.id) : setOpenId(b.id));
+                      return (
+                        <tr key={b.id} className="click" tabIndex={0} onClick={() => setOpenId(b.id)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') setOpenId(b.id); }}>
+                          <td style={{ whiteSpace: 'nowrap' }}>
+                            <Code as="b">{b.doc_no}</Code>
+                            <small>against <Code>{b.client_wo_no || b.wo_doc_no}</Code></small>
+                          </td>
+                          <td style={{ maxWidth: 260 }}>{b.site_name}</td>
+                          <td className="rt mono">{b.line_count}</td>
+                          <td style={{ minWidth: 150 }}>
+                            <Meter value={b.prepared_count} max={b.wo_line_count} label="Work order lines prepared" />
+                            <small>{b.prepared_count} of {b.wo_line_count} work order lines</small>
+                          </td>
+                          <td style={{ fontSize: 13, color: 'var(--muted)' }}>
+                            {w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when sent' : policyWords(b.over_allow, b.over_pct)}
+                          </td>
+                          <td>
+                            <Status tone={w.tone} label={w.label} hint={w.hint} />
+                            <small>{w.hint}</small>
+                          </td>
+                          <td className="rt" onClick={(e) => e.stopPropagation()}>
+                            <span style={{ display: 'inline-flex', gap: 6 }}>
+                              <button className="btn sm" title="Edits, approvals and amendments"
+                                onClick={() => setHistoryId(b.id)}>History</button>
+                              <button className={`btn sm ${mine ? 'pri' : ''}`} onClick={open}>{mine ? OPEN[w.k] : 'Open'}</button>
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {!rows.length && (
                       <tr><td colSpan={7}>
-                        <Empty title="No BOQ prepared yet">
-                          Load a work order on a site under Sites, then prepare its BOQ here.
-                        </Empty>
+                        {all.length ? <Empty title="No BOQ in this state." /> : (
+                          <Empty title="No BOQ prepared yet">
+                            Load a work order on a site under Sites, then prepare its BOQ here.
+                          </Empty>
+                        )}
                       </td></tr>
                     )}
                   </tbody>
@@ -129,7 +180,9 @@ export function BoqList() {
       </div>
 
       {openId && (
-        <BoqSheet boqId={openId} onClose={() => { setOpenId(null); reload(); }} />
+        <BoqSheet boqId={openId} onClose={() => { setOpenId(null); reload(); }}
+          onHistory={() => setHistoryId(openId)}
+          onAmend={() => { setOpenId(null); setAmendId(openId); }} />
       )}
       {amendId && (
         <AmendSheet boqId={amendId} onClose={() => setAmendId(null)} onDone={reload} />
@@ -140,6 +193,7 @@ export function BoqList() {
     </>
   );
 }
+
 
 /* ===================================================================
    The builder — the sheet this whole application is built around.
@@ -153,7 +207,7 @@ export function BoqList() {
    =================================================================== */
 const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
-export function BoqSheet({ boqId, onClose }) {
+export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const id = boqId;
   const toast = useToast();
   const ask = useDialog();
@@ -168,12 +222,21 @@ export function BoqSheet({ boqId, onClose }) {
   const [saving, setSaving] = useState({});
   const [submitOpen, setSubmitOpen] = useState(false);
   const [askStore, setAskStore] = useState(null);
-  const [policy, setPolicy] = useState({ overAllow: 'NO', overPct: '10' });
+  // how far past the estimate a PRN may go: 'stop', a percentage, or
+  // 'none' for no ceiling. Chosen on the sheet, sent with the BOQ.
+  const [policy, setPolicy] = useState(null);
+  const [savedAt, setSavedAt] = useState(null);
 
   const blank = () => ({ item: null, makeId: '', itemQty: '1', est: '', estManual: false });
 
   /* On open, everything already prepared is on the sheet. Nothing is
      folded away — if it is on the BOQ, you can see it. */
+  useEffect(() => {
+    if (!data || policy !== null) return;
+    const p = data.policy || {};
+    setPolicy(!p.overAllow ? 'stop' : Number(p.overPct) ? Number(p.overPct) : 'none');
+  }, [data, policy]);
+
   useEffect(() => {
     if (!data || shown !== null) return;
     const done = data.woLines.filter((w) => w.items.length).map((w) => w.wo_line_id);
@@ -236,6 +299,7 @@ export function BoqSheet({ boqId, onClose }) {
         })),
       });
       if (!quiet) toast(`Line ${w.sno} saved`, 'ok');
+      setSavedAt(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
       reload();
       return true;
     } catch (e) {
@@ -276,9 +340,9 @@ export function BoqSheet({ boqId, onClose }) {
       if (w) await saveLine(w, true);
     }
     try {
-      const allow = policy.overAllow === 'YES';
+      const allow = policy !== 'stop';
       const r = await api.post(`/boq/${id}/submit`, {
-        overAllow: allow, overPct: allow ? Number(policy.overPct) : 0,
+        overAllow: allow, overPct: typeof policy === 'number' ? policy : 0,
       });
       setSubmitOpen(false);
       reload();
@@ -288,6 +352,22 @@ export function BoqSheet({ boqId, onClose }) {
 
   const allDone = data.remaining === 0 && pending.length === 0;
 
+  const itemLines = data.woLines.reduce((a, w) => a + w.items.length, 0);
+  const returned = !locked && data.approval?.status === 'RETURNED'
+    ? [...(data.approval.events || [])].reverse().find((e) => e.action === 'RETURNED') : null;
+  const k = data.state === 'AMENDMENT_DUE' ? 'AMEND' : data.status === 'LOCKED' ? 'LOCKED'
+    : data.status === 'SUBMITTED' ? 'SUBMITTED' : returned ? 'RETURNED' : 'DRAFT';
+  const words = boqWords({
+    state: data.state, status: data.status, worstOverPct: data.worstOverPct,
+    approval_status: data.approval?.status, approval_level: data.approval?.level,
+    gm_name: data.approval?.steps?.[0]?.who?.[0], returned_by: returned?.by,
+  });
+  const editable = !locked && canWrite(`/boq/${id}/submit`);
+  const POLICIES = [['stop', 'Hard stop'], [10, 'Up to 10% over'], [15, 'Up to 15%'],
+    [25, 'Up to 25%'], [50, 'Up to 50%'], ['none', 'No ceiling']];
+  const policyText = policy === 'stop' ? 'Not allowed (hard stop)'
+    : policy === 'none' ? 'Allowed, no ceiling' : `Allowed, up to ${policy}%`;
+
   return (
     <>
       <Modal
@@ -295,33 +375,58 @@ export function BoqSheet({ boqId, onClose }) {
         title={locked ? data.docNo : `Prepare ${data.docNo}`}
         sub={`${data.site.name} · ${data.client || ''} · against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
         onClose={onClose}
-        actions={!locked && canWrite(`/boq/${id}/submit`) && (
-          <>
-            {!allDone && <span className="why-not"><Icon name="info" size={14} />Prepare every work order line first</span>}
-            <button className="btn pri" disabled={!allDone} onClick={() => setSubmitOpen(true)}>
-              <Icon name="send" />Send for approval
-            </button>
-          </>
+        actions={(
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {editable && savedAt && (
+              <span className="code" style={{ fontSize: 11, color: 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                <i style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--g)' }} />Saved {savedAt}
+              </span>
+            )}
+            <Status tone={words.tone} label={words.label} hint={words.hint} lg />
+            {onHistory && <button className="btn" onClick={onHistory}>History</button>}
+            {k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`) && (
+              <button className="btn" style={{ borderColor: 'var(--ink)' }} onClick={onAmend}>Amend</button>
+            )}
+          </span>
         )}
       >
-        <div style={{ padding: '16px 20px' }}>
-          <Card>
-            <div className="pad stats">
-              <Stat n={data.prepared} label="prepared" />
-              <Stat n={data.remaining} label="still to prepare" />
-              <Stat n={data.ofLines} label="work order lines" one="work order line" />
-              <div style={{ flex: 1, minWidth: 190 }}>
-                <Meter value={data.prepared} max={data.ofLines} label="Work order lines prepared" />
-                <small style={{ color: 'var(--muted)' }}>
-                  {plural(onSheet.length, 'line')} on the BOQ
-                  {pending.length ? ` · ${pending.length} not added yet` : ' · all added'}
-                </small>
+        <div className="stack" style={{ padding: '4px 24px 24px' }}>
+          <div className="figs">
+            <div><b>{data.prepared}</b><span>prepared</span></div>
+            <div><b>{data.remaining}</b><span>still to prepare</span></div>
+            <div><b>{data.ofLines}</b><span>work order lines</span></div>
+            <div><b>{itemLines}</b><span>item lines</span></div>
+          </div>
+
+          {returned && (
+            <Banner kind="bad">
+              <b>Sent back by {returned.by || 'the approver'}.</b> Change it and send it again; approval
+              starts again at level 1.
+              {returned.note && <div style={{ marginTop: 4 }}>“{returned.note}”</div>}
+            </Banner>
+          )}
+
+          {policy !== null && (
+            <Card className="pad" >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 10 }}>
+                <h3 style={{ fontSize: 17 }}>Can the site ask for more than the estimate on a PRN?</h3>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  {editable ? 'Set now, sent with the BOQ' : 'Agreed when it was sent for approval'}
+                </span>
               </div>
-              {locked
-                ? <BoqStatus b={{ state: data.state, status: data.status, worstOverPct: data.worstOverPct }} />
-                : <Status tone={allDone ? 'done' : 'neutral'} label={allDone ? 'Ready to send for approval' : 'Every line must be prepared first'} />}
-            </div>
-          </Card>
+              <div className="fchips">
+                {POLICIES.map(([v, label]) => (
+                  <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
+                    disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
+                ))}
+              </div>
+              <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
+                {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN.'
+                  : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
+                    : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
+              </div>
+            </Card>
+          )}
 
           <Card title="BOQ (bill of quantities)"
             sub="Item qty is how many go into one unit of the work order line — BOQ qty follows from it. The estimate is yours to type.">
@@ -485,16 +590,24 @@ export function BoqSheet({ boqId, onClose }) {
               </table>
             </div>
 
-            {!locked && (
-              <div className="pad" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', borderTop: '1px solid var(--line-2)' }}>
+            {editable && (
+              <div className="pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderTop: '1px solid var(--line-2)' }}>
                 {pending.length ? (
-                  <>
-                    <button className="btn pri" onClick={addNext}><Icon name="plus" />Add the next work order line</button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    <button className="btn pri" onClick={addNext}>+ Add the next work order line</button>
                     <span style={{ color: 'var(--muted)', fontSize: 13 }}>
-                      Next: <b>{pending[0].description}</b> · {plural(pending.length, 'line')} left to add
+                      Next: <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{pending[0].description}</b> · {plural(pending.length, 'line')} left to add
                     </span>
-                  </>
+                  </div>
                 ) : <Status tone="done" label="Every work order line is on the BOQ" />}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                  <span style={{ fontSize: 13, color: allDone ? 'var(--g)' : 'var(--muted)' }}>
+                    {allDone ? 'Ready to send for approval' : 'Prepare every work order line first'}
+                  </span>
+                  <button className="btn dark" disabled={!allDone} onClick={() => setSubmitOpen(true)}>
+                    {returned ? 'Send again' : 'Send for approval'}
+                  </button>
+                </div>
               </div>
             )}
           </Card>
@@ -517,41 +630,19 @@ export function BoqSheet({ boqId, onClose }) {
 
       {submitOpen && (
         <Modal
-          title="Send the BOQ for approval" sub="One decision first: what happens past the estimate" onClose={() => setSubmitOpen(false)}
+          title="Send the BOQ for approval"
+          sub={`${data.site.name} · ${plural(data.ofLines, 'work order line')}`}
+          onClose={() => setSubmitOpen(false)}
           footer={<>
             <button className="btn" onClick={() => setSubmitOpen(false)}>Go back</button>
-            <button className="btn pri" onClick={submit}><Icon name="send" />Send for approval</button>
+            <button className="btn pri" onClick={submit}>Send for approval</button>
           </>}
         >
           <p className="consequence">
-            It goes to the site's GM, then Management. It locks once both approve — after that,
-            every PRN from this site is measured against the <b>estimate</b> on each BOQ line.
+            It goes to the site's GM, then Management. It locks once both approve. After that, every
+            PRN from this site is measured against the estimate on each BOQ line.
           </p>
-          <Field label="Can the site ask for more than the estimate on a PRN?">
-            <select className="inp" value={policy.overAllow}
-              onChange={(e) => setPolicy((p) => ({ ...p, overAllow: e.target.value }))}>
-              <option value="NO">No — the estimate is a hard stop</option>
-              <option value="YES">Yes — allow it, and flag it</option>
-            </select>
-          </Field>
-          {policy.overAllow === 'YES' && (
-            <>
-              <Field label="By how much?">
-                <select className="inp" value={policy.overPct}
-                  onChange={(e) => setPolicy((p) => ({ ...p, overPct: e.target.value }))}>
-                  <option value="10">Up to 10% over the estimate</option>
-                  <option value="15">Up to 15%</option>
-                  <option value="25">Up to 25%</option>
-                  <option value="50">Up to 50%</option>
-                  <option value="0">No ceiling — any quantity</option>
-                </select>
-              </Field>
-              <Banner kind="warn">
-                Anything past the estimate is flagged the moment a PRN asks for it, and the BOQ shows
-                <b> Amendment due</b> until a variation quantity is recorded.
-              </Banner>
-            </>
-          )}
+          <div style={{ fontSize: 14 }}><b style={{ fontWeight: 600 }}>Past the estimate:</b> {policyText}</div>
         </Modal>
       )}
     </>

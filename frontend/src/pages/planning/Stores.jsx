@@ -1,16 +1,16 @@
 import { useState } from 'react';
-import { useApp, PageHead } from '../App';
-import { api, withBranch, canWrite } from '../api';
+import { useApp, PageHead } from '../../App';
+import { api, withBranch, canWrite } from '../../api';
 import {
-  useApi, Card, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast,
-} from '../components/ui';
+  useApi, Empty, Loading, ErrorNote, Modal, Field, useToast,
+} from '../../components/ui';
 
 /**
  * A store belongs to a branch, not to a project. No client, no work
  * order, no BOQ — which is exactly why it is not on the sites screen.
  */
 export default function Stores() {
-  const { branchId, branches, users, loadPlaces } = useApp();
+  const { branchId, branches, users, loadPlaces, allSites } = useApp();
   const toast = useToast();
   const { data, error, loading, reload } = useApi(
     withBranch('/sites/stores/list', branchId), [branchId]);
@@ -35,41 +35,40 @@ export default function Stores() {
 
   return (
     <>
-      <PageHead title="Stores" sub="Branch warehouses — material lands here and moves out on a challan"
+      <PageHead title="Stores" sub="Branch warehouses. Material lands here against a purchase order and moves out on a challan."
         actions={canWrite('/sites/stores') && <button className="btn pri" onClick={() => setOpen(true)}>New store</button>} />
       <div className="page-body">
         {error && <ErrorNote error={error} onRetry={reload} />}
-        <Banner kind="info" icon="▥">
-          A store belongs to a branch, not to a project. Material is received into it against a purchase
-          order and moves to site on a challan — which is what will give you the in-transit view once the
-          store side is built.
-        </Banner>
-        {loading ? <Loading /> : (
-          <Card>
-            <div className="tw">
-              <table>
-                <thead><tr><th>Store</th><th>Branch</th><th>Storekeeper</th><th>Location</th></tr></thead>
-                <tbody>
-                  {(data || []).map((s) => (
-                    <tr key={s.id}>
-                      <td><b>{s.name}</b><small>{s.code}</small></td>
-                      <td>{s.branch.name}</td>
-                      <td>{s.keeper?.name || '—'}</td>
-                      <td>{s.location || <span style={{ color: 'var(--faint)' }}>not recorded</span>}</td>
-                    </tr>
-                  ))}
-                  {!(data || []).length && (
-                    <tr><td colSpan={4}>
-                      <Empty title="No stores in this branch yet">
-                        Most branches need one. A site can also receive directly if you prefer.
-                      </Empty>
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+        {loading && !data ? <Loading /> : (
+          <div className="cards">
+            {(data || []).map((s) => {
+              const serves = (allSites || []).filter((x) => x.branch.id === s.branch.id).length;
+              return (
+                <div key={s.id} className="scard">
+                  <div className="r1">
+                    <span><b>{s.name}</b><span className="code" style={{ fontSize: 11, color: 'var(--muted)' }}>{s.code}</span></span>
+                    <span className="pill-b">{s.branch.name}</span>
+                  </div>
+                  <div className="kv">
+                    <span>Store keeper</span>
+                    <span style={s.keeper ? undefined : { color: 'var(--st-attn)' }}>{s.keeper?.name || 'Not assigned'}</span>
+                    <span>Location</span><span>{s.location || 'not recorded'}</span>
+                    <span>Serves</span><span>{serves} site{serves === 1 ? '' : 's'} in {s.branch.name}</span>
+                  </div>
+                </div>
+              );
+            })}
+            {!(data || []).length && (
+              <Empty title="No stores in this branch yet">
+                Most branches need one. A site can also receive directly if you prefer.
+              </Empty>
+            )}
+          </div>
         )}
+        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+          A store belongs to a branch, not to a project: no client, no work order, no BOQ. That is why it
+          is not on the Sites screen.
+        </div>
       </div>
 
       {open && (

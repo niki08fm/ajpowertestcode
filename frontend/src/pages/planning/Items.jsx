@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { PageHead } from '../App';
-import { api, qty, canWrite } from '../api';
+import { PageHead } from '../../App';
+import { api, qty, canWrite } from '../../api';
 import {
   useApi, Card, Field, Tag, Empty, Loading, ErrorNote, Banner, Modal, useToast, Code,
-} from '../components/ui';
-import { Icon } from '../components/icons';
+} from '../../components/ui';
+import { Icon } from '../../components/icons';
 
 /**
  * 2,600 items. Everything here is searched and paged on the server —

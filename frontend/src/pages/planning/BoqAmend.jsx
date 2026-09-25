@@ -1,10 +1,10 @@
 import { Fragment, useMemo, useState } from 'react';
-import { api, qty, dmy, plural } from '../api';
+import { api, qty, dmy, plural } from '../../api';
 import {
   useApi, Card, Tag, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast, Code, Status,
-} from '../components/ui';
-import { prnApproval } from '../vocab';
-import { PrnPeek, StageTag } from './Procurement';
+} from '../../components/ui';
+import { prnApproval } from '../../vocab';
+import { PrnPeek, StageTag } from '../Procurement';
 
 const n3 = (v) => Math.round(Number(v || 0) * 1000) / 1000;
 
@@ -100,7 +100,8 @@ export function AmendSheet({ boqId, onClose, onDone }) {
         </button>
       </>}
     >
-      <Banner kind="info" icon="▤">
+      <div className="stack" style={{ padding: '4px 24px 24px' }}>
+      <Banner kind="info">
         Type the change against the <b>work order line</b> — a plus to add, a minus to cut. Every item
         under it recomputes the way it did when the BOQ was prepared: <b>item qty × the line quantity</b>.
         The client&apos;s own quantity is never overwritten; it sits beside the amended one.
@@ -213,6 +214,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
             placeholder="e.g. client added twenty points on the east riser, approved 12/09" />
         </Field>
       </div>
+      </div>
     </Modal>
   );
 }
@@ -238,7 +240,7 @@ export function BoqHistory({ boqId, onClose }) {
   const toast = useToast();
   const { data, loading, error, reload } = useApi(`/boq/${boqId}/history`, [boqId]);
   const { data: amendments } = useApi(`/boq/${boqId}/amendments`, [boqId]);
-  const [tab, setTab] = useState('amendments');
+  const [tab, setTab] = useState('all');
   const [peek, setPeek] = useState(null);   // a PRN opened over the history, read-only
 
   const grab = async (ind) => {
@@ -265,27 +267,57 @@ export function BoqHistory({ boqId, onClose }) {
     );
   }
 
+  // every entry in the trail is one of three kinds, so it can be
+  // filtered the way the chips say
+  const kindOf = (e) => (/amend/i.test(e.action) ? 'amend'
+    : /approv|sign|sent for|submit|return|lock/i.test(e.action) ? 'approval' : 'edit');
+  const TONE = { amend: 'y', approval: 'g', edit: '' };
+  const events = data.events.map((e) => ({ ...e, kind: kindOf(e) }));
   const tabs = [
-    ['amendments', `Amendments (${amendments?.length || 0})`],
-    ['indents', `PRNs (${data.indents.length})`],
-    ['trail', `Trail (${data.events.length})`],
+    ['all', 'All', events.length],
+    ['amendments', 'Amendments', amendments?.length || 0],
+    ['edit', 'BOQ edits', events.filter((e) => e.kind === 'edit').length],
+    ['approval', 'Approvals', events.filter((e) => e.kind === 'approval').length],
+    ['indents', 'PRNs', data.indents.length],
   ];
+  const trail = tab === 'all' ? events : events.filter((e) => e.kind === tab);
+  const when = (t) => {
+    const d = new Date(t);
+    return `${dmy(t)} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+  };
 
   return (
     <Modal
       full
-      title={data.docNo}
-      sub={`${data.site.name} · against ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
+      title={`History · ${data.docNo}`}
+      sub={`${data.site.name} · every edit, approval and amendment, newest first. Nothing is overwritten.`}
       onClose={onClose}
       footer={<button className="btn" onClick={onClose}>Close</button>}
     >
-      <div className="tabs" style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
-        {tabs.map(([k, label]) => (
-          <button key={k} className={`btn sm ${tab === k ? 'pri' : ''}`} onClick={() => setTab(k)}>
-            {label}
+      <div className="stack" style={{ padding: '4px 24px 24px' }}>
+      <div className="fchips" role="group" aria-label="Show">
+        {tabs.map(([k, label, n]) => (
+          <button key={k} type="button" className="fchip sm" aria-pressed={tab === k} onClick={() => setTab(k)}>
+            <span>{label}</span><span className="n">{n}</span>
           </button>
         ))}
       </div>
+
+      {(tab === 'all' || tab === 'edit' || tab === 'approval') && (
+        <Card className="pad" >
+          {trail.map((e, n) => (
+            <div key={n} className="hist-row" style={n === 0 ? { borderTop: 0, paddingTop: 0 } : undefined}>
+              <i className={/return/i.test(e.action) ? 'r' : TONE[e.kind]} />
+              <div style={{ minWidth: 0 }}>
+                <div className="h1"><b>{e.action}</b><time>{when(e.created_at)}</time></div>
+                {e.detail && <div className="d">{e.detail}</div>}
+                <div className="by">{e.by_name || 'System'} · {e.kind === 'amend' ? 'AMENDMENT' : e.kind === 'approval' ? 'APPROVAL' : 'BOQ EDIT'}</div>
+              </div>
+            </div>
+          ))}
+          {!trail.length && <div style={{ fontSize: 13.5, color: 'var(--muted)' }}>Nothing of this kind yet.</div>}
+        </Card>
+      )}
 
       {tab === 'amendments' && (
         (amendments || []).length ? (amendments.map((a) => (
@@ -387,27 +419,7 @@ export function BoqHistory({ boqId, onClose }) {
 
       {peek && <PrnPeek id={peek} onClose={() => setPeek(null)} />}
 
-      {tab === 'trail' && (
-        <Card title="What was done to this BOQ" sub="Newest first">
-          <div className="tw">
-            <table>
-              <thead>
-                <tr><th style={{ width: 170 }}>When</th><th style={{ width: 190 }}>Action</th><th>Detail</th><th style={{ width: 150 }}>By</th></tr>
-              </thead>
-              <tbody>
-                {data.events.map((e, n) => (
-                  <tr key={n}>
-                    <td className="mono">{dmy(e.created_at)}</td>
-                    <td><b>{e.action}</b></td>
-                    <td>{e.detail || '—'}</td>
-                    <td>{e.by_name || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+      </div>
     </Modal>
   );
 }

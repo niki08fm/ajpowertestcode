@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useApp, PageHead } from '../App';
-import { api, canWrite, plural } from '../api';
-import { downloadCsv } from '../download';
+import { Link, useLocation } from 'react-router-dom';
+import { useApp, PageHead } from '../../App';
+import { api, canWrite, plural } from '../../api';
+import { downloadCsv } from '../../download';
 import {
   useApi, Card, Field, Tag, Empty, Loading, ErrorNote, Banner, Modal, Stat, useToast,
-} from '../components/ui';
+} from '../../components/ui';
 
 /**
  * Every client, across every branch.
@@ -26,7 +26,9 @@ export default function Clients() {
   const { branches } = useApp();
   const [q, setQ] = useState('');
   const [branch, setBranch] = useState('');
-  const [editing, setEditing] = useState(null);   // a client, or {} for new
+  // "Add a client" from search opens the form straight away
+  const { state: navState } = useLocation();
+  const [editing, setEditing] = useState(navState?.add ? {} : null);   // a client, or {} for new
 
   const { data, error, loading, reload } = useApi('/masters/clients');
 
@@ -45,7 +47,7 @@ export default function Clients() {
 
   return (
     <>
-      <PageHead title="Clients" sub="Who the work is for. One client belongs to one branch."
+      <PageHead title="Clients" sub="Who the work is for. One client belongs to one branch. This list ignores the branch picker."
         actions={
           <>
             {rows.length ? <button className="btn" onClick={grab}>Download</button> : null}
@@ -55,22 +57,20 @@ export default function Clients() {
       <div className="page-body">
         {error && <ErrorNote error={error} onRetry={reload} />}
 
-        <Banner kind="info" icon="◆">
+        <Banner kind="info">
           <b>A site may only be given a client of its own branch.</b> If a client does not appear
-          when you are creating a site, it is almost always filed under the other branch — find it
-          here and change it. The branch can be moved right up until the client has its first site.
+          when you create a site, it is almost always filed under another branch. The branch can be
+          moved until the client has its first site.
         </Banner>
 
         {data && (
-          <Card className="pad">
-            <div className="stats">
-              <Stat n={data.length} label="clients" one="client" />
-              {(branches || []).map((b) => (
-                <Stat key={b.id} n={data.filter((c) => c.branch_id === b.id).length} label={b.name} />
-              ))}
-              <Stat n={data.filter((c) => Number(c.site_count) === 0).length} label="with no site yet" />
-            </div>
-          </Card>
+          <div className="figs">
+            <div><b>{data.length}</b><span>{data.length === 1 ? 'client' : 'clients'}</span></div>
+            {(branches || []).map((b) => (
+              <div key={b.id}><b>{data.filter((c) => c.branch_id === b.id).length}</b><span>{b.name}</span></div>
+            ))}
+            <div><b>{data.filter((c) => Number(c.site_count) === 0).length}</b><span>with no site yet</span></div>
+          </div>
         )}
 
         <div className="searchbar">
@@ -80,9 +80,7 @@ export default function Clients() {
             <option value="">Every branch</option>
             {(branches || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
           </select>
-          <span style={{ color: 'var(--muted)' }}>
-            {rows.length} of {data?.length || 0}
-          </span>
+          <span className="n">{rows.length} of {data?.length || 0}</span>
         </div>
 
         {loading ? <Loading /> : (

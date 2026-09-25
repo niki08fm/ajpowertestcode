@@ -32,35 +32,49 @@ export default function Login({ onSignedIn, ended }) {
 
   return (
     <div className="login">
-      <form className="login-card" onSubmit={submit}>
-        <div className="login-brand">
+      <aside className="login-side">
+        <div className="brand">
           <div className="mark">AJ</div>
-          <div>
-            <b>AJ Power</b>
-            <span>Solutions ERP</span>
-          </div>
+          <div><b>AJ Power</b><span>Solutions ERP</span></div>
         </div>
-        <h1>Sign in</h1>
-        <p className="login-sub">Use the email your Management team set up for you.</p>
+        <div>
+          <h1>Every PRN is measured against what Planning sets up here.</h1>
+          <p>Sites, the client's work order, and the BOQ that says what each line is made of. Then
+            the material, the orders and the bills that follow from them.</p>
+        </div>
+        <ol>
+          <li><span>01</span>Create the site and give it a client, a site head, a store keeper and a GM</li>
+          <li><span>02</span>Load the client's work order, typed or dropped in as a spreadsheet</li>
+          <li><span>03</span>Prepare the BOQ: what each work order line is made of, item by item</li>
+          <li><span>04</span>Send it for approval; once locked, every PRN is measured against it</li>
+        </ol>
+      </aside>
+      <main className="login-main">
+        <form className="login-card" onSubmit={submit}>
+          <div>
+            <h2>Sign in</h2>
+            <p className="login-sub">Use the email your Management team set up for you.</p>
+          </div>
 
-        {ended && !error && (
-          <Banner kind="info">Your session ended. Sign in again to carry on.</Banner>
-        )}
-        {error && <Banner kind="bad">{error}</Banner>}
+          {ended && !error && (
+            <Banner kind="info">Your session ended. Sign in again to carry on.</Banner>
+          )}
+          {error && <Banner kind="bad">{error}</Banner>}
 
-        <Field label="Email">
-          <input className="inp" type="email" autoComplete="username" autoFocus required
-            value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Password">
-          <input className="inp" type="password" autoComplete="current-password" required
-            value={password} onChange={(e) => setPassword(e.target.value)} />
-        </Field>
-        <button className="btn pri login-go" type="submit" disabled={busy || !email || !password}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        <p className="login-foot">Forgotten your password? Ask Management to reset it.</p>
-      </form>
+          <Field label="Email">
+            <input className="inp" type="email" autoComplete="username" autoFocus required
+              value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field label="Password">
+            <input className="inp" type="password" autoComplete="current-password" required
+              value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <button className="login-go" type="submit" disabled={busy || !email || !password}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
+          <p className="login-foot">Forgotten your password? Ask Management to reset it.</p>
+        </form>
+      </main>
     </div>
   );
 }

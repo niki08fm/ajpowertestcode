@@ -1,20 +1,26 @@
-import { createContext, useContext, useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
-import { api, setToken, getToken, whenSignedOut, setWrites, plural } from './api';
+import { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { api, setToken, getToken, whenSignedOut, setWrites } from './api';
 import {
   ToastHost, DialogHost, Loading, ErrorNote, Field, Modal, useToast, Status,
 } from './components/ui';
 import { Icon } from './components/icons';
+import Sidebar from './shell/Sidebar';
+import { Bell, Profile } from './shell/TopMenus';
+import CommandBar from './shell/CommandBar';
 import { Chooser } from './pages/Choose';
 import Alerts from './pages/Alerts';
 import { Approvals, Decided } from './pages/Approvals';
 
-import Sites from './pages/Sites';
-import NewSite from './pages/NewSite';
-import SiteDetail from './pages/SiteDetail';
-import Stores from './pages/Stores';
-import Items from './pages/Items';
-import Clients from './pages/Clients';
+import PlanningDesk from './pages/planning/Desk';
+import Sites from './pages/planning/Sites';
+import NewSite from './pages/planning/NewSite';
+import SiteDetail from './pages/planning/SiteDetail';
+import Stores from './pages/planning/Stores';
+import Items from './pages/planning/Items';
+import Clients from './pages/planning/Clients';
+import BoqList from './pages/planning/BoqList';
+import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
 import Procurement from './pages/Procurement';
 import Suppliers from './pages/Suppliers';
 import { PurchaseOrders, PurchaseOrderDetail } from './pages/PurchaseOrders';
@@ -28,7 +34,6 @@ import Expenses from './pages/Expenses';
 import { ExpenseReport, ProfitLoss } from './pages/Reports';
 import { Billing, BillingSheet, Bills } from './pages/Billing';
 import { Challans, ChallanDetail } from './pages/Challans';
-import BoqList from './pages/BoqList';
 import Indents from './pages/Indents';
 import { SiteTransfers, SentAndReorder, SourceFromSitePage, StoreTransfers } from './pages/Transfers';
 import IndentCart from './pages/IndentCart';
@@ -61,8 +66,8 @@ export const SECTIONS = [
     icon: 'inbox',
     scope: 'person',
     screens: [
-      { to: '/approvals', label: 'Waiting on me', badge: 'approvals', badgeSays: 'waiting for your decision', end: true },
-      { to: '/approvals/decided', label: 'Decided by me' },
+      { to: '/approvals', icon: 'inbox', label: 'Waiting on me', badge: 'approvals', badgeSays: 'waiting for your decision', end: true },
+      { to: '/approvals/decided', icon: 'check', label: 'Decided by me' },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -72,11 +77,12 @@ export const SECTIONS = [
     icon: 'clipboard',
     caption: 'Setup',
     screens: [
-      { to: '/sites', label: 'Sites' },
-      { to: '/boq', label: 'BOQ', badge: 'amendmentDue', badgeSays: 'waiting for an amendment' },
-      { to: '/clients', label: 'Clients' },
-      { to: '/stores', label: 'Stores', more: true },
-      { to: '/items', label: 'Item master', more: true },
+      { to: '/desk/plan', label: 'My desk', icon: 'home', end: true },
+      { to: '/sites', label: 'Sites', icon: 'building', badge: 'noWo', tone: 'y', badgeSays: 'with no work order' },
+      { to: '/boq', label: 'BOQ', icon: 'boq', badge: 'boqToDo', tone: 'y', badgeSays: 'to prepare, fix or amend' },
+      { to: '/clients', label: 'Clients', icon: 'people' },
+      { to: '/stores', label: 'Stores', icon: 'warehouse', more: true },
+      { to: '/items', label: 'Item master', icon: 'cube', more: true },
     ],
   },
   {
@@ -85,17 +91,17 @@ export const SECTIONS = [
     icon: 'helmet',
     caption: 'Transfers & records',
     screens: [
-      { to: '/indents', label: 'PRNs', badge: 'indentsSentBack', badgeSays: 'sent back to the site' },
-      { to: '/site/inbox', label: 'Receive deliveries' },
-      { to: '/site/stock', label: 'Site stock' },
-      { to: '/site/issue', label: 'Issue to worker' },
-      { to: '/site/returns', label: 'Take back from worker' },
-      { to: '/site/expenses', label: 'Expenses', badge: 'expensesSentBack', badgeSays: 'sent back to the site' },
-      { to: '/site/transfers', label: 'Send to another site', more: true },
-      { to: '/site/sent', label: 'Sent to other sites', more: true },
-      { to: '/site/transactions', label: 'Transactions', more: true },
-      { to: '/site/consumption', label: 'Consumption', more: true },
-      { to: '/site/audit', label: 'Audit trail', more: true },
+      { to: '/indents', icon: 'clipboard', label: 'PRNs', badge: 'indentsSentBack', badgeSays: 'sent back to the site' },
+      { to: '/site/inbox', icon: 'truck', label: 'Receive deliveries' },
+      { to: '/site/stock', icon: 'box', label: 'Site stock' },
+      { to: '/site/issue', icon: 'person', label: 'Issue to worker' },
+      { to: '/site/returns', icon: 'undo', label: 'Take back from worker' },
+      { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', badgeSays: 'sent back to the site' },
+      { to: '/site/transfers', icon: 'send', label: 'Send to another site', more: true },
+      { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', more: true },
+      { to: '/site/transactions', icon: 'receipt', label: 'Transactions', more: true },
+      { to: '/site/consumption', icon: 'chart', label: 'Consumption', more: true },
+      { to: '/site/audit', icon: 'history', label: 'Audit trail', more: true },
     ],
   },
   {
@@ -104,14 +110,14 @@ export const SECTIONS = [
     icon: 'store',
     caption: 'Records & setup',
     screens: [
-      { to: '/store/prns', label: 'PRNs to fulfil' },
-      { to: '/grns', label: 'Receive from supplier', end: true },
-      { to: '/challans', label: 'Delivery challans' },
-      { to: '/stock', label: 'Stock' },
-      { to: '/grns/register', label: 'GRN register', more: true },
-      { to: '/store/transfers', label: 'Site-to-site requests', more: true },
-      { to: '/movements', label: 'Stock movement', more: true },
-      { to: '/items', label: 'Item master', more: true },
+      { to: '/store/prns', icon: 'inbox', label: 'PRNs to fulfil' },
+      { to: '/grns', icon: 'download', label: 'Receive from supplier', end: true },
+      { to: '/challans', icon: 'truck', label: 'Delivery challans' },
+      { to: '/stock', icon: 'box', label: 'Stock' },
+      { to: '/grns/register', icon: 'receipt', label: 'GRN register', more: true },
+      { to: '/store/transfers', icon: 'flow', label: 'Site-to-site requests', more: true },
+      { to: '/movements', icon: 'refresh', label: 'Stock movement', more: true },
+      { to: '/items', label: 'Item master', icon: 'cube', more: true },
       // reached from a PRN, never from the menu
       { to: '/store/issue', label: 'Dispatch sheet', hidden: true },
       { to: '/store/source', label: 'Ask another site', hidden: true },
@@ -124,10 +130,10 @@ export const SECTIONS = [
     icon: 'cart',
     caption: 'Setup',
     screens: [
-      { to: '/procurement', label: 'To buy' },
-      { to: '/comparisons', label: 'Rate comparisons' },
-      { to: '/purchase-orders', label: 'Purchase orders' },
-      { to: '/suppliers', label: 'Suppliers', more: true },
+      { to: '/procurement', icon: 'cart', label: 'To buy' },
+      { to: '/comparisons', icon: 'chart', label: 'Rate comparisons' },
+      { to: '/purchase-orders', icon: 'receipt', label: 'Purchase orders' },
+      { to: '/suppliers', icon: 'people', label: 'Suppliers', more: true },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -136,8 +142,8 @@ export const SECTIONS = [
     label: 'Billing',
     icon: 'receipt',
     screens: [
-      { to: '/billing', label: 'Bill a site', end: true },
-      { to: '/billing/bills', label: 'RA bills' },
+      { to: '/billing', icon: 'receipt', label: 'Bill a site', end: true },
+      { to: '/billing/bills', icon: 'book', label: 'RA bills' },
     ],
   },
   {
@@ -145,8 +151,8 @@ export const SECTIONS = [
     label: 'Reports',
     icon: 'chart',
     screens: [
-      { to: '/reports/expense', label: 'Expense report' },
-      { to: '/reports/pl', label: 'Profit & loss' },
+      { to: '/reports/expense', icon: 'wallet', label: 'Expense report' },
+      { to: '/reports/pl', icon: 'chart', label: 'Profit & loss' },
     ],
   },
   {
@@ -155,7 +161,7 @@ export const SECTIONS = [
     icon: 'users',
     scope: 'none',
     screens: [
-      { to: '/admin/users', label: 'Users & access' },
+      { to: '/admin/users', icon: 'users', label: 'Users & access' },
     ],
   },
   {
@@ -164,8 +170,8 @@ export const SECTIONS = [
     icon: 'help',
     scope: 'none',
     screens: [
-      { to: '/help', label: 'How work moves', end: true },
-      { to: '/help/glossary', label: 'Glossary' },
+      { to: '/help', icon: 'flow', label: 'How work moves', end: true },
+      { to: '/help/glossary', icon: 'book', label: 'Glossary' },
     ],
   },
 ];
@@ -285,56 +291,11 @@ const useTheme = () => {
   return [dark, setDark];
 };
 
-/** One department in the sidebar: the heading, its daily screens, then the rest under a caption. */
-function NavGroup({ section, active, open, onToggle, counts, mini }) {
-  const listed = section.screens.filter((x) => !x.hidden);
-  const daily = listed.filter((x) => !x.more);
-  const rest = listed.filter((x) => x.more);
-  const total = section.screens.reduce((a, x) => a + (x.badge ? counts[x.badge] || 0 : 0), 0);
-
-  const item = (x) => (
-    <NavLink key={x.to} to={x.to} end={x.end} state={{ dept: section.id }}
-      className={({ isActive }) => (isActive || active?.to === x.to ? 'on' : '')}
-      aria-current={active?.to === x.to ? 'page' : undefined}>
-      <span>{x.label}</span>
-      <span className="sp" />
-      {x.badge && counts[x.badge] > 0 && (
-        <span className="count" title={`${counts[x.badge]} ${x.badgeSays || 'waiting'}`}
-          aria-label={`${counts[x.badge]} ${x.badgeSays || 'waiting'}`}>{counts[x.badge]}</span>
-      )}
-    </NavLink>
-  );
-
-  return (
-    <div className="nav-group">
-      <button type="button" className={`nav-sec ${open ? 'open' : ''} ${active ? 'on' : ''}`}
-        onClick={onToggle} aria-expanded={open} title={mini ? section.label : undefined}>
-        <Icon name={section.icon} size={18} />
-        <span className="label">{section.label}</span>
-        {total > 0 && <span className="count" aria-label={`${total} waiting`}>{total}</span>}
-        <span className="chev"><Icon name="chevronRight" size={14} /></span>
-      </button>
-
-      {open && !mini && (
-        <div className="nav-items">
-          {daily.map(item)}
-          {rest.length > 0 && (
-            <>
-              <div className="nav-cap">{section.caption || 'More'}</div>
-              {rest.map(item)}
-            </>
-          )}
-        </div>
-      )}
-
-      {/* collapsed: everything, on hover or focus, without widening the sidebar */}
-      <div className="flyout">
-        <h4>{section.label}</h4>
-        {listed.map(item)}
-      </div>
-    </div>
-  );
-}
+/** Where a Planning note on the bell goes. */
+const noteRoute = (n) => (n.k === 'RETURNED' ? `/boq?open=${n.site.boq.id}`
+  : n.k === 'AMEND' ? `/boq?amend=${n.site.boq.id}`
+    : n.k === 'NOWO' ? `/sites/new?site=${n.site.id}`
+      : `/sites/${n.site.id}`);
 
 function Shell({ children }) {
   const outer = useApp();
@@ -345,6 +306,7 @@ function Shell({ children }) {
   const { pathname, state } = useLocation();
   const section = sectionFor(sections, pathname, state?.dept);
   const [pwOpen, setPwOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
 
   // alerts for the people who oversee and for the store: checked every
   // minute and whenever the screen changes, so a fix clears the count
@@ -370,10 +332,28 @@ function Shell({ children }) {
     return !v;
   });
 
-  // the department you are in is open; opening another closes it, so
-  // the sidebar stays one screen tall however many departments exist
-  const [openId, setOpenId] = useState(section.id);
-  useEffect(() => { setOpenId(section.id); }, [section.id]);
+  // Ctrl K (or ⌘K) opens search from anywhere
+  useEffect(() => {
+    const kd = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdOpen(true); }
+    };
+    window.addEventListener('keydown', kd);
+    return () => window.removeEventListener('keydown', kd);
+  }, []);
+
+  // Where every Planning site stands, for the desk, the menu's counts,
+  // the bell and search. Follows the branch picker; refreshed on every
+  // screen change so a BOQ sent or approved shows at once.
+  const hasPlan = sections.some((s) => s.id === 'plan');
+  const board = usePlanningBoard(hasPlan, branchSel === 'ALL' ? null : branchSel);
+  const reloadBoard = board.reload;
+  useEffect(() => { reloadBoard(); }, [pathname, reloadBoard]);
+  const planner = access.role === 'Planning';
+  const notes = useMemo(() => (planner
+    ? needsOf(board.sites, board.boqs).map((n) => ({
+      key: `${n.k}-${n.site.id}`, text: n.title, time: n.age, tone: n.tone, to: noteRoute(n),
+    }))
+    : null), [planner, board.sites, board.boqs]);
 
   const site = section.id === 'site' ? allSites.find((x) => x.id === siteId) : null;
   const store = section.id === 'store' ? allStores.find((x) => x.id === storeId) : null;
@@ -402,6 +382,7 @@ function Shell({ children }) {
     site,
     store,
     stores: branchId ? allStores.filter((x) => x.branch_id === branchId) : allStores,
+    board,
   };
   // A number in the menu means "this needs you", nothing else. Waiting
   // on an approver is counted once, under Approvals, for the approver;
@@ -409,8 +390,10 @@ function Shell({ children }) {
   // for the site in the top bar (or every site this login can see).
   const mySites = new Set((site ? [site] : allSites).map((x) => x.id));
   const onMySites = (rows) => (rows || []).filter((r) => mySites.has(r.site_id)).length;
+  const planStates = planner ? board.sites.map((s) => stateOf(s)) : [];
   const counts = {
-    amendmentDue: access.role === 'Planning' ? desk?.amendmentDue?.length || 0 : 0,
+    noWo: planStates.filter((k) => k === 'NOWO').length,
+    boqToDo: planStates.filter((k) => ['NOBOQ', 'DRAFT', 'RETURNED', 'AMEND'].includes(k)).length,
     indentsSentBack: access.role === 'Site' ? onMySites(desk?.indentsSentBack) : 0,
     expensesSentBack: access.role === 'Site' ? onMySites(desk?.expensesSentBack) : 0,
     approvals: approvalsWaiting || 0,
@@ -420,86 +403,35 @@ function Shell({ children }) {
   return (
     <div className={`shell ${mini ? 'mini' : ''}`}>
       <a className="skip" href="#main">Skip to the page</a>
-      <nav className="nav" aria-label="Departments and screens">
-        <div className="nav-head">
-          <div className="mark" aria-hidden="true">AJ</div>
-          {!mini && (
-            <>
-              <div className="who-we">
-                <b>AJ Power</b>
-                <span>Solutions ERP</span>
-              </div>
-              <div className="sp" />
-            </>
-          )}
-          <button type="button" className="nav-toggle" onClick={toggleMini}
-            aria-label={mini ? 'Widen the menu' : 'Narrow the menu to icons'}
-            title={mini ? 'Widen the menu' : 'Narrow the menu to icons'}>
-            <Icon name="panel" size={17} />
-          </button>
-        </div>
-
-        <div className="nav-scroll">
-          {sections.map((s) => (
-            <NavGroup key={s.id} section={s} mini={mini}
-              active={s.id === section.id ? (screen || s.screens[0]) : null}
-              open={openId === s.id}
-              onToggle={() => setOpenId((cur) => (cur === s.id ? null : s.id))}
-              counts={counts} />
-          ))}
-
-          {access.overseer && SOON.map((d) => (
-            <div key={d.id} className="nav-group">
-              <div className="nav-sec soon" title={`${d.label} is not built yet`}>
-                <Icon name={d.icon} size={18} />
-                <span className="label">{d.label}</span>
-                <span className="soon-note">Not built yet</span>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="nav-foot">
-          <button type="button" className="nav-sec" onClick={() => setDark((v) => !v)}>
-            <Icon name={dark ? 'sun' : 'moon'} size={18} />
-            <span className="label">{dark ? 'Use light theme' : 'Use dark theme'}</span>
-          </button>
-        </div>
-      </nav>
+      <Sidebar sections={sections} section={section} screen={screen} counts={counts}
+        mini={mini} onToggleMini={toggleMini} dark={dark} onToggleDark={() => setDark((v) => !v)}
+        soon={SOON} overseer={access.overseer} />
 
       <div className="main">
         <header className="top">
           <div className="crumb">
             <b>{section.label}</b>
-            {screen && !screen.hidden && <><Icon name="chevronRight" size={13} /><span>{screen.label}</span></>}
+            {screen && !screen.hidden && <><span className="sep">›</span><span>{screen.label}</span></>}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
             )}
           </div>
-          <span className="sp" />
           <Scope section={section} site={site} store={store} branches={branches}
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore}
             branchSel={branchSel} setBranch={setBranch} />
-          {ALERTED.includes(user.department) && (
-            <NavLink to="/alerts" className="top-btn bell" title={alertCount ? `${plural(alertCount, 'alert')} — open them` : 'No alerts'}
-              aria-label={alertCount ? `${alertCount} alerts` : 'No alerts'}>
-              <Icon name="bell" size={15} />
-              {alertCount > 0 && <span className="count">{alertCount}</span>}
-            </NavLink>
-          )}
-          <div className="me" title={user.email}>
-            <b>{user.name}</b>
-            <span>{user.department}</span>
-          </div>
-          <button type="button" className="top-btn" onClick={() => setPwOpen(true)}>
-            <Icon name="key" size={14} />Password
+          <button type="button" className="searchbtn" onClick={() => setCmdOpen(true)}>
+            <span>Search or jump to…</span><span className="kbd">Ctrl K</span>
           </button>
-          <button type="button" className="top-btn" onClick={signOut}>
-            <Icon name="logout" size={14} />Sign out
-          </button>
+          <Bell userId={user.id} alertsLink={alerted} alertCount={alertCount} notes={notes} />
+          <Profile user={user} sections={sections} dark={dark} onToggleDark={() => setDark((v) => !v)}
+            onPassword={() => setPwOpen(true)} onSignOut={signOut} />
         </header>
         {pwOpen && <PasswordForm onClose={() => setPwOpen(false)} />}
+        {cmdOpen && (
+          <CommandBar onClose={() => setCmdOpen(false)} sections={sections}
+            sites={board.sites.length ? board.sites : allSites} boqs={board.boqs} />
+        )}
 
         <main className="page" id="main" tabIndex={-1}>
           <AppCtx.Provider value={inner}>
@@ -591,14 +523,20 @@ function Scope({ section, site, store, branches, allSites, allStores, setSite, s
  * A page's title row. `title` defaults to the screen's menu label, so a
  * screen is called the same thing in the menu and on the page.
  */
-export const PageHead = ({ title, sub, actions }) => (
-  <div className="page-head">
-    <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
-    <div className="sp" />
-    {actions && <div className="acts">{actions}</div>}
-  </div>
-);
-
+export const PageHead = ({ title, sub, actions, back, pre }) => {
+  const nav = useNavigate();
+  return (
+    <div className="page-head">
+      <div>
+        {back && <button type="button" className="back" onClick={() => nav(back.to)}>← {back.label}</button>}
+        {pre && <div className="pre">{pre}</div>}
+        <h1>{title}</h1>{sub && <p>{sub}</p>}
+      </div>
+      <div className="sp" />
+      {actions && <div className="acts">{actions}</div>}
+    </div>
+  );
+};
 /** Somewhere this login does not go. */
 function NotYours({ home }) {
   return (
@@ -795,11 +733,15 @@ function Workspace({ user, access, signOut }) {
             <Shell>
               <Routes>
                 <Route path="/" element={<Navigate to={home} replace />} />
-                {/* The department overview desks are parked, not deleted:
-                    pages/Desk.jsx and the /desk API are still here, and
-                    bringing them back is this route and one nav row each.
-                    Approvals is the landing screen while they are away. */}
-                {['plan', 'site', 'store', 'procure', 'billing', 'reports'].map((d) => (
+                {/* Planning's own desk (the console design). It is the
+                    Planning login's first screen; anyone else who lands
+                    here goes to their own first screen. */}
+                <Route path="/desk/plan" element={sections.some((s) => s.screens.some((x) => x.to === '/desk/plan'))
+                  ? <PlanningDesk /> : <Navigate to={home} replace />} />
+                {/* The other departments' overview desks are parked, not
+                    deleted: pages/Desk.jsx and the /desk API are still
+                    here, and bringing one back is a route and a nav row. */}
+                {['site', 'store', 'procure', 'billing', 'reports'].map((d) => (
                   <Route key={d} path={`/desk/${d}`}
                     element={<Navigate to={home} replace />} />
                 ))}

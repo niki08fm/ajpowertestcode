@@ -19,6 +19,17 @@ const P = {
   users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" /><path d="M18.2 14.4A6.5 6.5 0 0 1 21.5 20" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.3-2.5 3.9" /><path d="M12 17.5h.01" /></>,
   wallet: <><path d="M19 7V4H5a2 2 0 0 0 0 4h15v12H5a2 2 0 0 1-2-2V6" /><path d="M16 14h.01" /></>,
+  // Planning's own screens, from the console design
+  home: <path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" />,
+  building: <path d="M3 21h18M5 21V9l7-5 7 5v12M9 21v-5h6v5M9 11h.01M15 11h.01" />,
+  boq: <path d="M9 4h6l1 2h3v15H5V6h3zM9 11h6M9 15h6M9 4v2h6V4" />,
+  people: <path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 6.5M22 20c0-2.8-1.8-5-4.5-5.7" />,
+  warehouse: <path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6" />,
+  cube: <path d="M12 3 3 7.5v9L12 21l9-4.5v-9zM3 7.5 12 12l9-4.5M12 12v9" />,
+  star: <path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9Z" />,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></>,
+  panelOpen: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /><path d="m15 9-3 3 3 3" /></>,
+  panelShut: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /><path d="m13 9 3 3-3 3" /></>,
   // status
   bell: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
   check: <path d="M20 6 9 17l-5-5" />,
