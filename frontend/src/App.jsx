@@ -405,7 +405,7 @@ function Shell({ children }) {
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
         mini={mini} onToggleMini={toggleMini} dark={dark} onToggleDark={() => setDark((v) => !v)}
-        soon={SOON} overseer={access.overseer} />
+        onPassword={() => setPwOpen(true)} soon={SOON} overseer={access.overseer} />
 
       <div className="main">
         <header className="top">
@@ -556,11 +556,14 @@ function PasswordForm({ onClose }) {
   const toast = useToast();
   const [f, setF] = useState({ current: '', next: '', again: '' });
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
   const short = f.next.length > 0 && f.next.length < 8;
+  const same = f.next.length > 0 && f.next === f.current;
   const differ = f.again.length > 0 && f.next !== f.again;
   const save = async () => {
     if (f.next.length < 8) return toast('The new password needs at least 8 characters', 'bad');
     if (f.next !== f.again) return toast('The two new passwords do not match', 'bad');
+    if (f.next === f.current) return toast('The new password is the same as the current one', 'bad');
     setBusy(true);
     try {
       await api.post('/auth/password', { current: f.current, next: f.next });
@@ -570,25 +573,29 @@ function PasswordForm({ onClose }) {
     return undefined;
   };
   const inp = (k, label, auto) => (
-    <input className="inp" type="password" autoComplete={auto} value={f[k]} aria-label={label}
+    <input className="inp" type={show ? 'text' : 'password'} autoComplete={auto} value={f[k]} aria-label={label}
       onChange={(e) => setF({ ...f, [k]: e.target.value })} />
   );
   return (
-    <Modal title="Change your password" onClose={onClose}
+    <Modal title="Change your password" sub="Your other devices are signed out once it is changed." onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn pri" onClick={save}
-          disabled={busy || !f.current || !f.next || short || differ}>
+          disabled={busy || !f.current || !f.next || short || differ || same}>
           {busy ? 'Changing…' : 'Change password'}
         </button>
       </>}>
       <Field label="Current password">{inp('current', 'Current password', 'current-password')}</Field>
-      <Field label="New password" hint={short ? 'At least 8 characters' : 'At least 8 characters'} bad={short}>
+      <Field label="New password" hint={same ? 'Choose one different from your current password' : 'At least 8 characters'} bad={short || same}>
         {inp('next', 'New password', 'new-password')}
       </Field>
       <Field label="New password again" hint={differ ? 'Does not match the new password' : undefined} bad={differ}>
         {inp('again', 'New password again', 'new-password')}
       </Field>
+      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--muted)', cursor: 'pointer' }}>
+        <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+        Show passwords
+      </label>
     </Modal>
   );
 }

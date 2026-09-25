@@ -83,7 +83,7 @@ function Group({ section, active, open, onToggle, counts, mini }) {
 }
 
 export default function Sidebar({
-  sections, section, screen, counts, mini, onToggleMini, dark, onToggleDark, soon = [], overseer,
+  sections, section, screen, counts, mini, onToggleMini, dark, onToggleDark, onPassword, soon = [], overseer,
 }) {
   // Help is on every login's menu; for a one-department login it moves
   // to the footer so the list is only the department's own screens
@@ -148,6 +148,12 @@ export default function Sidebar({
           <NavLink to="/help" state={{ dept: 'help' }} className="nav-item" title="How work moves">
             <Icon name="help" size={18} />
           </NavLink>
+        )}
+        {onPassword && (
+          <button type="button" className="nav-theme" onClick={onPassword} title="Change your password">
+            <Icon name="key" size={16} />
+            <span>Change password</span>
+          </button>
         )}
         <button type="button" className="nav-theme" onClick={onToggleDark}
           title={dark ? 'Use light theme' : 'Use dark theme'}>
