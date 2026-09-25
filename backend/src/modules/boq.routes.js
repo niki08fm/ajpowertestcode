@@ -55,11 +55,24 @@ router.get('/',
     `SELECT b.id, b.doc_no, b.status, b.over_allow, b.over_pct, b.created_at, b.amended_on,
             s.id AS site_id, s.name AS site_name, wo.doc_no AS wo_doc_no, wo.client_wo_no,
             v.state, v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct,
-            (SELECT COUNT(*) FROM boq_lines bl WHERE bl.boq_id = b.id) AS line_count
+            (SELECT COUNT(*) FROM boq_lines bl WHERE bl.boq_id = b.id) AS line_count,
+            -- where it is with its approvers, and why it came back if it
+            -- did, so the list can say "with the GM" or "sent back"
+            -- without opening every BOQ
+            ac.status AS approval_status, ac.level AS approval_level,
+            ac.waiting_since AS approval_since, gu.name AS gm_name,
+            (SELECT e.note FROM approval_chain_events e
+              WHERE e.chain_id = ac.id AND e.action = 'RETURNED'
+              ORDER BY e.id DESC LIMIT 1) AS returned_note,
+            (SELECT u.name FROM approval_chain_events e JOIN users u ON u.id = e.user_id
+              WHERE e.chain_id = ac.id AND e.action = 'RETURNED'
+              ORDER BY e.id DESC LIMIT 1) AS returned_by
        FROM boqs b
        JOIN sites s ON s.id = b.site_id
        JOIN work_orders wo ON wo.id = b.work_order_id
        LEFT JOIN v_boq_status v ON v.boq_id = b.id
+       LEFT JOIN approval_chains ac ON ac.doc_type = 'BOQ' AND ac.doc_id = b.id
+       LEFT JOIN users gu ON gu.id = s.gm_user_id
       ${bId ? 'WHERE b.branch_id = ?' : ''} ORDER BY b.created_at DESC`,
     bId ? [bId] : []
   );

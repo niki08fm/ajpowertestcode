@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { canWrite } from '../../api';
-import { Loading, Status, useToast } from '../../components/ui';
+import { canWrite, withBranch } from '../../api';
+import { useApi, Loading, Status, useToast } from '../../components/ui';
 import {
   STEPS, stateOf, position, describe, ACT, routeFor, prepareBoq, needsOf, deskOrder, readPins,
 } from './board';
@@ -10,11 +10,12 @@ import {
 /**
  * My desk — what Planning must move today, and nothing else.
  *
- * Two parts, deliberately sparse:
+ * Three parts, deliberately sparse:
  *   1. every site not yet ready for PRNs, as one track across the five
  *      steps from work order to ready;
  *   2. what needs Planning's hands (sent back, overdue), beside the
- *      sites this person has pinned.
+ *      sites this person has pinned;
+ *   3. folded away, the live movement on Planning's documents.
  *
  * Ready sites are not listed: there is nothing for Planning to do on
  * them. Amendments due are folded behind a link, because they are
@@ -28,11 +29,23 @@ const greeting = () => {
 const today = () => new Date().toLocaleDateString('en-GB', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
+const clock = (t) => {
+  const d = new Date(t);
+  const same = d.toDateString() === new Date().toDateString();
+  const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return same ? hm : `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${hm}`;
+};
+const feedTone = (a) => (/return|sent back/i.test(a) ? 'r'
+  : /approved|signed|locked|created/i.test(a) ? 'g' : /amend/i.test(a) ? 'y' : '');
+
 export default function PlanningDesk() {
-  const { user, branchName, board } = useApp();
+  const { user, branchName, branchId, board } = useApp();
   const nav = useNavigate();
   const toast = useToast();
   const [showAmend, setShowAmend] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const { data: feed } = useApi(moreOpen ? withBranch('/progress/planning-feed', branchId) : null,
+    [moreOpen, branchId]);
 
   const byBoq = useMemo(() => new Map(board.boqs.map((b) => [b.id, b])), [board.boqs]);
   const rows = useMemo(() => board.sites.map((s) => {
@@ -152,6 +165,27 @@ export default function PlanningDesk() {
               </div>
             </section>
 
+
+            <button type="button" className="more-link" aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((v) => !v)}>
+              <span className="chev">›</span>{moreOpen ? 'Less' : 'More: live movement'}
+            </button>
+            {moreOpen && (
+              <section className="card">
+                <header><h3>Movement on Planning's documents</h3><div className="sp" /><span className="eyebrow">Live</span></header>
+                {!feed ? <Loading /> : feed.map((e) => (
+                  <div key={e.id} className="feed-row">
+                    <time>{clock(e.created_at)}</time>
+                    <i className={feedTone(e.action)} />
+                    <span>
+                      {e.doc_no && <span className="code">{e.doc_no}</span>} {e.action.toLowerCase()}
+                      {e.site_name ? ` · ${e.site_name}` : ''}{e.by_name ? ` · ${e.by_name}` : ''}
+                    </span>
+                  </div>
+                ))}
+                {feed && !feed.length && <div className="empty left">Nothing has moved yet.</div>}
+              </section>
+            )}
           </>
         )}
       </div>

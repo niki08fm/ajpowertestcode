@@ -264,7 +264,8 @@ function WorkOrderLines({ siteId }) {
 
 /**
  * Changing a site after it is set up. The client, branch and work
- * order cannot change here; everything that can is on this form.
+ * order cannot change here; everything that can is on this form, and
+ * a reason is asked for, which goes into the site's audit trail.
  */
 function EditSite({ site, onClose, onSaved }) {
   const toast = useToast();
@@ -274,7 +275,7 @@ function EditSite({ site, onClose, onSaved }) {
     targetCompletion: (site.targetCompletion || '').slice(0, 10),
     location: site.location || '', billingAddress: site.billingAddress || '',
   };
-  const [f, setF] = useState(was);
+  const [f, setF] = useState({ ...was, reason: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const LABEL = {
@@ -284,7 +285,7 @@ function EditSite({ site, onClose, onSaved }) {
   const diff = Object.keys(LABEL).filter((k) => f[k] !== was[k]);
   const same = f.headUserId && f.headUserId === f.keeperUserId;
   const early = f.targetCompletion && site.startDate && f.targetCompletion < String(site.startDate).slice(0, 10);
-  const ready = diff.length && !same && !early && !busy;
+  const ready = diff.length && f.reason.trim().length >= 4 && !same && !early && !busy;
   const onSite = users.filter((u) => u.department === 'Site');
   const siteUsers = onSite.length ? onSite : users;
   const changed = (k) => (diff.includes(k) ? { borderColor: 'var(--brand)' } : undefined);
@@ -292,7 +293,7 @@ function EditSite({ site, onClose, onSaved }) {
   const save = async () => {
     setBusy(true);
     try {
-      const body = {};
+      const body = { reason: f.reason.trim() };
       for (const k of diff) {
         body[k] = k.endsWith('UserId') ? Number(f[k]) : (f[k] || undefined);
       }
@@ -331,10 +332,14 @@ function EditSite({ site, onClose, onSaved }) {
       <Field label="Billing address">
         <input className="inp" value={f.billingAddress} onChange={set('billingAddress')} style={changed('billingAddress')} />
       </Field>
+      <Field label="Why the change (required, it goes into the site's history)">
+        <textarea className="inp" rows={2} value={f.reason} onChange={set('reason')}
+          placeholder="e.g. Client moved handover by three weeks" />
+      </Field>
       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
         {!diff.length ? 'Change a field to save.'
           : same ? 'The site head and the store keeper must be different people.'
-            : `${plural(diff.length, 'change')}: ${diff.map((k) => LABEL[k]).join(', ')}.`}
+            : `${plural(diff.length, 'change')}: ${diff.map((k) => LABEL[k]).join(', ')}.${f.reason.trim().length < 4 ? ' Add a reason to save.' : ''}`}
       </div>
     </Modal>
   );

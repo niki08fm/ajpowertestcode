@@ -174,24 +174,9 @@ export function usePlanningBoard(on, branchId) {
       const [sites, b] = await Promise.all([
         api.get(withBranch('/sites', branchId)), api.get(withBranch('/boq', branchId)),
       ]);
-      // The lists say draft, submitted or locked. Whether a draft came
-      // back from an approver, and which approver a submitted one is
-      // with, is on each BOQ's own page — so those few are read in full.
-      const open = b.boqs.filter((x) => x.status !== 'LOCKED');
-      const full = await Promise.all(open.map((x) => api.get(`/boq/${x.id}`).catch(() => null)));
-      const chain = new Map();
-      for (const d of full) {
-        if (!d?.approval) continue;
-        const back = [...(d.approval.events || [])].reverse().find((e) => e.action === 'RETURNED');
-        chain.set(d.id, {
-          approval_status: d.approval.status,
-          approval_level: d.approval.level,
-          gm_name: d.approval.steps?.[0]?.role === 'General Manager' ? d.approval.steps[0].who?.[0] : null,
-          returned_note: back?.note || null,
-          returned_by: back?.by || null,
-        });
-      }
-      const boqs = b.boqs.map((x) => ({ ...x, ...(chain.get(x.id) || {}) }));
+      // the BOQ list carries each one's approval step and, if it came
+      // back, who sent it and why; the sites take it from there
+      const boqs = b.boqs;
       const byId = new Map(boqs.map((x) => [x.id, x]));
       const withBoq = sites.map((s) => {
         const x = s.boq && byId.get(s.boq.id);

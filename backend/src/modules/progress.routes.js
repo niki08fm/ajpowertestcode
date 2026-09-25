@@ -127,4 +127,31 @@ router.get('/desk',
   })
 );
 
+/**
+ * What has moved on Planning's own documents — sites, work orders and
+ * BOQs — newest first, for the "live movement" fold on Planning's desk.
+ * Straight from the audit log, so it is exactly what History records.
+ */
+router.get('/planning-feed',
+  validate(z.object({ branchId: z.coerce.number().int().positive().optional() }), 'query'),
+  wrap(async (req, res) => {
+    const bId = req.query.branchId;
+    const rows = await many(
+      `SELECT a.id, a.entity, a.entity_id, a.doc_no, a.action, a.detail, a.created_at,
+              u.name AS by_name, COALESCE(s.name, bs.name, ws.name) AS site_name,
+              COALESCE(s.id, b.site_id, w.site_id) AS site_id
+         FROM audit_log a
+         LEFT JOIN users u ON u.id = a.user_id
+         LEFT JOIN sites s        ON a.entity = 'SITE' AND s.id = a.entity_id
+         LEFT JOIN boqs b         ON a.entity = 'BOQ'  AND b.id = a.entity_id
+         LEFT JOIN sites bs       ON bs.id = b.site_id
+         LEFT JOIN work_orders w  ON a.entity = 'WO'   AND w.id = a.entity_id
+         LEFT JOIN sites ws       ON ws.id = w.site_id
+        WHERE a.entity IN ('SITE', 'WO', 'BOQ')
+          ${bId ? 'AND COALESCE(s.branch_id, b.branch_id, w.branch_id) = ?' : ''}
+        ORDER BY a.id DESC LIMIT 12`, bId ? [bId] : []);
+    res.json(rows);
+  })
+);
+
 module.exports = router;

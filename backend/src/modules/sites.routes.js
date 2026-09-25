@@ -110,7 +110,10 @@ const datesMakeSense = (v) =>
   !v.startDate || !v.targetCompletion || v.targetCompletion >= v.startDate;
 const DATE_MSG = { message: 'Completion cannot be before the start date', path: ['targetCompletion'] };
 const siteBody = siteFields.refine(datesMakeSense, DATE_MSG);
-const sitePatch = siteFields.partial().refine(datesMakeSense, DATE_MSG);
+// an edit says why, and the reason goes into the site's audit trail
+const sitePatch = siteFields.partial()
+  .extend({ reason: z.string().trim().max(300).optional() })
+  .refine(datesMakeSense, DATE_MSG);
 
 router.post('/', validate(siteBody), wrap(async (req, res) => {
   const b = req.body;
@@ -169,7 +172,8 @@ router.patch('/:id', validate(sitePatch), wrap(async (req, res) => {
         await run(`INSERT IGNORE INTO site_team (site_id, user_id) VALUES (?, ?)`, [site.id, uid], conn);
       }
     }
-    await log(conn, { entity: 'SITE', entityId: site.id, docNo: site.code, action: 'Edited', detail: b.name || site.name, user: req.user });
+    await log(conn, { entity: 'SITE', entityId: site.id, docNo: site.code, action: 'Edited',
+      detail: `${b.name || site.name}${b.reason ? ` · ${b.reason}` : ''}`, user: req.user });
   });
   res.json({ ok: true });
 }));
