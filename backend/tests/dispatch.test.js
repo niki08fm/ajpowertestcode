@@ -405,3 +405,28 @@ describe('the PRN stage follows the decision', () => {
     assert.equal(q.some((x) => x.id === prn), false, 'nothing is left to buy on it');
   });
 });
+
+describe('Pending PRNs and To buy show the same numbers', () => {
+  test('one PRN can be asked for on its own, with the store free stock', async (t) => {
+    if (!live) return t.skip('no database');
+    S.pend = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 6 }]);
+    await shelve(S.store, S.panel, 2);
+    const r = await call(U.buyer)(`/procurement/decide?indentId=${S.pend}&show=ALL`);
+    assert.equal(r.status, 200);
+    assert.deepEqual([...new Set(r.body.rows.map((x) => x.indent_id))], [S.pend]);
+    assert.equal(n(r.body.rows[0].to_decide_qty), 6);
+    assert.equal(n(r.body.stock[1].items[S.panel].free), 2);
+  });
+
+  test('the item breakdown names the PRN and line, and counts what was sent from store', async (t) => {
+    if (!live) return t.skip('no database');
+    await call(U.buyer)('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: S.pend, itemId: S.panel, qty: 2 }] } });
+    const r = await call(U.buyer)(`/procurement/items/${S.panel}?branchId=1`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const p = r.body.prns.find((x) => x.id === S.pend);
+    assert.ok(p.doc_no && p.lines.length, 'PRN number and its lines');
+    assert.equal(n(p.from_stock_qty), 2);
+    assert.equal(n(p.to_order_qty), 4);
+  });
+});

@@ -275,7 +275,8 @@ router.get('/items/:itemId',
     const prns = await many(
       `SELECT i.id, i.doc_no, i.indent_date, i.needed_by, i.site_id, s.name AS site_name,
               s.branch_id, b.name AS branch_name,
-              f.indented_qty, f.ordered_qty, f.pending_gm_qty, f.to_order_qty
+              f.indented_qty, f.ordered_qty, f.pending_gm_qty, f.to_order_qty,
+              f.from_stock_qty, f.committed_qty
          FROM v_indent_item_flow f
          JOIN indents i  ON i.id = f.indent_id
          JOIN sites s    ON s.id = i.site_id
@@ -308,6 +309,8 @@ router.get('/decide',
   validate(z.object({
     branchId: z.coerce.number().int().positive().optional(),
     siteId: z.coerce.number().int().positive().optional(),
+    // one PRN, for its own page on Pending PRNs
+    indentId: z.coerce.number().int().positive().optional(),
     q: z.string().trim().optional(),
     show: z.enum(['OPEN', 'ALL']).default('OPEN'),
   }), 'query'),
@@ -316,6 +319,7 @@ router.get('/decide',
     const params = [];
     if (req.query.branchId) { where.push('i.branch_id = ?'); params.push(req.query.branchId); }
     if (req.query.siteId) { where.push('i.site_id = ?'); params.push(req.query.siteId); }
+    if (req.query.indentId) { where.push('i.id = ?'); params.push(req.query.indentId); }
     if (req.query.q) {
       where.push('(i.doc_no LIKE ? OR s.name LIKE ? OR f.item_name LIKE ? OR f.item_code LIKE ?)');
       const like = `%${req.query.q}%`;

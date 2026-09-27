@@ -27,10 +27,10 @@ export const StageTag = ({ stage, extra }) => {
   return <Status is={{ ...st, label: extra ? `${st.label} · ${extra}` : st.label }} />;
 };
 
-export default function Procurement() {
+export default function Procurement({ mode = 'prn' }) {
   const { branchId, branchName, setBranch } = useApp();
   const toast = useToast();
-  const [f, setF] = useState({ q: '', siteId: '', stage: 'OPEN', sort: 'needed' });
+  const [f, setF] = useState({ q: '', siteId: '', stage: 'OPEN', sort: mode === 'prn' ? 'raised' : 'needed' });
   const qs = new URLSearchParams({
     ...(branchId ? { branchId } : {}),
     ...(f.q ? { q: f.q } : {}),
@@ -41,11 +41,10 @@ export default function Procurement() {
   const { data, error, loading, reload } = useApi(`/procurement/queue?${qs}`,
     [branchId, qs]);
   const { data: sites } = useApi(withBranch('/sites', branchId), [branchId]);
-  // "Buy the rest" from PRNs to decide arrives with ?prns=12,15 ticked
-  const [picked, setPicked] = useState(() => (new URLSearchParams(window.location.search).get('prns') || '')
-    .split(',').map(Number).filter(Boolean));
-  // the same demand two ways: PRN by PRN, or added up per item
-  const [view, setView] = useState('prn');
+  const [picked, setPicked] = useState([]);
+  // two screens, one page: Pending PRNs (PRN by PRN, newest first; open
+  // one to send from the store) and To buy (items added up across PRNs)
+  const view = mode;
   // an order raised from "By item": the PRNs behind the chosen items, and
   // how much of each item to put on it
   const [itemOrder, setItemOrder] = useState(null);
@@ -104,9 +103,11 @@ export default function Procurement() {
 
   return (
     <>
-      <PageHead title="To buy"
-        sub="Approved PRNs the central store cannot send from its own stock. Tick the ones to buy together."
-        actions={
+      <PageHead title={view === 'prn' ? 'Pending PRNs' : 'To buy'}
+        sub={view === 'prn'
+          ? 'Approved PRNs, newest first. Open one to send items from the store; what is left is to order.'
+          : 'Every item still to order, added up across PRNs. Click an item to see which PRNs and lines it comes from.'}
+        actions={view === 'prn' && (
           <>
             <button className="btn" onClick={grab} disabled={!rows.length}><Icon name="download" size={14} />Download</button>
             {canWrite('/comparisons') && !picked.length && (
@@ -124,7 +125,7 @@ export default function Procurement() {
               </>
             )}
           </>
-        } />
+        )} />
       <div className="page-body">
         {error && <ErrorNote error={error} onRetry={reload} />}
 
@@ -179,13 +180,6 @@ export default function Procurement() {
           </Banner>
         )}
 
-        <div style={{ margin: '0 0 12px' }}>
-          <div className="seg" role="group" aria-label="How to show what is to buy">
-            <button type="button" aria-pressed={view === 'prn'} onClick={() => setView('prn')}>By PRN</button>
-            <button type="button" aria-pressed={view === 'item'} onClick={() => setView('item')}>By item — all PRNs added up</button>
-          </div>
-        </div>
-
         {view === 'item' && (
           <ItemsToBuy branchId={branchId} siteId={f.siteId} q={f.q}
             onOrder={(indentIds, only) => setItemOrder({ indentIds, only })} />
@@ -216,7 +210,7 @@ export default function Procurement() {
                       </td>
                       <td>
                         <Code as="b">{r.doc_no}</Code><small>by {r.raised_by_name}</small>
-                        <ViewPrn id={r.id} />
+                        <ViewPrn id={r.id} instruct onChange={reload} />
                       </td>
                       <td>{r.site_name}<small><Code>{r.site_code}</Code></small></td>
                       <td className="mono">
@@ -705,7 +699,8 @@ function ItemSplit({ item, branchId, siteId }) {
       <thead>
         <tr>
           <th>PRN</th><th>Site</th><th>Needed by</th><th>BOQ lines</th>
-          <th className="rt">Asked for</th><th className="rt">Ordered</th><th className="rt">To order</th>
+          <th className="rt">Asked for</th><th className="rt">Sent from store</th>
+          <th className="rt">On PO</th><th className="rt">To order</th>
         </tr>
       </thead>
       <tbody>
@@ -719,7 +714,8 @@ function ItemSplit({ item, branchId, siteId }) {
             <td className="mono">{p.needed_by ? dmy(p.needed_by) : '—'}</td>
             <td className="mono">{p.lines.map((l) => `${l.sno}-${qty(l.qty)}`).join(', ')}</td>
             <td className="rt mono">{qty(p.indented_qty)}</td>
-            <td className="rt mono">{Number(p.ordered_qty) ? qty(p.ordered_qty) : '—'}</td>
+            <td className="rt mono">{Number(p.from_stock_qty) ? qty(p.from_stock_qty) : '—'}</td>
+            <td className="rt mono">{Number(p.committed_qty) ? qty(p.committed_qty) : '—'}</td>
             <td className="rt mono"><b>{qty(p.to_order_qty)}</b></td>
           </tr>
         ))}
@@ -732,7 +728,7 @@ function ItemSplit({ item, branchId, siteId }) {
    The PRN as the site raised it, in a small window: its BOQ lines, what
    was asked on each, and the site's remarks — without leaving the list.
    =================================================================== */
-function ViewPrn({ id }) {
+function ViewPrn({ id, instruct, onChange }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -740,12 +736,113 @@ function ViewPrn({ id }) {
         onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
         <Icon name="eye" size={14} />View PRN
       </button>
-      {open && <PrnPeek id={id} onClose={() => setOpen(false)} />}
+      {open && <PrnPeek id={id} instruct={instruct} onChange={onChange} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function PrnPeek({ id, onClose }) {
+/* ===================================================================
+   Inside a PRN on Pending PRNs: send items from the store's free stock.
+   What is sent becomes the Store's to dispatch, is final, and comes off
+   "to order" at once — the same number To buy shows.
+   =================================================================== */
+function SendFromStore({ indentId, onDone }) {
+  const toast = useToast();
+  const { data, error, loading, reload } = useApi(
+    `/procurement/decide?indentId=${indentId}&show=ALL`, [indentId]);
+  const [send, setSend] = useState({});
+  const [busy, setBusy] = useState(false);
+  const may = canWrite('/procurement/instructions');
+  if (loading && !data) return <Loading what="the store's stock" />;
+  if (error) return <ErrorNote error={error} />;
+
+  const rows = data.rows;
+  const freeOf = (r) => Number(data.stock?.[r.branch_id]?.items?.[r.item_id]?.free || 0);
+  const store = rows[0] && data.stock?.[rows[0].branch_id]?.store;
+  const room = (r) => Math.max(0, Math.min(Number(r.to_decide_qty), freeOf(r)));
+  const lines = rows.filter((r) => Number(send[r.item_id]) > 0)
+    .map((r) => ({ indentId, itemId: r.item_id, qty: Number(send[r.item_id]) }));
+  const bad = rows.find((r) => Number(send[r.item_id]) > room(r) + 0.0005);
+
+  const go = async () => {
+    setBusy(true);
+    try {
+      const out = await api.post('/procurement/instructions', { lines });
+      toast(`${plural(out.made.length, 'item')} sent to ${out.store.name}. It is the Store's to dispatch now.`, 'ok');
+      setSend({});
+      reload();
+      onDone?.();
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+  };
+
+  return (
+    <Card title="Send from the store"
+      sub={store
+        ? `Free stock is ${store.name}'s: on the shelf, less what is already promised. What you send is final and comes off "to order".`
+        : 'This branch has no store yet, so everything is to order.'}
+      actions={may && (
+        <button className="btn pri" disabled={busy || !lines.length || !!bad} onClick={go}>
+          Instruct store to send
+        </button>
+      )}>
+      <div className="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th><th className="rt">Asked for</th><th className="rt">Store free</th>
+              <th className="rt">Sent from store</th><th className="rt">On PO</th><th className="rt">To order</th>
+              {may && <th className="rt" style={{ width: 180 }}>Send from store</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const free = freeOf(r);
+              const max = room(r);
+              return (
+                <tr key={r.item_id}>
+                  <td>{r.item_name}<small><Code>{r.item_code}</Code> · {r.uom}{r.make_name ? ` · ${r.make_name}` : ''}</small></td>
+                  <td className="rt mono">{qty(r.indented_qty)}</td>
+                  <td className="rt mono" style={{ color: free > 0 ? undefined : 'var(--faint)' }}>{free > 0 ? qty(free) : 'None'}</td>
+                  <td className="rt mono">{Number(r.from_stock_qty) ? qty(r.from_stock_qty) : '—'}</td>
+                  <td className="rt mono">{Number(r.committed_qty) ? qty(r.committed_qty) : '—'}</td>
+                  <td className="rt mono"><b>{qty(r.to_decide_qty)}</b></td>
+                  {may && (
+                    <td className="rt">
+                      {max > 0 ? (
+                        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                          <input className="inp rt" type="number" min="0" step="any" inputMode="decimal"
+                            style={{ width: 90 }} placeholder="0" value={send[r.item_id] ?? ''}
+                            aria-label={`Send ${r.item_name} from store`}
+                            onChange={(e) => setSend((x) => ({ ...x, [r.item_id]: e.target.value }))} />
+                          <button type="button" className="btn sm ghost"
+                            onClick={() => setSend((x) => ({ ...x, [r.item_id]: String(Math.round(max * 1000) / 1000) }))}>
+                            All {qty(max)}
+                          </button>
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--faint)' }}>
+                          {Number(r.to_decide_qty) > 0 ? 'No free stock: buy it' : 'Nothing left to order'}
+                        </span>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {bad && (
+        <div className="pad" style={{ color: 'var(--red)', fontSize: 13 }}>
+          {bad.item_name}: more than the store has free, or than is left to order.
+        </div>
+      )}
+    </Card>
+  );
+}
+
+export function PrnPeek({ id, onClose, instruct, onChange }) {
   const { data, error, loading } = useApi(`/indents/${id}`, [id]);
   const [view, setView] = useState('items');
   // the whole BOQ, only when asked for
@@ -797,6 +894,9 @@ export function PrnPeek({ id, onClose }) {
         )}
         footer={<button className="btn pri" onClick={onClose}>Close</button>}>
         {error && <ErrorNote error={error} />}
+        {instruct && data?.status === 'APPROVED' && (
+          <div style={{ marginBottom: 16 }}><SendFromStore indentId={id} onDone={onChange} /></div>
+        )}
         {loading && !data ? <Loading what="the PRN" /> : data && (
           <>
             <div className="stats" style={{ marginBottom: 16 }}>
