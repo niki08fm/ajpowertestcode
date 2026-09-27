@@ -310,3 +310,83 @@ describe('a confirmed GRN releases to the PRNs', () => {
     assert.equal((await instructionsOf(S.prn12, S.mcb)).length, 1);
   });
 });
+
+const dcLine = (indentId, itemId, qty) => ({ indentId, itemId, qty });
+const challan = (lines, extra = {}) => call(U.store)('/challans', { method: 'POST', body: {
+  fromSiteId: S.store, toSiteId: S.kok.id, dcDate: today(), dispatch: true, lines, ...extra } });
+
+describe('the Store sends only what is ready', () => {
+  test('PRN material nobody instructed cannot leave a store', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await challan([{ itemId: S.cable, qty: 1 }]);
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+  });
+
+  test('more than is ready is refused', async (t) => {
+    if (!live) return t.skip('no database');
+    // PRN/0012 cable: 60 from stock + 40 from the GRN = 100 ready
+    const r = await challan([dcLine(S.prn12, S.cable, 101)]);
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+  });
+
+  test('a partial challan leaves the rest ready and held, with transport', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await challan([dcLine(S.prn12, S.cable, 50)], {
+      transportMode: 'HIRED', transporter: 'Sri Balaji Transport', vehicleNo: 'TS09 AB 1234',
+      driver: 'Ramesh', driverPhone: '98480 12345', lrNo: 'LR-4471' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const f = await flow(S.prn12, S.cable);
+    assert.equal(n(f.ready_qty), 50);
+    assert.equal(n(f.at_store_qty), 50);
+    assert.equal(n(f.in_transit_qty), 50);
+    assert.equal(whereItIs(f), 100);
+    const dc = (await call(U.store)(`/challans/${r.body.id}`)).body;
+    assert.equal(dc.transporter, 'Sri Balaji Transport');
+    assert.equal(dc.lr_no, 'LR-4471');
+    assert.equal(dc.to_code !== undefined, true);
+  });
+
+  test('two PRNs of one site on one challan split back to their instructions', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await challan([dcLine(S.prn12, S.cable, 50), dcLine(S.prn15, S.cable, 30),
+      dcLine(S.prn12, S.mcb, 12)]);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(n((await flow(S.prn12, S.cable)).ready_qty), 0);
+    assert.equal(n((await flow(S.prn15, S.cable)).ready_qty), 0);
+    assert.equal(n((await flow(S.prn12, S.mcb)).ready_qty), 0);
+  });
+
+  test('a draft claims what is ready; deleting it gives it back', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 4 }]);
+    await shelve(S.store, S.panel, 4);
+    await call(U.buyer)('/procurement/instructions', { method: 'POST', body: { lines: [{ indentId: prn, itemId: S.panel, qty: 4 }] } });
+    const d = await challan([dcLine(prn, S.panel, 4)], { dispatch: false });
+    assert.equal(d.status, 201, JSON.stringify(d.body));
+    assert.equal(n((await flow(prn, S.panel)).ready_qty), 0);
+    assert.equal(n((await flow(prn, S.panel)).at_store_qty), 4, 'still held: it has not left');
+    assert.equal((await challan([dcLine(prn, S.panel, 1)])).status, 409);
+    await call(U.store)(`/challans/${d.body.id}`, { method: 'DELETE' });
+    assert.equal(n((await flow(prn, S.panel)).ready_qty), 4);
+  });
+
+  test('another store has nothing ready for these PRNs', async (t) => {
+    if (!live) return t.skip('no database');
+    const other = await makeStore('Transit Yard Test', false);
+    const r = await call(U.store)(`/store/issue?storeId=${other}&indentIds=${S.prn12}`);
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+  });
+
+  test('the Store list shows ready and the sheet shows where it came from', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 2 }]);
+    await shelve(S.store, S.panel, 2);
+    await call(U.buyer)('/procurement/instructions', { method: 'POST', body: { lines: [{ indentId: prn, itemId: S.panel, qty: 2 }] } });
+    const list = (await call(U.store)(`/store/prns?storeId=${S.store}`)).body;
+    const row = list.rows.find((x) => x.indent_id === prn);
+    assert.equal(n(row.ready_qty), 2);
+    const sheet = (await call(U.store)(`/store/issue?storeId=${S.store}&indentIds=${prn}`)).body;
+    assert.equal(sheet.lines[0].readyQty, 2);
+    assert.equal(sheet.lines[0].sources[0].source, 'PROCUREMENT');
+  });
+});

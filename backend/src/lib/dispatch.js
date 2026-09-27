@@ -168,4 +168,32 @@ async function releaseForGrn(conn, grnId, user) {
   return made;
 }
 
-module.exports = { round3, lockStore, centralStoreOf, freeStock, instruct, releaseForGrn };
+/** What is ready to send for one PRN item from one store. */
+async function readyFor(conn, storeId, indentId, itemId) {
+  const r = await one(
+    `SELECT COALESCE(SUM(ready_qty), 0) AS ready FROM v_instruction_status
+      WHERE store_id = ? AND indent_id = ? AND item_id = ?`, [storeId, indentId, itemId], conn);
+  return Number(r.ready);
+}
+
+/** Point a challan line's quantity for one PRN at its instructions, oldest first. */
+async function fulfil(conn, dcLineId, storeId, indentId, itemId, qty) {
+  const open = await many(
+    `SELECT instruction_id, ready_qty FROM v_instruction_status
+      WHERE store_id = ? AND indent_id = ? AND item_id = ? AND ready_qty > 0.0005
+      ORDER BY instruction_id`, [storeId, indentId, itemId], conn);
+  let left = round3(qty);
+  for (const o of open) {
+    if (left <= 0.0005) break;
+    const take = round3(Math.min(left, Number(o.ready_qty)));
+    await run(
+      `INSERT INTO dc_line_instructions (dc_line_id, instruction_id, qty) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE qty = qty + VALUES(qty)`, [dcLineId, o.instruction_id, take], conn);
+    left = round3(left - take);
+  }
+  if (left > 0.0005) throw conflict('More than is ready cannot be sent');
+}
+
+module.exports = {
+  round3, lockStore, centralStoreOf, freeStock, instruct, releaseForGrn, readyFor, fulfil,
+};
