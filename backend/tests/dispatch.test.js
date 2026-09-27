@@ -390,3 +390,18 @@ describe('the Store sends only what is ready', () => {
     assert.equal(sheet.lines[0].sources[0].source, 'PROCUREMENT');
   });
 });
+
+describe('the PRN stage follows the decision', () => {
+  test('a PRN sent wholly from the store is at the store, not awaiting a PO', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 3 }]);
+    await shelve(S.store, S.panel, 3);
+    const r = await call(U.buyer)('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: prn, itemId: S.panel, qty: 3 }] } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const [[p]] = await pool.query(`SELECT stage FROM v_indent_pipeline WHERE indent_id = ?`, [prn]);
+    assert.equal(p.stage, 'AT_STORE');
+    const q = (await call(U.buyer)('/procurement/queue?branchId=1')).body;
+    assert.equal(q.some((x) => x.id === prn), false, 'nothing is left to buy on it');
+  });
+});
