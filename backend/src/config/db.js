@@ -54,9 +54,13 @@ async function run(sql, params = [], conn) {
  * the single worst thing an ERP can do, and the legacy system did it
  * regularly because it had no transactions at all.
  */
-async function tx(fn) {
+async function tx(fn, { readCommitted = false } = {}) {
   const conn = await pool.getConnection();
   try {
+    // Work that takes a lock and then reads what others may have just
+    // written (promising or sending store stock) must read the latest
+    // committed rows, not the snapshot from before the lock was taken.
+    if (readCommitted) await conn.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
     await conn.beginTransaction();
     const out = await fn(conn);
     await conn.commit();

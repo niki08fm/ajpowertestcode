@@ -151,3 +151,75 @@ describe('the counting', () => {
     await pool.query(`DELETE FROM dispatch_instructions WHERE indent_id = ?`, [prn]);
   });
 });
+
+describe('Procurement sends from store', () => {
+  test('the decide list shows still-to-decide and the store free stock', async (t) => {
+    if (!live) return t.skip('no database');
+    S.prn12 = await approvedPrn(S.kok, [{ itemId: S.cable, qty: 100 }, { itemId: S.mcb, qty: 20 }], inDays(3));
+    const r = await call(U.buyer)('/procurement/decide?branchId=1');
+    assert.equal(r.status, 200);
+    const row = r.body.rows.find((x) => x.indent_id === S.prn12 && x.item_id === S.cable);
+    assert.equal(n(row.to_decide_qty), 100);
+    assert.equal(n(r.body.stock[1].items[S.cable].free), 70);
+    assert.equal(r.body.stock[1].store.id, S.store);
+  });
+
+  test('more than the free stock is refused', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.buyer)('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: S.prn12, itemId: S.cable, qty: 71 }] } });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+  });
+
+  test('more than is still to decide is refused', async (t) => {
+    if (!live) return t.skip('no database');
+    await shelve(S.store, S.mcb, 500);
+    const r = await call(U.buyer)('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: S.prn12, itemId: S.mcb, qty: 21 }] } });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    await pool.query(`DELETE FROM stock_movements WHERE site_id = ? AND item_id = ?`, [S.store, S.mcb]);
+  });
+
+  test('sending 60 from store lowers free stock and to-buy at once', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.buyer)('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: S.prn12, itemId: S.cable, qty: 60 }] } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.match(r.body.made[0].ref, /^INS-\d+$/);
+    const f = await flow(S.prn12, S.cable);
+    assert.equal(n(f.to_decide_qty), 40);
+    assert.equal(n(f.to_order_qty), 40);
+    const d = (await call(U.buyer)('/procurement/decide?branchId=1')).body;
+    assert.equal(n(d.stock[1].items[S.cable].free), 10);
+  });
+
+  test('two buyers promising the same stock at once: one is refused', async (t) => {
+    if (!live) return t.skip('no database');
+    const other = await approvedPrn(S.kok, [{ itemId: S.cable, qty: 10 }]);
+    const again = await approvedPrn(S.kok, [{ itemId: S.cable, qty: 10 }]);
+    const [a, b] = await Promise.all([
+      call(U.buyer)('/procurement/instructions', { method: 'POST', body: { lines: [{ indentId: other, itemId: S.cable, qty: 10 }] } }),
+      call(U.buyer)('/procurement/instructions', { method: 'POST', body: { lines: [{ indentId: again, itemId: S.cable, qty: 10 }] } }),
+    ]);
+    assert.deepEqual([a.status, b.status].sort(), [201, 409]);
+    const [[free]] = await pool.query(
+      `SELECT b.qty - COALESCE(h.held_qty, 0) AS free FROM v_stock_balance b
+         LEFT JOIN v_store_held h ON h.store_id = b.site_id AND h.item_id = b.item_id
+        WHERE b.site_id = ? AND b.item_id = ?`, [S.store, S.cable]);
+    assert.equal(n(free.free), 0, 'never below zero');
+  });
+
+  test('the same item on two BOQ lines of one PRN is one decision', async (t) => {
+    if (!live) return t.skip('no database');
+    const site = await siteWithBoq('Two lines test', [{ itemId: S.panel, qty: 50 }, { itemId: S.panel, qty: 50 }]);
+    const r = await call(U.site)('/indents', { method: 'POST', body: {
+      siteId: site.id, indentDate: today(), neededBy: inDays(9), send: true,
+      lines: site.lines.map((l) => ({ boqLineId: l.boq_line_id, qty: 5 })) } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await sign(`/indents/${r.body.id}/decide`);
+    const d = (await call(U.buyer)('/procurement/decide?branchId=1')).body;
+    const rows = d.rows.filter((x) => x.indent_id === r.body.id && x.item_id === S.panel);
+    assert.equal(rows.length, 1);
+    assert.equal(n(rows[0].to_decide_qty), 10);
+  });
+});

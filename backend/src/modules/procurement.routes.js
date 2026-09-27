@@ -1,7 +1,8 @@
 'use strict';
 const router = require('express').Router();
 const { z } = require('zod');
-const { many, one } = require('../config/db');
+const { many, one, tx } = require('../config/db');
+const { instruct, centralStoreOf, freeStock } = require('../lib/dispatch');
 const { validate, wrap } = require('../middleware/validate');
 const { badRequest } = require('../lib/errors');
 
@@ -294,6 +295,100 @@ router.get('/items/:itemId',
         lines: lines.filter((l) => l.indent_id === p.id).map((l) => ({ sno: l.sno, qty: l.qty })),
       })),
     });
+  })
+);
+
+/* ==================================================================
+   Deciding: send from the store, or buy.
+   Spec: docs/superpowers/specs/2026-09-27-procurement-dispatch-instructions-design.md
+   ================================================================== */
+
+/** Every approved PRN item still to decide, with the store's free stock. */
+router.get('/decide',
+  validate(z.object({
+    branchId: z.coerce.number().int().positive().optional(),
+    siteId: z.coerce.number().int().positive().optional(),
+    q: z.string().trim().optional(),
+    show: z.enum(['OPEN', 'ALL']).default('OPEN'),
+  }), 'query'),
+  wrap(async (req, res) => {
+    const where = [`i.status = 'APPROVED'`];
+    const params = [];
+    if (req.query.branchId) { where.push('i.branch_id = ?'); params.push(req.query.branchId); }
+    if (req.query.siteId) { where.push('i.site_id = ?'); params.push(req.query.siteId); }
+    if (req.query.q) {
+      where.push('(i.doc_no LIKE ? OR s.name LIKE ? OR f.item_name LIKE ? OR f.item_code LIKE ?)');
+      const like = `%${req.query.q}%`;
+      params.push(like, like, like, like);
+    }
+    if (req.query.show === 'OPEN') where.push('f.to_decide_qty > 0.0005');
+    const rows = await many(
+      `SELECT f.indent_id, ANY_VALUE(i.doc_no) AS doc_no, ANY_VALUE(i.indent_date) AS indent_date,
+              ANY_VALUE(i.needed_by) AS needed_by, ANY_VALUE(i.branch_id) AS branch_id,
+              ANY_VALUE(s.id) AS site_id, ANY_VALUE(s.name) AS site_name, ANY_VALUE(s.code) AS site_code,
+              f.item_id, ANY_VALUE(f.item_code) AS item_code, ANY_VALUE(f.item_name) AS item_name,
+              ANY_VALUE(f.uom) AS uom, MIN(f.make_name) AS make_name,
+              SUM(f.indented_qty) AS indented_qty, MIN(f.from_stock_qty) AS from_stock_qty,
+              MIN(f.committed_qty) AS committed_qty, MIN(f.sent_other_qty) AS sent_other_qty,
+              MIN(f.to_decide_qty) AS to_decide_qty
+         FROM v_indent_item_flow f
+         JOIN indents i ON i.id = f.indent_id
+         JOIN sites s   ON s.id = i.site_id
+        WHERE ${where.join(' AND ')}
+        GROUP BY f.indent_id, f.item_id
+        ORDER BY MIN(i.needed_by) IS NULL, MIN(i.needed_by), MIN(i.indent_date), f.indent_id, MIN(f.item_name)`,
+      params);
+    const stock = {};
+    for (const b of [...new Set(rows.map((r) => r.branch_id))]) {
+      const store = await centralStoreOf(null, b);
+      const items = [...new Set(rows.filter((r) => r.branch_id === b).map((r) => r.item_id))];
+      const free = store ? await freeStock(null, store.id, items) : new Map();
+      stock[b] = { store: store || null, items: Object.fromEntries(free) };
+    }
+    res.json({ rows, stock });
+  })
+);
+
+/** Send from the store: instructions the Store must fulfil. Final. */
+router.post('/instructions',
+  validate(z.object({
+    lines: z.array(z.object({
+      indentId: z.coerce.number().int().positive(),
+      itemId: z.coerce.number().int().positive(),
+      qty: z.coerce.number().positive(),
+    })).min(1).max(300),
+  })),
+  wrap(async (req, res) => {
+    const out = await tx((conn) => instruct(conn, req.body.lines, req.user), { readCommitted: true });
+    res.status(201).json({
+      store: out.store,
+      made: out.made.map((m) => ({ ...m, ref: `INS-${m.id}` })),
+    });
+  })
+);
+
+/** The instructions behind a PRN or a site, and where each came from. */
+router.get('/instructions',
+  validate(z.object({
+    indentId: z.coerce.number().int().positive().optional(),
+    siteId: z.coerce.number().int().positive().optional(),
+  }), 'query'),
+  wrap(async (req, res) => {
+    if (!req.query.indentId && !req.query.siteId) throw badRequest('Name a PRN or a site');
+    const rows = await many(
+      `SELECT v.*, CONCAT('INS-', v.instruction_id) AS ref, i.doc_no,
+              it.code AS item_code, it.name AS item_name, st.name AS store_name,
+              po.doc_no AS po_no, g.doc_no AS grn_no, u.name AS by_name
+         FROM v_instruction_status v
+         JOIN indents i    ON i.id = v.indent_id
+         JOIN items it     ON it.id = v.item_id
+         JOIN sites st     ON st.id = v.store_id
+         LEFT JOIN purchase_orders po ON po.id = v.po_id
+         LEFT JOIN goods_receipts g   ON g.id = v.grn_id
+         LEFT JOIN users u            ON u.id = v.created_by
+        WHERE ${req.query.indentId ? 'v.indent_id = ?' : 'v.site_id = ?'}
+        ORDER BY v.instruction_id`, [req.query.indentId || req.query.siteId]);
+    res.json(rows);
   })
 );
 
