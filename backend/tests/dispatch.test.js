@@ -1,0 +1,153 @@
+'use strict';
+/**
+ * Procurement decides, the Store dispatches.
+ * Spec: docs/superpowers/specs/2026-09-27-procurement-dispatch-instructions-design.md
+ *
+ * Users are found by department, not by fixed id, so the suite follows
+ * whatever logins the seed holds.
+ */
+process.env.DB_NAME = process.env.DB_NAME_TEST || 'ajp_erp_test';
+process.env.AUTH = 'off';
+
+const { test, before, after, describe } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const app = require('../src/app');
+const { pool } = require('../src/config/db');
+const { setup } = require('../src/db/setup');
+const env = require('../src/config/env');
+const { resetTransactional } = require('./reset');
+
+let server; let base; let live = false;
+const U = {};
+
+const call = (userId) => (p, opts = {}) => fetch(base + p, {
+  ...opts,
+  headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId) },
+  body: opts.body ? JSON.stringify(opts.body) : undefined,
+}).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+const today = () => new Date().toISOString().slice(0, 10);
+const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+before(async () => {
+  if (!/_test$/.test(env.db.database)) {
+    throw new Error(`Refusing to run against "${env.db.database}" — it is not a test database.`);
+  }
+  try { await setup({ quiet: true }); await pool.query('SELECT 1'); live = true; } catch { return; }
+  server = app.listen(0);
+  base = `http://127.0.0.1:${server.address().port}/api`;
+  await resetTransactional(pool);
+  const [users] = await pool.query(`SELECT id, department FROM users WHERE is_active = 1 ORDER BY id`);
+  const of = (d) => users.filter((u) => u.department === d).map((u) => u.id);
+  [U.plan] = of('Planning');
+  [U.gm] = of('General Manager');
+  [U.mgmt] = of('Management');
+  [U.site, U.site2 = U.site] = of('Site');
+  [U.store] = of('Store');
+  [U.buyer] = of('Procurement');
+});
+after(async () => { if (server) server.close(); await pool.end(); });
+
+/** Both signatures: the site's GM, then Management. */
+async function sign(p) {
+  const first = await call(U.gm)(p, { method: 'POST', body: { action: 'APPROVED' } });
+  assert.ok(first.status < 400, `GM could not sign ${p}: ${JSON.stringify(first.body)}`);
+  if (first.body && first.body.done) return first;
+  const second = await call(U.mgmt)(p, { method: 'POST', body: { action: 'APPROVED' } });
+  assert.ok(second.status < 400, `Management could not sign ${p}: ${JSON.stringify(second.body)}`);
+  return second;
+}
+
+/** `n` distinct item ids from the master. */
+async function itemIds(n) {
+  const [rows] = await pool.query(`SELECT id FROM items ORDER BY id LIMIT ?`, [n]);
+  return rows.map((r) => r.id);
+}
+
+/** A Hyderabad site with a locked BOQ: one work order line per item. */
+async function siteWithBoq(name, items) {
+  const api = call(U.plan);
+  const [[client]] = await pool.query(`SELECT id FROM clients WHERE branch_id = 1 ORDER BY id LIMIT 1`);
+  const site = (await api('/sites', { method: 'POST', body: {
+    name, branchId: 1, clientId: client.id, headUserId: U.site, keeperUserId: U.site2, gmUserId: U.gm } })).body;
+  const wo = (await api('/work-orders', { method: 'POST', body: {
+    siteId: site.id, woDate: today(),
+    lines: items.map((it, n) => ({ description: `${name} line ${n + 1}`, uom: "No's", qty: it.qty, supplyRate: 100 })) } })).body;
+  const prep = (await api('/boq/prepare', { method: 'POST', body: { workOrderId: wo.id } })).body;
+  const sheet = (await api(`/boq/${prep.boqId}`)).body;
+  for (const [n, w] of sheet.woLines.entries()) {
+    await api(`/boq/${prep.boqId}/wo-line/${w.wo_line_id}`, { method: 'PUT', body: {
+      estQty: Number(w.qty), items: [{ itemId: items[n].itemId, itemQty: 1 }] } });
+  }
+  await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 100 } });
+  await sign(`/boq/${prep.boqId}/decide`);
+  const lines = (await api(`/indents/boq/${prep.boqId}/lines`)).body;
+  return { id: site.id, lines };
+}
+
+/** An approved PRN. `wants`: [{ itemId, qty }]. */
+async function approvedPrn(site, wants, neededBy = inDays(7)) {
+  const r = await call(U.site)('/indents', { method: 'POST', body: {
+    siteId: site.id, indentDate: today(), neededBy, send: true,
+    lines: wants.map((w) => ({
+      boqLineId: site.lines.find((l) => l.item_id === w.itemId).boq_line_id, qty: w.qty })) } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  await sign(`/indents/${r.body.id}/decide`);
+  return r.body.id;
+}
+
+/** A store in Hyderabad. The first one made is marked central. */
+async function makeStore(name, central = true) {
+  const r = await call(U.plan)('/sites/stores', { method: 'POST', body: {
+    name, branchId: 1, keeperUserId: U.store } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  if (central) await pool.query('UPDATE sites SET is_central = 1 WHERE id = ?', [r.body.id]);
+  return r.body.id;
+}
+
+/** Put stock on a shelf directly (the opening stock is wiped by the reset). */
+const shelve = (storeId, itemId, qty) => pool.query(
+  `INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_no, moved_on)
+   VALUES (?, ?, ?, 100, 'GRN', 'SEED', ?)`, [storeId, itemId, qty, today()]);
+
+/** One PRN item's row of the flow view. */
+async function flow(indentId, itemId) {
+  const [rows] = await pool.query(
+    `SELECT * FROM v_indent_item_flow WHERE indent_id = ? AND item_id = ?`, [indentId, itemId]);
+  return rows[0];
+}
+const n = (v) => Number(v) || 0;
+const whereItIs = (f) => n(f.to_decide_qty) + n(f.being_bought_qty) + n(f.at_store_qty)
+  + n(f.in_transit_qty) + n(f.at_site_qty);
+
+const S = {};   // shared state between the tests below, in order
+
+describe('the counting', () => {
+  test('an instruction lowers still-to-decide and free stock, and the five words add up', async (t) => {
+    if (!live) return t.skip('no database');
+    [S.cable, S.mcb, S.panel] = await itemIds(3);
+    S.store = await makeStore('Central Store Test');
+    await shelve(S.store, S.cable, 70);
+    S.kok = await siteWithBoq('Kokapet test', [
+      { itemId: S.cable, qty: 500 }, { itemId: S.mcb, qty: 500 }, { itemId: S.panel, qty: 500 }]);
+    const prn = await approvedPrn(S.kok, [{ itemId: S.cable, qty: 100 }]);
+
+    const [[prnRow]] = await pool.query(`SELECT branch_id, site_id FROM indents WHERE id = ?`, [prn]);
+    await pool.query(
+      `INSERT INTO dispatch_instructions (branch_id, store_id, site_id, indent_id, item_id, qty, source)
+       VALUES (?, ?, ?, ?, ?, 60, 'PROCUREMENT')`, [prnRow.branch_id, S.store, prnRow.site_id, prn, S.cable]);
+
+    const f = await flow(prn, S.cable);
+    assert.equal(n(f.to_decide_qty), 40);
+    assert.equal(n(f.to_order_qty), 40, 'the buying sheet only offers the rest');
+    assert.equal(n(f.at_store_qty), 60);
+    assert.equal(n(f.ready_qty), 60);
+    assert.equal(whereItIs(f), 100);
+    const [[held]] = await pool.query(
+      `SELECT held_qty FROM v_store_held WHERE store_id = ? AND item_id = ?`, [S.store, S.cable]);
+    assert.equal(n(held.held_qty), 60);
+    await pool.query(`DELETE FROM dispatch_instructions WHERE indent_id = ?`, [prn]);
+  });
+});
