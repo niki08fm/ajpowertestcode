@@ -48,18 +48,26 @@ anyone can change their own from the top bar.
 | General Manager | kavya@ | The same, but only the projects they are GM of. Signs the first level. |
 | Planning | suresh@ | Sites, BOQs, clients, stores, item master. |
 | Site | ravi@, vikram@ | Their own sites: indents, acknowledgements, site store, expenses, transfers. **Issue material only as the site's store keeper.** |
+| Project Manager | meera@ | Everything a Site login does, on the projects they manage — and **approves every PRN raised there by anyone else**, alone. Their own PRNs go to the GM and then Management. |
 | Store | imran@ | PRNs, GRNs, challans, stock, movement. |
 | Procurement | prakash@ | To buy, rate comparisons, orders, suppliers. |
 | Billing | lakshmi@ | Bills for each site. |
 
-All emails are `@ajpower.test`. A GM or Site login sees nothing until
-Management gives it sites under **Users & access › Sites**: a GM is
-made GM of projects; a Site person is put on a site's team or made its
+All emails are `@ajpower.test`. A GM, Project Manager or Site login
+sees nothing until it has sites: Management makes a GM the GM of
+projects and a Project Manager the project manager of projects under
+**Users & access › Sites** (Planning can also name the project manager
+on the site), and puts a Site person on a site's team or makes them its
 store keeper.
+
+Each site names a **project engineer** (who runs it day to day — the
+site head, as it used to be called), a **project manager**, a store
+keeper and a GM.
 
 The server enforces the same lines (`backend/src/lib/access.js`): a
 write the role may not make is refused, a site the person is not on is
-refused, and lists sent to a GM or Site login drop other sites' rows.
+refused, and lists sent to a GM, Project Manager or Site login drop
+other sites' rows.
 
 ## If MySQL isn't root with no password
 

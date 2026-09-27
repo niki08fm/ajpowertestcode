@@ -7,6 +7,15 @@ const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { notFound, badRequest, conflict } = require('../lib/errors');
 const chain = require('../lib/approvals');
+
+/** "Meera Iyer (project manager)": whose desk a PRN just landed on. */
+const DESK = { PM: 'project manager', GM: 'GM', MANAGEMENT: 'Management' };
+async function sentTo(indentId) {
+  const t = await chain.trail('PRN', indentId);
+  if (!t?.waitingOn) return null;
+  const who = t.waitingOnNames.join(' or ');
+  return who ? `${who} (${DESK[t.waitingOn]})` : DESK[t.waitingOn];
+}
 const { plural } = require('../lib/words');
 
 /**
@@ -204,7 +213,8 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
         await run(`INSERT INTO indent_events (indent_id, action, user_id) VALUES (?, 'SUBMITTED', ?)`,
           [r.insertId, req.user?.id || null], conn);
         // raising it already sent is the same act as submitting one,
-        // and it opens the same chain — the GM, then Management
+        // and it opens the same chain: the site's project manager, or —
+        // when that is who raised it — the GM, then Management
         await chain.open(conn, { docType: 'PRN', docId: r.insertId, docNo,
           branchId: site.branch_id, siteId: site.id, userId: req.user?.id });
       }
@@ -218,7 +228,7 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
       return { id: r.insertId, docNo, status: b.send ? 'SUBMITTED' : 'DRAFT',
                over: over.length, severity: severityOf(boq, over.length) };
     });
-    res.status(201).json(out);
+    res.status(201).json({ ...out, sentTo: b.send ? await sentTo(out.id) : null });
   })
 );
 
@@ -264,23 +274,27 @@ router.post('/:id/submit', wrap(async (req, res) => {
     await run(`UPDATE indents SET status = 'SUBMITTED' WHERE id = ?`, [ind.id], conn);
     await run(`INSERT INTO indent_events (indent_id, action, user_id) VALUES (?, 'SUBMITTED', ?)`,
       [ind.id, req.user?.id || null], conn);
-    // two signatures from here: the site's GM, then Management
+    // the site's project manager signs it, unless they raised it
+    // themselves — then the GM and Management do. Whoever raised it
+    // decides that, not whoever is resending it.
     await chain.open(conn, { docType: 'PRN', docId: ind.id, docNo: ind.doc_no,
-      branchId: ind.branch_id, siteId: ind.site_id, userId: req.user?.id });
+      branchId: ind.branch_id, siteId: ind.site_id, userId: req.user?.id,
+      raisedBy: ind.raised_by || req.user?.id });
     await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Submitted', user: req.user });
   });
-  res.json({ ok: true, docNo: ind.doc_no, status: 'SUBMITTED' });
+  res.json({ ok: true, docNo: ind.doc_no, status: 'SUBMITTED', sentTo: await sentTo(ind.id) });
 }));
 
 /**
  * Sign, or send back.
  *
- * Two signatures stand between a PRN and the buy list — the site's GM,
- * then Management — so an approval here may or may not be the one that
- * approves it. The chain says which, and the indent only reaches
- * APPROVED when both are in; until then it stays SUBMITTED, which is
- * what every other query in the system already treats as "not yet
- * yours to act on".
+ * One signature or two stand between a PRN and the buy list: the
+ * site's project manager alone, or — when the project manager raised
+ * it — the GM, then Management. So an approval here may or may not be
+ * the one that approves it. The chain says which, and the indent only
+ * reaches APPROVED when the last one is in; until then it stays
+ * SUBMITTED, which is what every other query in the system already
+ * treats as "not yet yours to act on".
  *
  * The level-1 signature is logged as GM_APPROVED rather than APPROVED,
  * so counting approvals still counts documents rather than signatures.
@@ -348,9 +362,9 @@ router.get('/',
               b.doc_no AS boq_doc_no, b.over_allow, b.over_pct,
               (SELECT COUNT(*) FROM indent_lines il WHERE il.indent_id = i.id) AS line_count,
               (SELECT COUNT(*) FROM indent_lines il WHERE il.indent_id = i.id AND il.over_qty > 0) AS over_lines,
-              ac.level AS approval_level, ac.status AS approval_status,
+              ac.level AS approval_level, ac.levels AS approval_levels, ac.status AS approval_status,
               DATEDIFF(CURDATE(), DATE(ac.waiting_since)) AS days_waiting,
-              g.name AS gm_name,
+              g.name AS gm_name, pm.name AS pm_name,
               (SELECT e.note FROM indent_events e
                 WHERE e.indent_id = i.id AND e.action = 'RETURNED'
                 ORDER BY e.id DESC LIMIT 1) AS sent_back_note,
@@ -362,6 +376,7 @@ router.get('/',
          JOIN sites s ON s.id = i.site_id
          LEFT JOIN users u ON u.id = i.raised_by
          LEFT JOIN users g ON g.id = s.gm_user_id
+         LEFT JOIN users pm ON pm.id = s.pm_user_id
          JOIN boqs b ON b.id = i.boq_id
          LEFT JOIN approval_chains ac ON ac.doc_type = 'PRN' AND ac.doc_id = i.id
          LEFT JOIN v_indent_pipeline p ON p.indent_id = i.id
@@ -372,10 +387,14 @@ router.get('/',
     const decorate = (r) => ({
       ...r,
       severity: severityOf({ over_allow: r.over_allow, over_pct: r.over_pct }, r.over_lines),
-      // whose desk it is on while it waits: the site's GM signs level 1
-      // when the site has one; otherwise, and at level 2, Management
+      // whose desk it is on while it waits, the way lib/approvals.js
+      // routes it: a one-level PRN is its project manager's; otherwise
+      // the site's GM signs level 1 when the site has one, and
+      // Management signs the rest
       waiting_on: r.status !== 'SUBMITTED' ? null
-        : Number(r.approval_level) === 1 && r.gm_name ? 'GM' : 'MANAGEMENT',
+        : Number(r.approval_levels) === 1 && r.pm_name ? 'PM'
+          : (Number(r.approval_levels) === 1 || Number(r.approval_level) === 1) && r.gm_name ? 'GM'
+            : 'MANAGEMENT',
     });
     res.json({
       drafts: rows.filter((r) => r.status === 'DRAFT').map(decorate),
@@ -387,10 +406,12 @@ router.get('/',
 router.get('/:id', wrap(async (req, res) => {
   const ind = await one(
     `SELECT i.*, s.name AS site_name, u.name AS raised_by_name,
+            s.pm_user_id, pm.name AS pm_name,
             b.doc_no AS boq_doc_no, b.over_allow, b.over_pct
        FROM indents i
        JOIN sites s ON s.id = i.site_id
        LEFT JOIN users u ON u.id = i.raised_by
+       LEFT JOIN users pm ON pm.id = s.pm_user_id
        JOIN boqs b ON b.id = i.boq_id
       WHERE i.id = ?`, [req.params.id]
   );
@@ -449,6 +470,9 @@ router.get('/:id', wrap(async (req, res) => {
     orders,
     site: { id: ind.site_id, name: ind.site_name },
     indentDate: ind.indent_date, neededBy: ind.needed_by, raisedBy: ind.raised_by_name,
+    raisedById: ind.raised_by,
+    // the site's project manager, so a draft can say who will approve it
+    projectManager: ind.pm_user_id ? { id: ind.pm_user_id, name: ind.pm_name } : null,
     boqId: ind.boq_id, boqDocNo: ind.boq_doc_no,
     policy: { overAllow: !!ind.over_allow, overPct: ind.over_pct },
     severity: severityOf(ind, over.length),

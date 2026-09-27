@@ -8,10 +8,11 @@ import {
 /**
  * Logins, and what each one reaches. Management only.
  *
- * The role decides the screens. For two roles the sites matter too:
- * a General Manager sees only the projects they are GM of, and a Site
- * login sees only the sites they are on — and issues material only
- * where they are the store keeper. Those are set here, and they are the
+ * The role decides the screens. For three roles the sites matter too:
+ * a General Manager sees only the projects they are GM of, a Project
+ * Manager only the projects they manage, and a Site login only the
+ * sites they are on — and issues material only where they are the
+ * store keeper. Those are set here, and they are the
  * site's own record, so the site screens show the same people.
  */
 const ROLE_NOTE = {
@@ -19,12 +20,21 @@ const ROLE_NOTE = {
   'General Manager': 'Sees every department, view only — for the projects they are GM of. Approves level 1.',
   Planning: 'Sites, work orders, BOQs and clients.',
   Site: 'PRNs, receiving deliveries, site stock, expenses — on their own sites. Issues to workers only as the site store keeper.',
+  'Project Manager': 'Everything a Site login does, on the projects they manage — and approves every PRN raised there by anyone else. Their own PRNs go to the GM and Management.',
   Store: 'PRNs to fulfil, GRNs, delivery challans, stock and stock movement.',
   Procurement: 'To buy, rate comparisons, purchase orders and suppliers.',
   Billing: 'RA bills for each site.',
 };
-const HAS_SITES = ['General Manager', 'Site'];
-const AS_LABEL = { GM: 'GM', HEAD: 'Head', KEEPER: 'Store keeper', TEAM: 'Team' };
+const HAS_SITES = ['General Manager', 'Project Manager', 'Site'];
+const AS_LABEL = {
+  GM: 'GM', PM: 'Project manager', HEAD: 'Project engineer', KEEPER: 'Store keeper', TEAM: 'Team',
+};
+// a GM and a project manager are each given whole projects, one person
+// per project; a Site login is put on a team or made its store keeper
+const OWNS = {
+  'General Manager': { as: 'GM', key: 'gm', word: 'GM', now: 'GM now' },
+  'Project Manager': { as: 'PM', key: 'pm', word: 'project manager', now: 'Project manager now' },
+};
 
 export default function Users() {
   const toast = useToast();
@@ -196,17 +206,17 @@ function UserForm({ user, roles, self, onClose, onDone }) {
 function SitesForm({ user, onClose, onDone }) {
   const toast = useToast();
   const { data: all, loading } = useApi('/sites');
-  const gm = user.department === 'General Manager';
+  const owns = OWNS[user.department];
   const start = {};
   for (const s of user.sites) {
-    if (gm && s.as === 'GM') start[s.siteId] = 'GM';
-    if (!gm && (s.as === 'KEEPER' || s.as === 'TEAM')) {
+    if (owns && s.as === owns.as) start[s.siteId] = owns.as;
+    if (!owns && (s.as === 'KEEPER' || s.as === 'TEAM')) {
       start[s.siteId] = start[s.siteId] === 'KEEPER' ? 'KEEPER' : s.as;
     }
   }
   const [pick, setPick] = useState(start);
   const [busy, setBusy] = useState(false);
-  // head of a site sees it too, but that is set on the site itself
+  // a site's project engineer sees it too, but that is set on the site itself
   const heads = new Set(user.sites.filter((s) => s.as === 'HEAD').map((s) => s.siteId));
 
   const save = async () => {
@@ -225,7 +235,7 @@ function SitesForm({ user, onClose, onDone }) {
 
   return (
     <Modal wide title={`Sites for ${user.name}`}
-      sub={gm ? 'The projects they are General Manager of. Ticking one makes them its GM in place of whoever is now.'
+      sub={owns ? `The projects they are ${owns.word} of. Ticking one makes them its ${owns.word} in place of whoever is now.`
         : 'The sites they work on. The store keeper is the one person who issues that site’s material.'}
       onClose={onClose}
       footer={<>
@@ -236,26 +246,28 @@ function SitesForm({ user, onClose, onDone }) {
         <div className="tw">
           <table>
             <thead>
-              <tr><th>Site</th><th>{gm ? 'GM now' : 'Store keeper now'}</th><th>{gm ? 'Their GM' : 'Their access'}</th></tr>
+              <tr><th>Site</th><th>{owns ? owns.now : 'Store keeper now'}</th><th>{owns ? `Their ${owns.word}` : 'Their access'}</th></tr>
             </thead>
             <tbody>
               {(all || []).map((s) => (
                 <tr key={s.id}>
                   <td><b>{s.name}</b><small className="mono">{s.code} · {s.branch.name}</small></td>
-                  <td>{(gm ? s.gm : s.keeper)?.name || <span style={{ color: 'var(--faint)' }}>nobody</span>}</td>
+                  <td>{(owns ? s[owns.key] : s.keeper)?.name || <span style={{ color: 'var(--faint)' }}>nobody</span>}</td>
                   <td>
-                    {gm ? (
+                    {owns ? (
                       <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <input type="checkbox" checked={pick[s.id] === 'GM'}
-                          // a project always has a GM: it moves to someone, it is not dropped
-                          disabled={start[s.id] === 'GM'}
-                          onChange={(e) => setPick({ ...pick, [s.id]: e.target.checked ? 'GM' : undefined })} />
-                        {start[s.id] === 'GM' ? 'GM — give it to another GM to move it' : 'Make them GM'}
+                        <input type="checkbox" checked={pick[s.id] === owns.as}
+                          // a project keeps its GM or project manager: it moves to someone, it is not dropped
+                          disabled={start[s.id] === owns.as}
+                          onChange={(e) => setPick({ ...pick, [s.id]: e.target.checked ? owns.as : undefined })} />
+                        {start[s.id] === owns.as
+                          ? `Their ${owns.word} — give it to another ${owns.word} to move it`
+                          : `Make them ${owns.word}`}
                       </label>
                     ) : (
                       <select className="inp" style={{ maxWidth: 200 }} value={pick[s.id] || ''}
                         onChange={(e) => setPick({ ...pick, [s.id]: e.target.value || undefined })}>
-                        <option value="">{heads.has(s.id) ? 'Head of site' : 'No access'}</option>
+                        <option value="">{heads.has(s.id) ? 'Project engineer' : 'No access'}</option>
                         <option value="TEAM">On the team</option>
                         <option value="KEEPER">Store keeper</option>
                       </select>

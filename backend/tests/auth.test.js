@@ -134,6 +134,29 @@ describe('logins', () => {
     assert.equal(r.status, 403);
   });
 
+  test('a project manager reaches the projects they manage, and signs PRNs there', async (t) => {
+    if (!live) return t.skip('no database');
+    const pm = await login('meera@ajpower.test');
+    assert.equal(pm.user.department, 'Project Manager');
+    const named = await call(`/sites/${S.b}`, { token: T.planning, method: 'PATCH',
+      body: { pmUserId: pm.user.id, reason: 'Meera manages Beta' } });
+    assert.equal(named.status, 200);
+
+    const seen = (await call('/sites', { token: pm.token })).body.map((s) => s.id);
+    assert.deepEqual(seen, [S.b], 'only the project they manage');
+    assert.equal((await call(`/sites/${S.a}`, { token: pm.token })).status, 403);
+
+    const me = (await call('/auth/me', { token: pm.token })).body.access;
+    const may = (path) => {
+      const rule = me.writes.find(([re]) => new RegExp(re).test(path));
+      return rule ? rule[1] : false;
+    };
+    assert.equal(may('/indents/5'), true, 'raises and changes PRNs, as a site login does');
+    assert.equal(may('/indents/5/decide'), true, 'and approves them');
+    assert.equal(may('/boq/5/decide'), false, 'but signs nothing else');
+    assert.equal(may('/sites'), false, 'and creates no sites');
+  });
+
   test('only the site store keeper issues material', async (t) => {
     if (!live) return t.skip('no database');
     // Vikram joins Alpha's team, but Ravi keeps its store

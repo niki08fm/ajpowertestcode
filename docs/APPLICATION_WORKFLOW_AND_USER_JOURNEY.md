@@ -75,8 +75,9 @@ system, so they stay correct when the palette moves.
 
 | Persona | Department | Primary Responsibilities |
 | :--- | :--- | :--- |
-| **Planning Engineer** *(e.g., Suresh Rao)* | **Planning** | Creates sites; sets client, site head, storekeeper, and GM; parses and locks client Work Orders; prepares item-level BOQs; manages amendments and overrun ceilings. |
-| **Site Engineer / PM** *(e.g., Ravi Kumar, Vikram Nair)* | **Site** | Raises Indents (PRNs) against the approved BOQ; monitors delivery status; submits field expense claims (petty cash). |
+| **Planning Engineer** *(e.g., Suresh Rao)* | **Planning** | Creates sites; sets client, project engineer, project manager, storekeeper, and GM; parses and locks client Work Orders; prepares item-level BOQs; manages amendments and overrun ceilings. |
+| **Project Engineer** *(e.g., Ravi Kumar, Vikram Nair)* | **Site** | Raises Indents (PRNs) against the approved BOQ; monitors delivery status; submits field expense claims (petty cash). |
+| **Project Manager** *(e.g., Meera Iyer)* | **Project Manager** | Everything the Project Engineer does, on the projects they manage — and approves every PRN raised there by anyone else, alone. Their own PRNs go to the GM and then Management. |
 | **Site Storekeeper** | **Site** | Receives shipments in the Site Inbox; signs Delivery Challan acknowledgements; issues material to named field labour; takes in unused returns. |
 | **Central Storekeeper** *(e.g., Imran Sheikh)* | **Store** | Inspects supplier deliveries; confirms Goods Receipt Notes (GRN); maintains warehouse stock; dispatches Delivery Challans (DC) to sites. |
 | **Procurement Officer** | **Procure** | Consolidates approved site indents; requests supplier quotes; prepares landed rate comparisons; drafts Purchase Orders (PO). |
@@ -130,11 +131,12 @@ flowchart TD
 - **Clients**: Added inline, wherever one is picked. The only moment anybody discovers a client is missing is halfway through creating a site, so the `ClientPicker` offers **"+ Add a client"** — name, GSTIN and branch in a dialog — and selects the new client when it closes, losing nothing already typed. A duplicate name is refused with `409` *and the existing client's id*, so the picker simply selects that one rather than making the user read an error and go hunting.
 
 #### 1.2 Creating a Project Site (`/sites/new`)
-- Every project site requires four distinct role associations:
+- Every project site requires five distinct role associations:
   1. **Branch**: The commercial and tax entity (e.g., Hyderabad, Bengaluru).
-  2. **Site Head**: The project engineer responsible on-site.
-  3. **Site Storekeeper**: The custodian responsible for materials.
-  4. **General Manager (GM)**: Enforced by database constraint (`ck_site_gm`). A site without a designated GM is rejected.
+  2. **Project Engineer**: Runs the site day to day (the site head, `head_user_id`).
+  3. **Project Manager**: Oversees the project and approves its PRNs (`pm_user_id`, a Project Manager login). Sites created before the role have none until one is named.
+  4. **Site Storekeeper**: The custodian responsible for materials.
+  5. **General Manager (GM)**: Enforced by database constraint (`ck_site_gm`). A site without a designated GM is rejected.
 
 #### 1.3 Ingesting the Client Work Order (`/sites/:id`)
 - Client scope documents (Excel/CSV) are uploaded and parsed by `/work-orders/parse`. Headers are matched on their wording, so the client's own sheet usually imports untouched.
@@ -171,7 +173,8 @@ flowchart TD
 ### Phase 3: Site Material Indenting (PRNs)
 
 #### 3.1 Raising Site Requisitions (`/indents`)
-- The Site Engineer accesses the Indent Cart for their site.
+- The Project Engineer accesses the Indent Cart for their site.
+- **Who approves**: a PRN raised by anyone but the site's Project Manager is approved by the Project Manager alone — the one approval it needs. Only they see the Approve button; everyone else sees it waiting with them. A PRN the Project Manager raises goes to the GM and then Management.
 - The cart displays the full BOQ, showing estimated quantities, previously indented quantities, and current balances.
 - **Evaluation Pre-Check** (`POST /indents/evaluate`): A dry-run analysis categorizes items:
   - `none`: Within estimate.

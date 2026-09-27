@@ -26,7 +26,9 @@ const linesOf = (count) => `${count}, IF(${count} = 1, ' line', ' lines')`;
  * person may not do both:
  *
  *   BOQ              GM of the site, then Management — then it locks
- *   PRN              GM of the site, then Management
+ *   PRN              the site's project manager alone, when somebody
+ *                    else raised it; otherwise GM of the site, then
+ *                    Management (lib/approvals.js, rule 3a)
  *   rate comparison  Management twice (it belongs to a branch, not a
  *                    site, so there is no GM of it) — then a PO may
  *                    be raised off it
@@ -87,7 +89,9 @@ const CHAINED = {
                   IF(i.kind = 'REPLACEMENT', ' · replacing lent stock', '')) AS summary,
            (SELECT COUNT(*) FROM indent_lines il WHERE il.indent_id = i.id AND il.over_qty > 0)
              AS flags,
-           s.gm_user_id AS approver_id, ac.level, ac.levels, ac.level1_by
+           -- a one-level PRN is its project manager's (or, without one, its GM's)
+           IF(ac.levels = 1, COALESCE(s.pm_user_id, s.gm_user_id), s.gm_user_id) AS approver_id,
+           ac.level, ac.levels, ac.level1_by
       FROM approval_chains ac
       JOIN indents i   ON i.id = ac.doc_id
       JOIN sites s     ON s.id = i.site_id
@@ -196,9 +200,10 @@ const QUERIES = { ...CHAINED, ...SINGLE };
  * Is this row routed to this person, at the level it is waiting at?
  *
  * The same rules as the chain itself, and deliberately the same words:
- * level 1 of a site document is its GM and nobody else; every other
- * level is Management, minus anyone who has already signed this
- * document once.
+ * level 1 of a site document is one named person — its GM, or for a
+ * PRN sent to its project manager, that project manager (the query
+ * above puts the right one in approver_id); every other level is
+ * Management, minus anyone who has already signed this document once.
  */
 function mine(row, me) {
   if (!me) return false;

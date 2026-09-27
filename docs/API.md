@@ -71,16 +71,21 @@ caller and anyone may open Procure.
 |---|---|
 | `GET /sites?branchId=&includeClosed=` | with work order and BOQ state |
 | `GET /sites/:id` | including the team |
-| `POST /sites` | name, branch, client, head, keeper, **gm**, dates, addresses, team |
+| `POST /sites` | name, branch, client, head, pm, keeper, **gm**, dates, addresses, team |
 | `PATCH /sites/:id` | |
 | `GET /sites/stores/list?branchId=` | branch warehouses |
 | `POST /sites/stores` | |
 
-A site records three people: `headUserId` runs it, `keeperUserId` keeps
-its material, `gmUserId` is the one it answers to. All three are
-required, and the database enforces the GM too — a row with
-`site_type='SITE'` and no `gm_user_id` is refused. A store has none of
-them but the keeper.
+A site records four people: `headUserId` is the project engineer, who
+runs it day to day; `pmUserId` is the project manager, who approves its
+PRNs; `keeperUserId` keeps its material; `gmUserId` is the one it
+answers to. The head, keeper and GM are required, and the database
+enforces the GM too — a row with `site_type='SITE'` and no `gm_user_id`
+is refused. The project manager is asked for on the New site screen but
+optional here, because sites created before the role have none; it must
+be a `Project Manager` login, or the request is a `400`. Reads return
+them as `head`, `pm`, `keeper` and `gm`. A store has none of them but
+the keeper.
 
 ## Work orders
 | | |
@@ -129,13 +134,13 @@ with `prepared` / `ofLines` / `remaining` for the counter at the top.
 | `GET /indents/boq/:boqId/lines` | flat: every BOQ line with its figures |
 | `GET /indents/boq/:boqId/sheet` | the BOQ grouped by work order line — what the screen uses |
 | `POST /indents/evaluate` | dry run: over quantities and severity, before committing |
-| `POST /indents` | `{...,send:false}` saves a cart, `send:true` submits it |
+| `POST /indents` | `{...,send:false}` saves a cart, `send:true` submits it; a sent one says `sentTo` whom |
 | `PUT /indents/:id` | edit while DRAFT or RETURNED; any subset of fields |
-| `POST /indents/:id/submit` | cart → queue. This is when it starts holding quantity |
+| `POST /indents/:id/submit` | cart → queue. This is when it starts holding quantity. Says `sentTo` whom |
 | `POST /indents/:id/decide` | `{action:'APPROVED'\|'RETURNED', note}` |
 | `DELETE /indents/:id` | drafts only |
-| `GET /indents?branchId=&siteId=` | `{drafts, indents}`, each with a `severity` |
-| `GET /indents/:id` | lines, event trail, `canEdit` |
+| `GET /indents?branchId=&siteId=` | `{drafts, indents}`, each with a `severity` and, while it waits, `waiting_on` (`PM`, `GM` or `MANAGEMENT`) |
+| `GET /indents/:id` | lines, event trail, `canEdit`, the site's `projectManager`, and `approval` — whose desk, and whether you may approve |
 
 Status runs `DRAFT → SUBMITTED → APPROVED`, or back to `RETURNED`, which
 is editable again. **Only `SUBMITTED` and `APPROVED` hold quantity.**
@@ -143,8 +148,14 @@ is editable again. **Only `SUBMITTED` and `APPROVED` hold quantity.**
 `severity` is `none`, `warn` (past the estimate, inside an agreed
 ceiling) or `bad` (no ceiling was agreed, or the ceiling is passed).
 
-Who may approve is open for now — the trail is recorded either way, so
-nothing is lost by deciding later.
+**Who approves.** A PRN raised by anybody but the site's project
+manager is the project manager's to approve, alone — one level. One the
+project manager raised themselves goes the site's GM and then
+Management, as does one on a site with no project manager. The route is
+fixed when it is sent, by who raised it (`lib/approvals.js`). Anybody
+else who tries to decide it gets a `409`, and `approval.canApprove` is
+true only for the person it waits on, so nobody else is shown the
+button.
 
 An indent is raised on the same sheet the BOQ was prepared on. The
 column beside the estimate is `item_indented_qty` — what has already

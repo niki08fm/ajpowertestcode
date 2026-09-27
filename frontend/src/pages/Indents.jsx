@@ -65,9 +65,11 @@ function PrnRow({ r, showSite, onOpen }) {
       <td>
         <Status is={ap} />
         <span className="status-sub">
-          {r.status === 'SUBMITTED' && (r.waiting_on === 'GM'
-            ? `${r.gm_name || 'Site GM'} · level 1 of 2${r.days_waiting > 0 ? ` · ${plural(r.days_waiting, 'day')}` : ''}`
-            : `Level 2 of 2${r.days_waiting > 0 ? ` · ${plural(r.days_waiting, 'day')}` : ''}`)}
+          {r.status === 'SUBMITTED' && (r.waiting_on === 'PM'
+            ? `${r.pm_name} · project manager${r.days_waiting > 0 ? ` · ${plural(r.days_waiting, 'day')}` : ''}`
+            : r.waiting_on === 'GM'
+              ? `${r.gm_name || 'Site GM'} · level 1 of ${r.approval_levels || 2}${r.days_waiting > 0 ? ` · ${plural(r.days_waiting, 'day')}` : ''}`
+              : `Level 2 of 2${r.days_waiting > 0 ? ` · ${plural(r.days_waiting, 'day')}` : ''}`)}
           {r.status === 'RETURNED' && r.sent_back_by && `by ${r.sent_back_by}: “${r.sent_back_note || 'no reason given'}”`}
         </span>
       </td>
@@ -289,12 +291,12 @@ export function IndentCart() {
       };
       if (id) {
         await api.put(`/indents/${id}`, body);
-        if (send) await api.post(`/indents/${id}/submit`);
-        toast(send ? `${existing?.docNo || 'PRN'} sent to the site's GM for approval` : 'Draft saved', 'ok');
+        const sent = send ? await api.post(`/indents/${id}/submit`) : null;
+        toast(send ? `${existing?.docNo || 'PRN'} sent to ${sent?.sentTo || 'approval'}` : 'Draft saved', 'ok');
         nav(`/indents/${id}`);
       } else {
         const r = await api.post('/indents', { ...body, send });
-        toast(send ? `${r.docNo} sent to the site's GM for approval` : `${r.docNo} saved as a draft`, 'ok');
+        toast(send ? `${r.docNo} sent to ${r.sentTo || 'approval'}` : `${r.docNo} saved as a draft`, 'ok');
         nav(`/indents/${r.id}`);
       }
     } catch (e) { toast(e.message, 'bad'); }
@@ -555,15 +557,28 @@ function prnNext(data) {
   const w = withWhom(data.approval);
   const returned = data.status === 'RETURNED'
     ? [...(data.events || [])].reverse().find((e) => e.action === 'RETURNED') : null;
+  // who will approve it once it is sent: the project manager, unless
+  // they raised it themselves
+  const pm = data.projectManager;
+  const toPm = pm && Number(pm.id) !== Number(data.raisedById);
   switch (data.status) {
     case 'DRAFT':
       return {
         tone: 'neutral', icon: 'draft',
         now: 'Draft — not sent for approval',
-        then: 'Nothing is held against the BOQ until it is sent. The site\'s GM approves it first (level 1), then Management (level 2).',
+        then: toPm
+          ? `Nothing is held against the BOQ until it is sent. ${pm.name}, the project manager, approves it.`
+          : 'Nothing is held against the BOQ until it is sent. The site\'s GM approves it first (level 1), then Management (level 2).',
       };
     case 'SUBMITTED': {
       const first = (data.approval?.events || []).filter((e) => e.action === 'APPROVED' && e.level === 1).pop();
+      if (w?.levels === 1) {
+        return {
+          tone: 'info', icon: 'clock',
+          now: `With ${w.who} for approval`,
+          then: 'Theirs is the only approval it needs. Once they approve, the store sends it from stock or Procurement orders it.',
+        };
+      }
       return w?.level === 2
         ? {
           tone: 'info', icon: 'clock',
@@ -804,11 +819,12 @@ export function IndentDetail() {
 
   const approve = async () => {
     const lvl = data.approval?.level || 1;
+    const levels = data.approval?.levels || 2;
     const ok = await ask({
       title: `Approve ${data.docNo}?`,
-      consequence: lvl === 1
+      consequence: lvl < levels
         ? 'It goes to Management for the second approval (level 2 of 2). Nothing is ordered until they approve too.'
-        : 'This is the second approval. The PRN goes to the store and to Procurement to be supplied.',
+        : `This is the ${levels === 1 ? 'only' : 'second'} approval. The PRN goes to the store and to Procurement to be supplied.`,
       confirm: 'Approve PRN',
     });
     if (ok === null) return;
@@ -837,8 +853,8 @@ export function IndentDetail() {
 
   const submit = async () => {
     try {
-      await api.post(`/indents/${id}/submit`);
-      toast(`${data.docNo} sent to the site's GM for approval`, 'ok'); reload();
+      const r = await api.post(`/indents/${id}/submit`);
+      toast(`${data.docNo} sent to ${r.sentTo || 'approval'}`, 'ok'); reload();
     } catch (e) { toast(e.message, 'bad'); }
   };
 

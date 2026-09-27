@@ -7,12 +7,14 @@ const { normKey, sortKey } = require('../lib/normKey');
 const { nextSiteCode } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
+const { ROLES } = require('../lib/access');
 
 /**
  * Sites and stores are two different things and get two endpoints.
  *
- *   A SITE  is a project: client, head, storekeeper, team, dates,
- *           a work order and a BOQ.
+ *   A SITE  is a project: client, project engineer (head), project
+ *           manager, storekeeper, GM, team, dates, a work order and
+ *           a BOQ.
  *   A STORE is a branch warehouse: none of that.
  *
  * They were one screen in the old system and every column was half
@@ -25,6 +27,7 @@ const SELECT = `
          b.id AS branch_id, b.code AS branch_code, b.name AS branch_name,
          c.id AS client_id, c.name AS client_name,
          hu.id AS head_id, hu.name AS head_name,
+         pu.id AS pm_id, pu.name AS pm_name,
          ku.id AS keeper_id, ku.name AS keeper_name,
          gu.id AS gm_id, gu.name AS gm_name,
          wo.id AS wo_id, wo.doc_no AS wo_doc_no, wo.client_wo_no,
@@ -37,6 +40,7 @@ const SELECT = `
     JOIN branches b ON b.id = s.branch_id
     LEFT JOIN clients c ON c.id = s.client_id
     LEFT JOIN users hu  ON hu.id = s.head_user_id
+    LEFT JOIN users pu  ON pu.id = s.pm_user_id
     LEFT JOIN users ku  ON ku.id = s.keeper_user_id
     LEFT JOIN users gu  ON gu.id = s.gm_user_id
     LEFT JOIN work_orders wo ON wo.site_id = s.id
@@ -50,7 +54,9 @@ const shape = (r) => ({
   startDate: r.start_date, targetCompletion: r.target_completion,
   branch: { id: r.branch_id, code: r.branch_code, name: r.branch_name },
   client: r.client_id ? { id: r.client_id, name: r.client_name } : null,
+  // the project engineer: still `head` in the schema and on the wire
   head: r.head_id ? { id: r.head_id, name: r.head_name } : null,
+  pm: r.pm_id ? { id: r.pm_id, name: r.pm_name } : null,
   keeper: r.keeper_id ? { id: r.keeper_id, name: r.keeper_name } : null,
   gm: r.gm_id ? { id: r.gm_id, name: r.gm_name } : null,
   teamCount: r.team_count,
@@ -96,6 +102,9 @@ const siteFields = z.object({
   branchId: z.coerce.number().int().positive(),
   clientId: z.coerce.number().int().positive(),
   headUserId: z.coerce.number().int().positive(),
+  // the screen asks for one; the API does not insist, because a site
+  // without one simply keeps its PRNs going the GM and Management
+  pmUserId: z.coerce.number().int().positive().optional(),
   keeperUserId: z.coerce.number().int().positive(),
   gmUserId: z.coerce.number().int().positive(),
   location: z.string().trim().max(300).optional(),
@@ -115,6 +124,20 @@ const sitePatch = siteFields.partial()
   .extend({ reason: z.string().trim().max(300).optional() })
   .refine(datesMakeSense, DATE_MSG);
 
+/**
+ * A project manager signs the site's PRNs, and only a Project Manager
+ * login may sign them (lib/access.js) — so anybody else named here
+ * would leave the site's PRNs with nobody able to approve them.
+ */
+async function mustBeProjectManager(userId) {
+  if (!userId) return;
+  const u = await one(`SELECT name, department FROM users WHERE id = ? AND is_active = 1`, [userId]);
+  if (!u) throw badRequest('That project manager has no active login');
+  if (u.department !== ROLES.PM) {
+    throw badRequest(`${u.name} is a ${u.department} login — the project manager has to be a Project Manager login`);
+  }
+}
+
 router.post('/', validate(siteBody), wrap(async (req, res) => {
   const b = req.body;
   const key = normKey(b.name);
@@ -123,20 +146,21 @@ router.post('/', validate(siteBody), wrap(async (req, res) => {
 
   const client = await one(`SELECT id FROM clients WHERE id = ? AND branch_id = ?`, [b.clientId, b.branchId]);
   if (!client) throw badRequest('That client is not in that branch');
+  await mustBeProjectManager(b.pmUserId);
 
   const out = await tx(async (conn) => {
     const code = await nextSiteCode(conn, 'SITE');
     const r = await run(
       `INSERT INTO sites (code, name, norm_key, sort_key, site_type, branch_id, client_id,
-                          head_user_id, keeper_user_id, gm_user_id, location, billing_address,
+                          head_user_id, pm_user_id, keeper_user_id, gm_user_id, location, billing_address,
                           start_date, target_completion, created_by)
-       VALUES (?, ?, ?, ?, 'SITE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [code, b.name, key, sortKey(b.name), b.branchId, b.clientId, b.headUserId, b.keeperUserId,
-       b.gmUserId, b.location || null, b.billingAddress || null, b.startDate || null,
+       VALUES (?, ?, ?, ?, 'SITE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [code, b.name, key, sortKey(b.name), b.branchId, b.clientId, b.headUserId, b.pmUserId || null,
+       b.keeperUserId, b.gmUserId, b.location || null, b.billingAddress || null, b.startDate || null,
        b.targetCompletion || null, req.user?.id || null], conn
     );
     for (const uid of new Set(b.team)) {
-      if (uid === b.headUserId || uid === b.keeperUserId || uid === b.gmUserId) continue;
+      if ([b.headUserId, b.pmUserId, b.keeperUserId, b.gmUserId].includes(uid)) continue;
       await run(`INSERT IGNORE INTO site_team (site_id, user_id) VALUES (?, ?)`, [r.insertId, uid], conn);
     }
     await log(conn, { entity: 'SITE', entityId: r.insertId, docNo: code, action: 'Created', detail: b.name, user: req.user });
@@ -153,17 +177,19 @@ router.patch('/:id', validate(sitePatch), wrap(async (req, res) => {
     const clash = await one(`SELECT id, code FROM sites WHERE norm_key = ? AND id <> ?`, [normKey(b.name), site.id]);
     if (clash) throw conflict(`Already on the list as ${clash.code}`);
   }
+  await mustBeProjectManager(b.pmUserId);
   await tx(async (conn) => {
     await run(
       `UPDATE sites SET name = COALESCE(?, name), norm_key = COALESCE(?, norm_key), sort_key = COALESCE(?, sort_key),
               client_id = COALESCE(?, client_id), head_user_id = COALESCE(?, head_user_id),
+              pm_user_id = COALESCE(?, pm_user_id),
               keeper_user_id = COALESCE(?, keeper_user_id), gm_user_id = COALESCE(?, gm_user_id),
               location = COALESCE(?, location),
               billing_address = COALESCE(?, billing_address), start_date = COALESCE(?, start_date),
               target_completion = COALESCE(?, target_completion)
         WHERE id = ?`,
       [b.name ?? null, b.name ? normKey(b.name) : null, b.name ? sortKey(b.name) : null,
-       b.clientId ?? null, b.headUserId ?? null, b.keeperUserId ?? null, b.gmUserId ?? null, b.location ?? null,
+       b.clientId ?? null, b.headUserId ?? null, b.pmUserId ?? null, b.keeperUserId ?? null, b.gmUserId ?? null, b.location ?? null,
        b.billingAddress ?? null, b.startDate ?? null, b.targetCompletion ?? null, site.id], conn
     );
     if (b.team) {

@@ -88,7 +88,7 @@ function SiteCard({ site, onPick }) {
       <span className="who">{site.client?.name || 'No client'}</span>
       {site.location && <span className="where">{site.location}</span>}
       <span className="foot">
-        {site.head && <span>Head · {site.head.name}</span>}
+        {site.head && <span>Project engineer · {site.head.name}</span>}
         {boq
           ? <Status tone={boq.state === 'AMENDMENT_DUE' ? 'attention' : boq.state === 'LOCKED' ? 'done' : 'neutral'}
               icon={boq.state === 'LOCKED' ? 'lock' : undefined}

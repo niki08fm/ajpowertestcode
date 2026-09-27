@@ -27,7 +27,7 @@ export const GLOSSARY = [
   {
     term: 'PRN',
     long: 'Requirement of materials',
-    means: 'The site\'s request for material, raised against its BOQ. The GM approves it first, Management second. The store then sends it from stock or Procurement buys it.',
+    means: 'The site\'s request for material, raised against its BOQ. The site\'s project manager approves it — or, when the project manager raised it, the GM first and Management second. The store then sends it from stock or Procurement buys it.',
     not: 'Not an indent. On paper the store raises the indent; in this system the store\'s shortfall is Procurement\'s To buy list.',
   },
   {
@@ -73,7 +73,7 @@ export const GLOSSARY = [
   },
   {
     term: 'Approve',
-    means: 'A manager\'s decision on a document. BOQs, PRNs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management — never the same person twice.',
+    means: 'A manager\'s decision on a document. BOQs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management — never the same person twice. A PRN is approved once, by the site\'s project manager, unless the project manager raised it; then it is approved twice like the rest.',
   },
   {
     term: 'Send back',
@@ -127,6 +127,10 @@ export function prnApproval(r) {
       const on = r.waiting_on || r.waitingOn || r.approval?.waitingOn;
       const level = Number(r.approval_level || r.approval?.level) || (on === 'GM' ? 1 : 2);
       const names = r.approval?.waitingOnNames?.join(' or ');
+      if (on === 'PM') {
+        return s('info', 'With project manager',
+          `Waiting for ${r.pm_name || names || 'the project manager'} to approve · the only approval it needs`);
+      }
       if (on === 'GM') {
         return s('info', 'With GM', `Waiting for ${r.gm_name || r.gmName || names || 'the site GM'} to approve · level 1 of 2`);
       }
@@ -140,7 +144,8 @@ export function prnApproval(r) {
           ? `Sent back by ${r.sent_back_by}${r.sent_back_note ? `: “${r.sent_back_note}”` : ''}. Change it and send it again.`
           : 'Sent back to the site. Change it and send it again.');
     case 'APPROVED':
-      return s('done', 'Approved', 'Both approvals done.');
+      return s('done', 'Approved', Number(r.approval_levels || r.approval?.levels) === 1
+        ? 'Approved by the project manager.' : 'Both approvals done.');
     case 'REJECTED':
       return s('stopped', 'Rejected', 'It will not go any further.');
     case 'CANCELLED':
@@ -274,10 +279,11 @@ export const eventTone = (action) => EVENT_TONE[action] || 'neutral';
  * "With Kavya Reddy (GM) · level 1 of 2", from an approval trail as the
  * API returns it, or null when nobody is waiting.
  */
+const DESK = { PM: 'Project manager', GM: 'GM' };
 export function withWhom(approval) {
   if (!approval || approval.status !== 'PENDING') return null;
   const names = approval.waitingOnNames || [];
-  const desk = approval.waitingOn === 'GM' ? 'GM' : 'Management';
+  const desk = DESK[approval.waitingOn] || 'Management';
   const who = names.length === 1 ? `${names[0]} (${desk})`
     : names.length > 1 ? `${desk} (${names.join(' or ')})` : desk;
   return { who, level: approval.level, levels: approval.levels, desk };

@@ -77,7 +77,7 @@ export default function Sites() {
               <table style={{ minWidth: 960 }}>
                 <thead>
                   <tr>
-                    <th>Site</th><th>Branch</th><th>Site head</th><th>Period</th>
+                    <th>Site</th><th>Branch</th><th>Project engineer</th><th>Period</th>
                     <th className="rt">Work order</th><th>BOQ</th><th />
                   </tr>
                 </thead>
@@ -94,6 +94,7 @@ export default function Sites() {
                         <td>
                           {s.head?.name || '—'}
                           <small>
+                            {s.pm ? `PM: ${s.pm.name} · ` : ''}
                             {s.keeper ? `store: ${s.keeper.name}` : 'no store keeper'}
                             {s.teamCount ? ` · +${s.teamCount} on the team` : ''}
                           </small>
