@@ -22,6 +22,7 @@ import Clients from './pages/planning/Clients';
 import BoqList from './pages/planning/BoqList';
 import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
 import Procurement from './pages/Procurement';
+import Decide from './pages/procurement/Decide';
 import Suppliers from './pages/Suppliers';
 import { PurchaseOrders, PurchaseOrderDetail } from './pages/PurchaseOrders';
 import { Comparisons, ComparisonDetail } from './pages/Comparisons';
@@ -130,7 +131,8 @@ export const SECTIONS = [
     icon: 'cart',
     caption: 'Setup',
     screens: [
-      { to: '/procurement', icon: 'cart', label: 'To buy' },
+      { to: '/procurement/decide', icon: 'flow', label: 'PRNs to decide', end: true },
+      { to: '/procurement', icon: 'cart', label: 'To buy', end: true },
       { to: '/comparisons', icon: 'chart', label: 'Rate comparisons' },
       { to: '/purchase-orders', icon: 'receipt', label: 'Purchase orders' },
       { to: '/suppliers', icon: 'people', label: 'Suppliers', more: true },
@@ -814,6 +816,7 @@ function Workspace({ user, access, signOut }) {
                   element={<Navigate to="/site/transactions" replace />} />
                 <Route path="/reports/audit" element={<Navigate to="/site/audit" replace />} />
                 <Route path="/procurement" element={<Procurement />} />
+                <Route path="/procurement/decide" element={<Decide />} />
                 <Route path="/comparisons" element={<Comparisons />} />
                 <Route path="/comparisons/:id" element={<ComparisonDetail />} />
                 <Route path="/purchase-orders" element={<PurchaseOrders />} />

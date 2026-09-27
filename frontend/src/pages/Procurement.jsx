@@ -41,7 +41,9 @@ export default function Procurement() {
   const { data, error, loading, reload } = useApi(`/procurement/queue?${qs}`,
     [branchId, qs]);
   const { data: sites } = useApi(withBranch('/sites', branchId), [branchId]);
-  const [picked, setPicked] = useState([]);
+  // "Buy the rest" from PRNs to decide arrives with ?prns=12,15 ticked
+  const [picked, setPicked] = useState(() => (new URLSearchParams(window.location.search).get('prns') || '')
+    .split(',').map(Number).filter(Boolean));
   // the same demand two ways: PRN by PRN, or added up per item
   const [view, setView] = useState('prn');
   // an order raised from "By item": the PRNs behind the chosen items, and
