@@ -7,6 +7,7 @@ import {
   useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Stat, Meter, useToast, Code, Status, DateField,
 } from '../components/ui';
 import { PrnLink } from '../components/StorePrn';
+import { downloadChallanPdf } from '../components/challanPdf';
 import { Icon } from '../components/icons';
 import { dcState } from '../vocab';
 import { ReceiveGrn } from './Grns';
@@ -206,7 +207,7 @@ export function Prns() {
   const { branchId, storeId } = useApp();
   const nav = useNavigate();
   const toast = useToast();
-  const [f, setF] = useState({ q: '', siteId: '', show: 'PENDING', sort: 'needed' });
+  const [f, setF] = useState({ q: '', siteId: '', show: 'READY', sort: 'needed' });
   const [picked, setPicked] = useState([]);
   const { data: sites } = useApi(withBranch('/sites', branchId), [branchId]);
   const qs = new URLSearchParams({
@@ -250,8 +251,8 @@ export function Prns() {
 
   return (
     <>
-      <PageHead title="PRNs to fulfil"
-        sub={data ? `Approved PRNs ${data.store.name} still has to deliver. A PRN stays here until everything on it is received at site.` : ''}
+      <PageHead title="PRNs to dispatch"
+        sub={data ? `What Procurement has released to ${data.store.name}, PRN by PRN. Tick PRNs of one site to put what is ready on one challan.` : ''}
         actions={
           <>
             <button className="btn" onClick={grab} disabled={!rows.length}><Icon name="download" size={14} />Download</button>
@@ -284,6 +285,7 @@ export function Prns() {
             <Field label="Show">
               <select className="inp" style={{ width: 180 }} value={f.show}
                 onChange={(e) => setF((x) => ({ ...x, show: e.target.value }))}>
+                <option value="READY">Something ready to send</option>
                 <option value="PENDING">Not delivered in full</option>
                 <option value="ALL">Include delivered in full</option>
               </select>
@@ -305,8 +307,7 @@ export function Prns() {
             <Stat n={data.totals.prns} label="PRNs not delivered in full" one="PRN not delivered in full" />
             <Stat n={qty(data.totals.toDeliver)} label="units still to deliver" one="unit still to deliver" />
             <Stat n={qty(data.totals.inTransit)} label="units on the road" one="unit on the road" />
-            <Stat n={qty(data.totals.canSend)}
-              label={`units ${data.store.name} can send now`} one={`unit ${data.store.name} can send now`} />
+            <Stat n={qty(data.totals.ready)} label="units ready to send" one="unit ready to send" />
             <Stat n={data.totals.late} label="PRNs past their needed-by date" one="PRN past its needed-by date"
               tone={data.totals.late ? 'bad' : undefined} />
           </div>
@@ -322,7 +323,7 @@ export function Prns() {
           <Banner kind="ok"
             action={<button className="btn sm pri" onClick={issue}>Dispatch these</button>}>
             <b>{plural(chosen.length, 'PRN')} for {chosen[0].site_name}</b>{' '}
-            — {qty(chosen.reduce((t, r) => t + Number(r.to_deliver_qty), 0))} units still to deliver between
+            — {qty(chosen.reduce((t, r) => t + Number(r.ready_qty), 0))} units ready between
             them. They can go on one delivery challan.
           </Banner>
         )}
@@ -337,8 +338,8 @@ export function Prns() {
                     <th>PRN</th><th>Site</th><th>Needed by</th>
                     <th className="rt">Asked for</th>
                     <th style={{ width: 170 }}>Received at site</th>
-                    <th className="rt">On the road</th><th className="rt">Still to deliver</th>
-                    <th className="rt">In stock to send</th><th />
+                    <th className="rt">On the road</th><th className="rt">Ready to send</th>
+                    <th className="rt">Not yet ready</th><th />
                   </tr>
                 </thead>
                 <tbody>
@@ -349,7 +350,7 @@ export function Prns() {
                       <tr key={r.indent_id}
                         style={clash ? { background: 'var(--st-stop-bg)' }
                           : on ? { background: 'var(--brand-soft)' } : undefined}>
-                        <td><input type="checkbox" checked={on} aria-label={`Tick ${r.doc_no} to dispatch`}
+                        <td><input type="checkbox" checked={on} disabled={!Number(r.ready_qty)} aria-label={`Tick ${r.doc_no} to dispatch`}
                           onChange={() => toggle(r.indent_id)} /></td>
                         <td><PrnLink id={r.indent_id}>
                           <Code as="b">{r.doc_no}</Code></PrnLink>
@@ -370,13 +371,19 @@ export function Prns() {
                         <td className="rt mono">
                           {Number(r.in_transit_qty) ? qty(r.in_transit_qty) : '—'}
                         </td>
-                        <td className="rt mono"><b>{qty(r.to_deliver_qty)}</b></td>
-                        <td className="rt mono"
-                          style={{ color: Number(r.can_send_qty) > 0 ? undefined : 'var(--faint)' }}>
-                          {Number(r.can_send_qty) ? <b>{qty(r.can_send_qty)}</b> : 'None in stock'}
+                        <td className="rt mono">
+                          {Number(r.ready_qty) ? <b>{qty(r.ready_qty)}</b> : '—'}
+                          {Number(r.ready_items) > 0 && <small>{plural(r.ready_items, 'item')}</small>}
+                        </td>
+                        <td className="rt mono" style={{ color: 'var(--muted)' }}>
+                          {Math.max(Number(r.to_deliver_qty) - Number(r.in_transit_qty) - Number(r.ready_qty), 0) > 0.0005
+                            ? qty(Math.max(Number(r.to_deliver_qty) - Number(r.in_transit_qty) - Number(r.ready_qty), 0))
+                            : '—'}
                         </td>
                         <td className="rt" style={{ whiteSpace: 'nowrap' }}>
-                          <Link className="btn sm" to={`/store/issue?prns=${r.indent_id}${carry}`}>Dispatch</Link>
+                          {Number(r.ready_qty) > 0 && (
+                            <Link className="btn sm" to={`/store/issue?prns=${r.indent_id}${carry}`}>Dispatch</Link>
+                          )}
                           {/* the store has not got it, but another site may have */}
                           {Number(r.to_deliver_qty) > 0 && (
                             <Link className="btn sm" style={{ marginLeft: 6 }}
@@ -389,8 +396,8 @@ export function Prns() {
                   })}
                   {!rows.length && (
                     <tr><td colSpan={10}>
-                      <Empty icon="check" title="No PRN is waiting for this store">
-                        Every approved PRN has been delivered in full.
+                      <Empty icon="check" title="No PRN has anything ready">
+                        When Procurement sends an item from the store, or a purchase order arrives, it appears here.
                       </Empty>
                     </td></tr>
                   )}
@@ -425,7 +432,7 @@ export function IssueSheet() {
   const { data, error, loading } = useApi(path, [path]);
 
   const [send, setSend] = useState({});
-  const [head, setHead] = useState({ dcDate: today(), vehicleNo: '', driver: '', note: '' });
+  const [head, setHead] = useState({ dcDate: today(), transportMode: 'OWN', transporter: '', vehicleNo: '', driver: '', driverPhone: '', lrNo: '', note: '' });
   const [busy, setBusy] = useState(false);
 
   // changing the shelf changes what can be sent, so start the sheet over
@@ -449,6 +456,8 @@ export function IssueSheet() {
   }, [data, send]);
 
   const over = Object.entries(perItem).filter(([, v]) => v.sending > v.held + 0.0005);
+  // never more of a PRN item than Procurement has released
+  const beyond = (data?.lines || []).filter((l) => Number(send[key(l)]) > l.readyQty + 0.0005);
   const shelf = Object.values(perItem);
   const shelfTotal = shelf.reduce((t, v) => t + v.held, 0);
   const shelfItems = shelf.filter((v) => v.held > 0).length;
@@ -477,6 +486,10 @@ export function IssueSheet() {
         dcDate: head.dcDate,
         vehicleNo: head.vehicleNo || undefined,
         driver: head.driver || undefined,
+        transportMode: head.transportMode,
+        transporter: head.transportMode === 'HIRED' ? head.transporter || undefined : undefined,
+        driverPhone: head.driverPhone || undefined,
+        lrNo: head.lrNo || undefined,
         note: head.note || undefined,
         dispatch,
         lines: lines.map((l) => ({
@@ -486,6 +499,7 @@ export function IssueSheet() {
       toast(dispatch
         ? `${r.docNo} dispatched — ${data.site.name} confirms receipt when it arrives`
         : `${r.docNo} saved as a draft`, 'ok');
+      if (dispatch) await downloadChallanPdf(r.id).catch(() => toast('The challan is saved; download the slip from its page', ''));
       nav(`/challans/${r.id}`);
     } catch (e) { toast(e.message, 'bad'); }
     setBusy(false);
@@ -498,7 +512,7 @@ export function IssueSheet() {
     const next = {};
     for (const l of data.lines) {
       if (left[l.itemId] === undefined) left[l.itemId] = l.storeQty;
-      const take = Math.min(l.toDeliverQty, left[l.itemId]);
+      const take = Math.min(l.readyQty, left[l.itemId]);
       if (take > 0) { next[key(l)] = String(Math.round(take * 1000) / 1000); }
       left[l.itemId] = Math.round((left[l.itemId] - Math.max(take, 0)) * 1000) / 1000;
     }
@@ -518,25 +532,29 @@ export function IssueSheet() {
     <>
       <PageHead title={`Dispatch to ${data.site.name}`}
         sub={`A delivery challan from ${data.store.name} for ${plural(data.prns.length, 'PRN')}`}
-        actions={<button className="btn" onClick={() => nav('/store/prns')}><Icon name="arrowLeft" size={14} />PRNs to fulfil</button>} />
+        actions={<button className="btn" onClick={() => nav('/store/prns')}><Icon name="arrowLeft" size={14} />PRNs to dispatch</button>} />
       <div className="page-body">
         <Card title="PRNs on this challan">
           <div className="pad" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {data.prns.map((p) => (
               <PrnLink key={p.indent_id} id={p.indent_id} className="chip">
                 <Code as="b">{p.doc_no}</Code>
-                <small>{p.needed_by ? `needed by ${dmy(p.needed_by)}` : 'no needed-by date'} · {qty(p.to_deliver_qty)} still to deliver</small>
+                <small>{p.needed_by ? `needed by ${dmy(p.needed_by)}` : 'no needed-by date'} · PRN</small>
               </PrnLink>
             ))}
           </div>
         </Card>
 
         <Banner kind="info">
-          Several PRNs may ask for the same item. Each keeps its own row — which PRN is being
-          answered matters — but they draw on <b>one stock</b>, shown once per item. What you
-          dispatch leaves this store at once, and becomes {data.site.name}&apos;s stock only when they
-          confirm receipt.
+          Only what Procurement has released is here. Each PRN keeps its own row; rows for the same
+          item draw on one shelf. What you do not send now stays ready for the next challan.
         </Banner>
+
+        {beyond.length > 0 && (
+          <Banner kind="bad">
+            More than is ready is typed for {beyond.map((l) => `${l.itemCode} on ${l.prnNo}`).join(', ')}.
+          </Banner>
+        )}
 
         {over.length > 0 && (
           <Banner kind="bad">
@@ -567,6 +585,21 @@ export function IssueSheet() {
             <div className="row2">
               <DateField label="Dispatch date" value={head.dcDate}
                 onChange={(e) => setHead((h) => ({ ...h, dcDate: e.target.value }))} />
+              <Field label="Transport">
+                <select className="inp" value={head.transportMode}
+                  onChange={(e) => setHead((h) => ({ ...h, transportMode: e.target.value }))}>
+                  <option value="OWN">Own vehicle</option>
+                  <option value="HIRED">Hired</option>
+                </select>
+              </Field>
+            </div>
+            <div className="row2">
+              {head.transportMode === 'HIRED' ? (
+                <Field label="Transporter">
+                  <input className="inp" value={head.transporter}
+                    onChange={(e) => setHead((h) => ({ ...h, transporter: e.target.value }))} />
+                </Field>
+              ) : <div />}
               <Field label="Vehicle number">
                 <input className="inp code" value={head.vehicleNo} placeholder="e.g. TS09 AB 1234" spellCheck={false} autoComplete="off"
                   onChange={(e) => setHead((h) => ({ ...h, vehicleNo: e.target.value }))} />
@@ -576,6 +609,16 @@ export function IssueSheet() {
               <Field label="Driver's name">
                 <input className="inp" value={head.driver}
                   onChange={(e) => setHead((h) => ({ ...h, driver: e.target.value }))} />
+              </Field>
+              <Field label="Driver's phone">
+                <input className="inp" type="tel" inputMode="tel" value={head.driverPhone}
+                  onChange={(e) => setHead((h) => ({ ...h, driverPhone: e.target.value }))} />
+              </Field>
+            </div>
+            <div className="row2">
+              <Field label="LR / e-way bill number">
+                <input className="inp code" value={head.lrNo}
+                  onChange={(e) => setHead((h) => ({ ...h, lrNo: e.target.value }))} />
               </Field>
               <Field label="Note">
                 <input className="inp" value={head.note}
@@ -590,7 +633,7 @@ export function IssueSheet() {
           actions={
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn sm" onClick={fillAll}
-                title="Fill every row from stock, soonest-needed PRN first">Fill from stock</button>
+                title="Fill every row with what is ready, soonest-needed PRN first">Fill what is ready</button>
               <button className="btn sm" onClick={() => setSend({})}>Clear</button>
             </div>
           }>
@@ -602,7 +645,7 @@ export function IssueSheet() {
                   <th style={{ width: 56 }}>Unit</th>
                   <th className="rt" style={{ width: 108 }}>In stock</th>
                   <th style={{ width: 150 }}>For PRN</th>
-                  <th className="rt" style={{ width: 100 }}>Still to deliver</th>
+                  <th className="rt" style={{ width: 150 }}>Ready</th>
                   <th className="rt" style={{ width: 92 }}>On the road</th>
                   <th className="rt" style={{ width: 100 }}>Send now</th>
                 </tr>
@@ -645,7 +688,14 @@ export function IssueSheet() {
                           )}
                           <td><PrnLink id={l.indentId}><Code>{l.prnNo}</Code></PrnLink>
                             {l.neededBy && <small>needed by {dmy(l.neededBy)}</small>}</td>
-                          <td className="rt mono"><b>{qty(l.toDeliverQty)}</b></td>
+                          <td className="rt mono"><b>{qty(l.readyQty)}</b>
+                            <small style={{ whiteSpace: 'normal' }}>
+                              {l.sources.map((s) => (s.source === 'PROCUREMENT'
+                                ? `${qty(s.qty)} from stock (Procurement${s.by ? `, ${s.by}` : ''}, ${dmy(s.at)})`
+                                : s.source === 'GRN' ? `${qty(s.qty)} from ${s.poNo} received ${dmy(s.at)}`
+                                  : `${qty(s.qty)} carried over`)).join(' · ')}
+                            </small>
+                          </td>
                           <td className="rt mono">
                             {l.inTransitQty ? qty(l.inTransitQty) : '—'}
                           </td>
@@ -659,8 +709,8 @@ export function IssueSheet() {
                 })}
                 {!data.lines.length && (
                   <tr><td colSpan={8}>
-                    <Empty title="Nothing is still to deliver on those PRNs">
-                      Everything they asked for has been received at the site.
+                    <Empty title="Nothing is ready on those PRNs">
+                      Procurement has not released anything on them to this store yet.
                     </Empty>
                   </td></tr>
                 )}
@@ -675,9 +725,9 @@ export function IssueSheet() {
             <Stat n={qty(total)} label="units going on the lorry" one="unit going on the lorry" />
             <div style={{ flex: 1 }} />
             {!lines.length && <span className="why-not"><Icon name="info" size={14} />Type a quantity to send, or use Fill from stock</span>}
-            <button className="btn" disabled={busy || over.length > 0 || !lines.length}
+            <button className="btn" disabled={busy || over.length > 0 || beyond.length > 0 || !lines.length}
               onClick={() => save(false)}>Save as draft</button>
-            <button className="btn pri" disabled={busy || over.length > 0 || !lines.length}
+            <button className="btn pri" disabled={busy || over.length > 0 || beyond.length > 0 || !lines.length}
               onClick={() => save(true)}><Icon name="truck" />Dispatch challan</button>
           </div>
         </Card>

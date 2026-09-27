@@ -8,6 +8,7 @@ import {
   DateField, DocHead, NextStep,
 } from '../components/ui';
 import { PrnLink } from '../components/StorePrn';
+import { downloadChallanPdf } from '../components/challanPdf';
 import { Icon } from '../components/icons';
 import { dcState, prnStage } from '../vocab';
 
@@ -278,33 +279,6 @@ export function ChallanDetail() {
     footer: 'The signature below confirms the quantities received only.',
   });
 
-  /** The challan itself, for the driver to carry. */
-  const dcSlip = () => printDoc({
-    title: 'Delivery Challan',
-    docNo: data.doc_no,
-    sub: `${data.from_name} → ${data.to_name}`,
-    meta: [
-      ['Date', dmy(data.dc_date)],
-      ['Vehicle', data.vehicle_no || '—'],
-      ['Driver', data.driver || '—'],
-      ['Dispatched by', data.dispatched_by_name || data.created_by_name || '—'],
-      data.prns?.length
-        ? ['Against PRN', data.prns.map((p) => p.doc_no).join(', ')] : null,
-      data.note ? ['Remark', data.note] : null,
-    ],
-    columns: [
-      { label: 'Item code' }, { label: 'Item' }, { label: 'Unit' },
-      { label: 'Dispatched', rt: true }, { label: 'Received at site', rt: true },
-      { label: 'Not yet received', rt: true },
-    ],
-    rows: data.lines.map((l) => [l.item_code, l.item_name, l.uom,
-      qty(l.sent_qty), Number(l.acked_qty) ? qty(l.acked_qty) : '—',
-      Number(l.in_transit_qty) ? qty(l.in_transit_qty) : '—']),
-    totals: ['', '', 'Total', qty(data.sent_qty), qty(data.acked_qty),
-      qty(data.in_transit_qty)],
-    footer: dcState(data.state).label,
-  });
-
   const grab = () => downloadCsv(`challan-${data.doc_no}`, [
     ['Delivery challan', data.doc_no],
     ['From', data.from_name], ['To', data.to_name],
@@ -327,7 +301,9 @@ export function ChallanDetail() {
         actions={
           <>
             <button className="btn" onClick={grab}><Icon name="download" size={14} />Download</button>
-            <button className="btn" onClick={dcSlip}><Icon name="print" size={14} />Print challan</button>
+            <button className="btn" onClick={() => downloadChallanPdf(data.dc_id).catch((e) => toast(e.message, 'bad'))}>
+              <Icon name="download" size={14} />Driver's slip (PDF)
+            </button>
             {data.canDispatch && canWrite('/challans') && <button className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch challan</button>}
             {data.canAck && canWrite(`/challans/${id}/acknowledge`) && (
               <button className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button>
@@ -497,6 +473,16 @@ export function ChallanDetail() {
                     <tr><td style={{ color: 'var(--muted)' }}>Vehicle</td>
                       <td><Code>{data.vehicle_no || '—'}</Code></td></tr>
                     <tr><td style={{ color: 'var(--muted)' }}>Driver</td><td>{data.driver || '—'}</td></tr>
+                    {data.driver_phone && (
+                      <tr><td style={{ color: 'var(--muted)' }}>Driver's phone</td><td className="mono">{data.driver_phone}</td></tr>
+                    )}
+                    {data.transport_mode && (
+                      <tr><td style={{ color: 'var(--muted)' }}>Transport</td>
+                        <td>{data.transport_mode === 'HIRED' ? `Hired${data.transporter ? ` · ${data.transporter}` : ''}` : 'Own vehicle'}</td></tr>
+                    )}
+                    {data.lr_no && (
+                      <tr><td style={{ color: 'var(--muted)' }}>LR / e-way bill</td><td><Code>{data.lr_no}</Code></td></tr>
+                    )}
                     {data.dispatched_at && (
                       <tr><td style={{ color: 'var(--muted)' }}>Dispatched</td>
                         <td className="mono">{dmy(data.dispatched_at)}<small>{data.dispatched_by_name}</small></td></tr>

@@ -111,7 +111,7 @@ export const SECTIONS = [
     icon: 'store',
     caption: 'Records & setup',
     screens: [
-      { to: '/store/prns', icon: 'inbox', label: 'PRNs to fulfil' },
+      { to: '/store/prns', icon: 'inbox', label: 'PRNs to dispatch' },
       { to: '/grns', icon: 'download', label: 'Receive from supplier', end: true },
       { to: '/challans', icon: 'truck', label: 'Delivery challans' },
       { to: '/stock', icon: 'box', label: 'Stock' },
