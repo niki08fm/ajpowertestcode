@@ -6,6 +6,7 @@ const { validate, wrap } = require('../middleware/validate');
 const { log } = require('../lib/audit');
 const { conflict, notFound } = require('../lib/errors');
 const { plural } = require('../lib/words');
+const { releaseForGrn } = require('../lib/dispatch');
 
 /**
  * The goods receipt register.
@@ -233,7 +234,9 @@ router.post('/:id/confirm', wrap(async (req, res) => {
     }
     await log(conn, { entity: 'GRN', entityId: g.id, docNo: g.doc_no,
       action: 'Confirmed', detail: `${plural(lines.length, 'line')} on the shelf`, user: req.user });
-  });
+    // what arrived for PRNs is ready for the Store to dispatch, now
+    await releaseForGrn(conn, g.id, req.user);
+  }, { readCommitted: true });
 
   const v = await one(`SELECT * FROM v_grn_status WHERE grn_id = ?`, [g.id]);
   res.json({ ok: true, status: 'CONFIRMED', qty: v.grn_qty, value: v.grn_value });

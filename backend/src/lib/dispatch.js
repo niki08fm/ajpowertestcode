@@ -115,4 +115,57 @@ async function instruct(conn, lines, user) {
   return { store: { id: store.id, name: store.name }, made };
 }
 
-module.exports = { round3, lockStore, centralStoreOf, freeStock, instruct };
+/**
+ * A confirmed GRN releases what arrived to the PRNs its PO lines were
+ * bought for: soonest needed first, each up to its share of the line,
+ * less what earlier GRNs already released to it. Anything left over is
+ * ordinary free stock. Only a receipt at a store releases anything; at
+ * a site the material is already where it is needed.
+ */
+async function releaseForGrn(conn, grnId, user) {
+  const g = await one(
+    `SELECT g.id, g.doc_no, g.po_id, g.received_at, s.site_type, s.branch_id
+       FROM goods_receipts g JOIN sites s ON s.id = g.received_at WHERE g.id = ?`, [grnId], conn);
+  if (!g || g.site_type !== 'STORE') return [];
+  await lockStore(conn, g.received_at);
+  const lines = await many(
+    `SELECT gl.po_line_id, pol.item_id, SUM(gl.qty) AS qty
+       FROM goods_receipt_lines gl JOIN purchase_order_lines pol ON pol.id = gl.po_line_id
+      WHERE gl.grn_id = ? GROUP BY gl.po_line_id, pol.item_id`, [grnId], conn);
+  const made = [];
+  for (const l of lines) {
+    let left = round3(l.qty);
+    const shares = await many(
+      `SELECT pli.indent_id, pli.qty AS share, i.site_id, i.status,
+              COALESCE((SELECT SUM(di.qty) FROM dispatch_instructions di
+                         WHERE di.po_line_id = pli.po_line_id AND di.indent_id = pli.indent_id
+                           AND di.source = 'GRN'), 0) AS released,
+              (SELECT MIN(il.make_id) FROM indent_lines il
+                WHERE il.indent_id = pli.indent_id AND il.item_id = ?) AS make_id
+         FROM po_line_indents pli JOIN indents i ON i.id = pli.indent_id
+        WHERE pli.po_line_id = ?
+        ORDER BY i.needed_by IS NULL, i.needed_by, i.indent_date, i.id`,
+      [l.item_id, l.po_line_id], conn);
+    for (const s of shares) {
+      if (left <= 0.0005) break;
+      if (s.status !== 'APPROVED') continue;
+      const take = round3(Math.min(left, Number(s.share) - Number(s.released)));
+      if (take <= 0.0005) continue;
+      const r = await run(
+        `INSERT INTO dispatch_instructions (branch_id, store_id, site_id, indent_id, item_id, make_id,
+                                            qty, source, po_id, po_line_id, grn_id, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'GRN', ?, ?, ?, ?)`,
+        [g.branch_id, g.received_at, s.site_id, s.indent_id, l.item_id, s.make_id, take,
+         g.po_id, l.po_line_id, g.id, user?.id || null], conn);
+      made.push({ id: r.insertId, indentId: s.indent_id, itemId: l.item_id, qty: take });
+      left = round3(left - take);
+    }
+  }
+  if (made.length) {
+    await log(conn, { entity: 'GRN', entityId: g.id, docNo: g.doc_no, action: 'Released to the store',
+      detail: `${made.length} PRN item(s) ready to dispatch`, user });
+  }
+  return made;
+}
+
+module.exports = { round3, lockStore, centralStoreOf, freeStock, instruct, releaseForGrn };

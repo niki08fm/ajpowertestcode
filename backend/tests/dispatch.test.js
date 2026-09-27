@@ -43,21 +43,28 @@ before(async () => {
   const of = (d) => users.filter((u) => u.department === d).map((u) => u.id);
   [U.plan] = of('Planning');
   [U.gm] = of('General Manager');
-  [U.mgmt] = of('Management');
+  [U.mgmt, U.mgmt2 = U.mgmt] = of('Management');
   [U.site, U.site2 = U.site] = of('Site');
   [U.store] = of('Store');
   [U.buyer] = of('Procurement');
 });
 after(async () => { if (server) server.close(); await pool.end(); });
 
-/** Both signatures: the site's GM, then Management. */
+/**
+ * Both signatures. Level 1 is the site's GM, or Management when there is
+ * no GM behind the document (a PO delivered to a central store); level 2
+ * is a Management user who has not signed yet. Try them in that order.
+ */
 async function sign(p) {
-  const first = await call(U.gm)(p, { method: 'POST', body: { action: 'APPROVED' } });
-  assert.ok(first.status < 400, `GM could not sign ${p}: ${JSON.stringify(first.body)}`);
-  if (first.body && first.body.done) return first;
-  const second = await call(U.mgmt)(p, { method: 'POST', body: { action: 'APPROVED' } });
-  assert.ok(second.status < 400, `Management could not sign ${p}: ${JSON.stringify(second.body)}`);
-  return second;
+  let last = null;
+  for (const who of [U.gm, U.mgmt, U.mgmt2]) {
+    const r = await call(who)(p, { method: 'POST', body: { action: 'APPROVED' } });
+    if (r.status >= 400) continue;
+    last = r;
+    if (r.body && r.body.done) return r;
+  }
+  assert.ok(last && last.body.done, `could not sign ${p} all the way through`);
+  return last;
 }
 
 /** `n` distinct item ids from the master. */
@@ -221,5 +228,85 @@ describe('Procurement sends from store', () => {
     const rows = d.rows.filter((x) => x.indent_id === r.body.id && x.item_id === S.panel);
     assert.equal(rows.length, 1);
     assert.equal(n(rows[0].to_decide_qty), 10);
+  });
+});
+
+async function approvedPo(indentIds, deliverToId, lines) {
+  const b = call(U.buyer);
+  const sup = await b('/suppliers', { method: 'POST', body: { name: `Test Supplier ${Date.now()}${Math.random()}` } });
+  assert.equal(sup.status, 201, JSON.stringify(sup.body));
+  const po = await b('/purchase-orders', { method: 'POST', body: {
+    supplierId: sup.body.id, indentIds, deliverToId, poDate: today(), submit: true,
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, rate: 100 })) } });
+  assert.equal(po.status, 201, JSON.stringify(po.body));
+  await sign(`/purchase-orders/${po.body.id}/decide`);
+  const pending = (await b(`/purchase-orders/${po.body.id}/pending`)).body;
+  return { id: po.body.id, lines: pending.lines };
+}
+const receive = (poId, lines, confirm = true) => call(U.store)(`/purchase-orders/${poId}/receipts`, {
+  method: 'POST', body: { receiptDate: today(), confirm, lines } });
+const instructionsOf = async (indentId, itemId) => {
+  const [rows] = await pool.query(
+    `SELECT * FROM v_instruction_status WHERE indent_id = ? AND item_id = ? ORDER BY instruction_id`,
+    [indentId, itemId]);
+  return rows;
+};
+
+describe('a confirmed GRN releases to the PRNs', () => {
+  test('soonest needed first, capped at each PRN share', async (t) => {
+    if (!live) return t.skip('no database');
+    S.prn15 = await approvedPrn(S.kok, [{ itemId: S.cable, qty: 30 }], inDays(10));
+    // PRN/0012 still has 40 cable to decide; PRN/0015 has 30
+    S.po = await approvedPo([S.prn12, S.prn15], S.store, [{ itemId: S.cable, qty: 70 }, { itemId: S.mcb, qty: 20 }]);
+    const cableLine = S.po.lines.find((l) => l.item_id === S.cable);
+    const r = await receive(S.po.id, [{ poLineId: cableLine.po_line_id, qty: 50 }]);
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const a = (await instructionsOf(S.prn12, S.cable)).filter((x) => x.source === 'GRN');
+    const b = (await instructionsOf(S.prn15, S.cable)).filter((x) => x.source === 'GRN');
+    assert.equal(n(a[0].qty), 40, 'PRN/0012 is needed first and gets its whole share');
+    assert.equal(n(b[0].qty), 10, 'PRN/0015 gets what is left');
+    const f = await flow(S.prn15, S.cable);
+    assert.equal(n(f.being_bought_qty), 20);
+    assert.equal(whereItIs(f), 30);
+  });
+
+  test('a draft GRN releases nothing until it is confirmed', async (t) => {
+    if (!live) return t.skip('no database');
+    const cableLine = S.po.lines.find((l) => l.item_id === S.cable);
+    const r = await receive(S.po.id, [{ poLineId: cableLine.po_line_id, qty: 20 }], false);
+    assert.equal(r.status, 201);
+    assert.equal((await instructionsOf(S.prn15, S.cable)).filter((x) => x.source === 'GRN').length, 1);
+    const c = await call(U.store)(`/grns/${r.body.id}/confirm`, { method: 'POST' });
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    const b = (await instructionsOf(S.prn15, S.cable)).filter((x) => x.source === 'GRN');
+    assert.equal(b.reduce((s, x) => s + n(x.qty), 0), 30);
+  });
+
+  test('a PO delivered straight to the site releases nothing', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 5 }]);
+    const po = await approvedPo([prn], S.kok.id, [{ itemId: S.panel, qty: 5 }]);
+    const r = await call(U.site)(`/purchase-orders/${po.id}/receipts`, { method: 'POST', body: {
+      receiptDate: today(), confirm: true, lines: [{ poLineId: po.lines[0].po_line_id, qty: 5 }] } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal((await instructionsOf(prn, S.panel)).length, 0);
+    assert.equal(n((await flow(prn, S.panel)).at_site_qty), 5);
+  });
+
+  test('stock received before this change is carried over', async (t) => {
+    if (!live) return t.skip('no database');
+    // MCB 12 of PRN/0012 arrives; then pretend it arrived before instructions existed
+    const mcbLine = S.po.lines.find((l) => l.item_id === S.mcb);
+    await receive(S.po.id, [{ poLineId: mcbLine.po_line_id, qty: 12 }]);
+    await pool.query(`DELETE FROM dispatch_instructions WHERE indent_id = ? AND item_id = ?`, [S.prn12, S.mcb]);
+    const sql = fs.readFileSync(
+      path.join(__dirname, '../src/db/migrations/030_carry_over_instructions.sql'), 'utf8');
+    await pool.query(sql);
+    const c = await instructionsOf(S.prn12, S.mcb);
+    assert.equal(c.length, 1);
+    assert.equal(c[0].source, 'CARRIED');
+    assert.equal(n(c[0].qty), 12);
+    await pool.query(sql);   // idempotent
+    assert.equal((await instructionsOf(S.prn12, S.mcb)).length, 1);
   });
 });
