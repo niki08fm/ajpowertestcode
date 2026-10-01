@@ -6,6 +6,7 @@ import {
   useApi, Card, Field, Banner, Empty, useToast, ClientPicker, Loading,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
+import { downloadWoTemplate } from './woTemplate';
 
 /**
  * Creating a site is two steps because that is how it happens: agree
@@ -330,19 +331,31 @@ export default function NewSite() {
           sub="Amounts are worked out for you: quantity × rate."
           actions={(
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn sm dashed" onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => { e.preventDefault(); setHot(true); }}
-                onDragLeave={() => setHot(false)}
-                onDrop={(e) => { e.preventDefault(); setHot(false); readFile(e.dataTransfer.files?.[0]); }}
-                style={hot ? { borderColor: 'var(--brand)', background: 'var(--brand-soft)' } : undefined}>
-                Drop the client's sheet (.xlsx, .csv)
-              </button>
+              <button className="btn sm" onClick={downloadWoTemplate}>Download template</button>
               <button className="btn sm pri" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add line</button>
             </div>
           )}
         >
           <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.txt" style={{ display: 'none' }}
             onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
+
+          <div className="pad" style={{ paddingBottom: 0 }}>
+            <div role="button" tabIndex={0} onClick={() => fileRef.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click(); }}
+              onDragOver={(e) => { e.preventDefault(); setHot(true); }}
+              onDragLeave={() => setHot(false)}
+              onDrop={(e) => { e.preventDefault(); setHot(false); readFile(e.dataTransfer.files?.[0]); }}
+              style={{
+                border: `2px dashed ${hot ? 'var(--brand)' : 'var(--line)'}`,
+                background: hot ? 'var(--brand-soft)' : 'transparent',
+                borderRadius: 10, padding: '22px 16px', textAlign: 'center', cursor: 'pointer',
+              }}>
+              <b>Drop the client's work order here</b>, or click to browse
+              <div style={{ fontSize: 12.5, opacity: 0.7, marginTop: 4 }}>
+                .xlsx or .csv — the client's own sheet, or our template filled in
+              </div>
+            </div>
+          </div>
 
           {imported && (
             <div style={{ padding: '0 20px 12px' }}>
