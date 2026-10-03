@@ -18,6 +18,10 @@ const { forbidden } = require('./errors');
  *               person sees only the sites they are on, and only a
  *               site's store keeper issues its material.
  *
+ *   PROJECT     The Project Manager does what a Site login does, on the
+ *   MANAGER     projects they are project manager of — and signs the
+ *               PRNs raised there by anybody else (lib/approvals.js).
+ *
  * Three things are enforced here, on every request:
  *
  *   1. writes — a POST/PUT/PATCH/DELETE must match a rule for the role
@@ -38,6 +42,7 @@ const ROLES = {
   GM: 'General Manager',
   PLANNING: 'Planning',
   SITE: 'Site',
+  PM: 'Project Manager',
   STORE: 'Store',
   PROCUREMENT: 'Procurement',
   BILLING: 'Billing',
@@ -53,7 +58,8 @@ const OVERSEERS = [ROLES.MANAGEMENT, ROLES.GM];
 const WRITES = [
   // your own session and password
   [/^\/auth\//, ALL_ROLES],
-  // signatures
+  // signatures — a PRN is also its project manager's to sign
+  [/^\/indents\/\d+\/decide$/, [...OVERSEERS, ROLES.PM]],
   [/^\/(boq|indents|purchase-orders|bills|expenses)\/\d+\/decide$/, OVERSEERS],
   [/^\/comparisons\/\d+\/decide-approval$/, OVERSEERS],
   // logins
@@ -63,14 +69,15 @@ const WRITES = [
   [/^\/(sites|work-orders|boq)(\/|$)/, [ROLES.PLANNING]],
   [/^\/masters\/clients/, [ROLES.PLANNING]],
 
-  // site — a site answers a transfer request, and signs for what arrives
-  [/^\/transfers\/\d+\/decide$/, [ROLES.SITE]],
-  [/^\/transfers\/site\/\d+\/reorder$/, [ROLES.SITE]],
-  [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE]],
-  [/^\/(indents|consumption|expenses)(\/|$)/, [ROLES.SITE]],
+  // site — a site answers a transfer request, and signs for what
+  // arrives. The project manager does all of it on their projects.
+  [/^\/transfers\/\d+\/decide$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/transfers\/site\/\d+\/reorder$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/(indents|consumption|expenses)(\/|$)/, [ROLES.SITE, ROLES.PM]],
 
   // store — and the sending site writes the challan for a transfer
-  [/^\/challans(\/|$)/, [ROLES.STORE, ROLES.SITE]],
+  [/^\/challans(\/|$)/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
   [/^\/transfers(\/|$)/, [ROLES.STORE]],
   [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE]],
   [/^\/(grns|store|items)(\/|$)/, [ROLES.STORE]],
@@ -108,16 +115,18 @@ async function scopeOf(user) {
     `SELECT id FROM sites WHERE keeper_user_id = ? AND site_type = 'SITE'`, [user.id]))
     .map((r) => Number(r.id));
 
-  if (role !== ROLES.GM && role !== ROLES.SITE) return { siteIds: null, keeperOf };
+  if (![ROLES.GM, ROLES.SITE, ROLES.PM].includes(role)) return { siteIds: null, keeperOf };
 
+  // a project manager oversees the projects they manage, and reaches
+  // any site they also work on the way a Site login would
   const own = role === ROLES.GM
     ? await many(`SELECT id FROM sites WHERE gm_user_id = ? AND site_type = 'SITE'`, [user.id])
     : await many(
       `SELECT id FROM sites
         WHERE site_type = 'SITE'
-          AND (head_user_id = ? OR keeper_user_id = ?
+          AND (head_user_id = ? OR keeper_user_id = ? OR pm_user_id = ?
                OR id IN (SELECT site_id FROM site_team WHERE user_id = ?))`,
-      [user.id, user.id, user.id]);
+      [user.id, user.id, user.id, user.id]);
   const stores = await many(`SELECT id FROM sites WHERE site_type = 'STORE'`);
   return { siteIds: new Set([...own, ...stores].map((r) => Number(r.id))), keeperOf };
 }

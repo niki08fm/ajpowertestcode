@@ -61,3 +61,14 @@ test('an empty sheet yields nothing rather than throwing', () => {
   const out = parseWorkOrder(book([[]]), { uomCodes: UOMS });
   assert.equal(out.lines.length, 0);
 });
+
+test('the downloadable template reads back through the importer', async () => {
+  const { WO_TEMPLATE_ROWS } = await import('../../frontend/src/pages/planning/woTemplate.js');
+  const rows = [...WO_TEMPLATE_ROWS, [1, 'LED Panel 40W', "No's", 50, 1200, 80]];
+  const out = parseWorkOrder(book(rows), { uomCodes: UOMS });
+  assert.equal(out.lines.length, 1, 'instruction rows are not lines');
+  assert.deepEqual(
+    [out.lines[0].qty, out.lines[0].supplyRate, out.lines[0].instRate, out.lines[0].uom],
+    [50, 1200, 80, "No's"],
+  );
+});

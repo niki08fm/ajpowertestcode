@@ -217,6 +217,9 @@ const MENU = {
   Planning: { plan: 'all', help: 'all' },
   // the site answers transfer requests from its Approvals
   Site: { approvals: 'all', site: 'all', help: 'all' },
+  // a Site login's screens, on their projects — and the PRNs they sign
+  // arrive in the same Approvals
+  'Project Manager': { approvals: 'all', site: 'all', help: 'all' },
   Store: { store: 'all', help: 'all' },
   Procurement: { procure: 'all', help: 'all' },
   Billing: { billing: 'all', help: 'all' },
@@ -396,13 +399,14 @@ function Shell({ children }) {
   // a site's menu counts only what came back to the site to be changed,
   // for the site in the top bar (or every site this login can see).
   const mySites = new Set((site ? [site] : allSites).map((x) => x.id));
+  const siteRole = access.role === 'Site' || access.role === 'Project Manager';
   const onMySites = (rows) => (rows || []).filter((r) => mySites.has(r.site_id)).length;
   const planStates = planner ? board.sites.map((s) => stateOf(s)) : [];
   const counts = {
     noWo: planStates.filter((k) => k === 'NOWO').length,
     boqToDo: planStates.filter((k) => ['NOBOQ', 'DRAFT', 'RETURNED', 'AMEND'].includes(k)).length,
-    indentsSentBack: access.role === 'Site' ? onMySites(desk?.indentsSentBack) : 0,
-    expensesSentBack: access.role === 'Site' ? onMySites(desk?.expensesSentBack) : 0,
+    indentsSentBack: siteRole ? onMySites(desk?.indentsSentBack) : 0,
+    expensesSentBack: siteRole ? onMySites(desk?.expensesSentBack) : 0,
     approvals: approvalsWaiting || 0,
   };
   const viewOnly = access.overseer && !['approvals', 'admin', 'help'].includes(section.id);

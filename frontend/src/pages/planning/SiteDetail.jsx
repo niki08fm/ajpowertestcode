@@ -91,9 +91,12 @@ export default function SiteDetail() {
             <h3 style={{ fontSize: 19, marginBottom: 10 }}>The project</h3>
             <div className="facts">
               <div><span>Client</span><span>{site.client?.name || '—'}</span></div>
-              <div><span>Site head</span><span>{site.head?.name || '—'}<small>Owns the site</small></span></div>
+              <div><span>Project engineer</span><span>{site.head?.name || '—'}<small>Runs the site day to day</small></span></div>
+              <div><span>Project manager</span><span>{site.pm?.name || 'Not named yet'}<small>{site.pm
+                ? 'Oversees the project and approves its PRNs'
+                : 'Until one is named, PRNs go to the GM and then Management'}</small></span></div>
               <div><span>Site store keeper</span><span>{site.keeper?.name || '—'}<small>Receives deliveries and issues material</small></span></div>
-              <div><span>General manager</span><span>{site.gm?.name || '—'}<small>Signs level 1 on BOQs, PRNs and bills</small></span></div>
+              <div><span>General manager</span><span>{site.gm?.name || '—'}<small>Signs level 1 on BOQs and bills, and on the project manager's own PRNs</small></span></div>
               <div>
                 <span>Site team</span>
                 <span>{site.team?.length ? site.team.map((t) => t.name).join(', ') : 'Nobody added'}
@@ -271,7 +274,8 @@ function EditSite({ site, onClose, onSaved }) {
   const toast = useToast();
   const { users } = useApp();
   const was = {
-    headUserId: String(site.head?.id || ''), keeperUserId: String(site.keeper?.id || ''),
+    headUserId: String(site.head?.id || ''), pmUserId: String(site.pm?.id || ''),
+    keeperUserId: String(site.keeper?.id || ''),
     targetCompletion: (site.targetCompletion || '').slice(0, 10),
     location: site.location || '', billingAddress: site.billingAddress || '',
   };
@@ -279,7 +283,8 @@ function EditSite({ site, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const LABEL = {
-    headUserId: 'Site head', keeperUserId: 'Site store keeper', targetCompletion: 'Target completion',
+    headUserId: 'Project engineer', pmUserId: 'Project manager', keeperUserId: 'Site store keeper',
+    targetCompletion: 'Target completion',
     location: 'Location', billingAddress: 'Billing address',
   };
   const diff = Object.keys(LABEL).filter((k) => f[k] !== was[k]);
@@ -288,6 +293,7 @@ function EditSite({ site, onClose, onSaved }) {
   const ready = diff.length && f.reason.trim().length >= 4 && !same && !early && !busy;
   const onSite = users.filter((u) => u.department === 'Site');
   const siteUsers = onSite.length ? onSite : users;
+  const pms = users.filter((u) => u.department === 'Project Manager');
   const changed = (k) => (diff.includes(k) ? { borderColor: 'var(--brand)' } : undefined);
 
   const save = async () => {
@@ -311,9 +317,16 @@ function EditSite({ site, onClose, onSaved }) {
         <button className="btn pri" disabled={!ready} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
       </>}>
       <div className="row2">
-        <Field label="Site head">
+        <Field label="Project engineer">
           <select className="inp" value={f.headUserId} onChange={set('headUserId')} style={changed('headUserId')}>
             {siteUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Project manager">
+          <select className="inp" value={f.pmUserId} onChange={set('pmUserId')} style={changed('pmUserId')}>
+            {/* a site that has one keeps one: it moves to someone else, it is not dropped */}
+            {!was.pmUserId && <option value="">— not named yet —</option>}
+            {pms.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </Field>
         <Field label="Site store keeper">
@@ -338,7 +351,7 @@ function EditSite({ site, onClose, onSaved }) {
       </Field>
       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
         {!diff.length ? 'Change a field to save.'
-          : same ? 'The site head and the store keeper must be different people.'
+          : same ? 'The project engineer and the store keeper must be different people.'
             : `${plural(diff.length, 'change')}: ${diff.map((k) => LABEL[k]).join(', ')}.${f.reason.trim().length < 4 ? ' Add a reason to save.' : ''}`}
       </div>
     </Modal>

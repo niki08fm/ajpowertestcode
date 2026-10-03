@@ -15,8 +15,8 @@ const { plural } = require('../lib/words');
  *
  * A login's role is its department. Which sites it reaches is not a
  * separate permission list; it is the site's own record — its GM, its
- * store keeper, its team — so "who runs this site" and "who can see
- * this site" can never disagree.
+ * project manager, its store keeper, its team — so "who runs this
+ * site" and "who can see this site" can never disagree.
  */
 
 const shapeUser = (u, places) => ({
@@ -30,6 +30,9 @@ const shapeUser = (u, places) => ({
 const PLACES = `
   SELECT gm_user_id AS user_id, id AS site_id, code, name, 'GM' AS as_what
     FROM sites WHERE site_type = 'SITE' AND gm_user_id IS NOT NULL
+  UNION ALL
+  SELECT pm_user_id, id, code, name, 'PM' FROM sites
+   WHERE site_type = 'SITE' AND pm_user_id IS NOT NULL
   UNION ALL
   SELECT head_user_id, id, code, name, 'HEAD' FROM sites
    WHERE site_type = 'SITE' AND head_user_id IS NOT NULL
@@ -121,6 +124,9 @@ router.patch('/users/:id',
  *   General Manager  the projects they are GM of. A project cannot be
  *                    without one, so a project is taken off a GM by
  *                    giving it to another, not by unticking it here.
+ *   Project Manager  the projects they are project manager of, the
+ *                    same way: ticking one hands it to them, and it
+ *                    leaves them only by going to another.
  *   Site             the sites they work on, and on which of those
  *                    they are the store keeper — the one person who
  *                    issues that site's material.
@@ -131,7 +137,7 @@ router.put('/users/:id/sites',
   validate(z.object({
     sites: z.array(z.object({
       siteId: z.coerce.number().int().positive(),
-      as: z.enum(['GM', 'TEAM', 'KEEPER']),
+      as: z.enum(['GM', 'PM', 'TEAM', 'KEEPER']),
     })).max(200),
   })),
   wrap(async (req, res) => {
@@ -150,6 +156,17 @@ router.put('/users/:id/sites',
         }
         if (ids.length) {
           await run(`UPDATE sites SET gm_user_id = ? WHERE site_type = 'SITE' AND id IN (?)`, [u.id, ids], conn);
+        }
+      } else if (u.department === ROLES.PM) {
+        const ids = want.filter((s) => s.as === 'PM').map((s) => s.siteId);
+        const had = (await many(`SELECT id, name FROM sites WHERE pm_user_id = ?`, [u.id]));
+        const dropped = had.filter((s) => !ids.includes(Number(s.id)));
+        if (dropped.length) {
+          throw badRequest(`${dropped.map((s) => s.name).join(', ')} would have no project manager. `
+            + 'Give the project to its new project manager instead — that takes it off this one.');
+        }
+        if (ids.length) {
+          await run(`UPDATE sites SET pm_user_id = ? WHERE site_type = 'SITE' AND id IN (?)`, [u.id, ids], conn);
         }
       } else if (u.department === ROLES.SITE) {
         const on = want.map((s) => s.siteId);

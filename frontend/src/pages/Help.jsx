@@ -20,7 +20,7 @@ const LANES = [
   {
     who: 'Site',
     docs: [
-      { name: 'PRN', note: 'Requirement of materials · approved twice', to: '/indents' },
+      { name: 'PRN', note: 'Requirement of materials · approved by the project manager', to: '/indents' },
     ],
   },
   {

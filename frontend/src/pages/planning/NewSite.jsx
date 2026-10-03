@@ -6,6 +6,7 @@ import {
   useApi, Card, Field, Banner, Empty, useToast, ClientPicker, Loading,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
+import { downloadWoTemplate } from './woTemplate';
 
 /**
  * Creating a site is two steps because that is how it happens: agree
@@ -48,7 +49,7 @@ export default function NewSite() {
   const [step, setStep] = useState(existingId ? 2 : 1);
   const [busy, setBusy] = useState(false);
   const [p, setP] = useState({
-    name: '', clientId: '', headUserId: '', keeperUserId: '', gmUserId: '',
+    name: '', clientId: '', headUserId: '', pmUserId: '', keeperUserId: '', gmUserId: '',
     location: '', billingAddress: '', startDate: today(), targetCompletion: '',
     clientWoNo: '', team: [],
   });
@@ -67,9 +68,10 @@ export default function NewSite() {
   const pick = (list) => (list.length ? list : users);
   const siteUsers = pick(users.filter((u) => u.department === 'Site'));
   const gms = pick(users.filter((u) => u.department === 'General Manager' || u.department === 'Management'));
+  // only a Project Manager login can sign PRNs, so nobody else is offered
+  const pms = users.filter((u) => u.department === 'Project Manager');
   const free = users.filter((u) => !p.team.includes(u.id)
-    && u.id !== Number(p.headUserId) && u.id !== Number(p.keeperUserId)
-    && u.id !== Number(p.gmUserId));
+    && ![p.headUserId, p.pmUserId, p.keeperUserId, p.gmUserId].map(Number).includes(u.id));
 
   const totals = useMemo(() => lines.reduce((a, l) => ({
     supply: a.supply + (Number(l.qty) || 0) * (Number(l.supplyRate) || 0),
@@ -81,7 +83,8 @@ export default function NewSite() {
   const checks = [
     [p.name.trim().length > 2 && !dup, 'A name no other site has'],
     [!!p.clientId, 'A client of this branch'],
-    [!!p.headUserId && !!p.keeperUserId, 'A site head and a store keeper'],
+    [!!p.headUserId && !!p.keeperUserId, 'A project engineer and a store keeper'],
+    [!!p.pmUserId, 'The project manager'],
     [!!p.gmUserId, 'The general manager'],
     [!endBad, 'Completion after the start date'],
     [step === 2 && lines.some((l) => l.description.trim()), 'The work order lines'],
@@ -92,7 +95,8 @@ export default function NewSite() {
     if (dup) return toast(`${dup.name} (${dup.code}) already exists`, 'bad');
     if (!branchId) return toast('Pick the branch this site belongs to', 'bad');
     if (!p.clientId) return toast('Pick the client this site belongs to', 'bad');
-    if (!p.headUserId) return toast('Choose the site head', 'bad');
+    if (!p.headUserId) return toast('Choose the project engineer', 'bad');
+    if (!p.pmUserId) return toast('Choose the project manager', 'bad');
     if (!p.keeperUserId) return toast('Choose the site store keeper', 'bad');
     if (!p.gmUserId) return toast('Choose the general manager', 'bad');
     if (endBad) return toast('Completion cannot be before the start date', 'bad');
@@ -129,8 +133,8 @@ export default function NewSite() {
     try {
       const site = existing || await api.post('/sites', {
         name: p.name.trim(), branchId, clientId: Number(p.clientId),
-        headUserId: Number(p.headUserId), keeperUserId: Number(p.keeperUserId),
-        gmUserId: Number(p.gmUserId),
+        headUserId: Number(p.headUserId), pmUserId: Number(p.pmUserId),
+        keeperUserId: Number(p.keeperUserId), gmUserId: Number(p.gmUserId),
         location: p.location || undefined, billingAddress: p.billingAddress || undefined,
         startDate: p.startDate || undefined, targetCompletion: p.targetCompletion || undefined,
         team: p.team,
@@ -205,10 +209,19 @@ export default function NewSite() {
                   <input className="inp code" value={p.clientWoNo} onChange={set('clientWoNo')}
                     placeholder="e.g. LVH/EL/2026/031" />
                 </Field>
-                <Field label="Site head" hint="Owns the site. Site logins only.">
+                <Field label="Project engineer" hint="Runs the site day to day. Site logins only.">
                   <select className="inp" value={p.headUserId} onChange={set('headUserId')}>
                     <option value="">— choose —</option>
                     {siteUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Project manager"
+                  hint={pms.length ? 'Oversees the project, and approves every PRN raised on it by anyone else.'
+                    : 'Nobody has a Project Manager login yet — Management makes one under Users & access.'}
+                  bad={!pms.length}>
+                  <select className="inp" value={p.pmUserId} onChange={set('pmUserId')}>
+                    <option value="">— choose —</option>
+                    {pms.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
                 </Field>
                 <Field label="Site store keeper" hint="Receives deliveries at the site and is the only one who issues material.">
@@ -218,7 +231,7 @@ export default function NewSite() {
                       .map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
                 </Field>
-                <Field label="General manager" hint="Signs level 1 on this site's BOQ, PRNs and bills.">
+                <Field label="General manager" hint="Signs level 1 on this site's BOQ and bills — and on a PRN only when the project manager raised it.">
                   <select className="inp" value={p.gmUserId} onChange={set('gmUserId')}>
                     <option value="">— choose —</option>
                     {gms.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.department}</option>)}
@@ -318,19 +331,31 @@ export default function NewSite() {
           sub="Amounts are worked out for you: quantity × rate."
           actions={(
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn sm dashed" onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => { e.preventDefault(); setHot(true); }}
-                onDragLeave={() => setHot(false)}
-                onDrop={(e) => { e.preventDefault(); setHot(false); readFile(e.dataTransfer.files?.[0]); }}
-                style={hot ? { borderColor: 'var(--brand)', background: 'var(--brand-soft)' } : undefined}>
-                Drop the client's sheet (.xlsx, .csv)
-              </button>
+              <button className="btn sm" onClick={downloadWoTemplate}>Download template</button>
               <button className="btn sm pri" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add line</button>
             </div>
           )}
         >
           <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.txt" style={{ display: 'none' }}
             onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
+
+          <div className="pad" style={{ paddingBottom: 0 }}>
+            <div role="button" tabIndex={0} onClick={() => fileRef.current?.click()}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click(); }}
+              onDragOver={(e) => { e.preventDefault(); setHot(true); }}
+              onDragLeave={() => setHot(false)}
+              onDrop={(e) => { e.preventDefault(); setHot(false); readFile(e.dataTransfer.files?.[0]); }}
+              style={{
+                border: `2px dashed ${hot ? 'var(--brand)' : 'var(--line)'}`,
+                background: hot ? 'var(--brand-soft)' : 'transparent',
+                borderRadius: 10, padding: '22px 16px', textAlign: 'center', cursor: 'pointer',
+              }}>
+              <b>Drop the client's work order here</b>, or click to browse
+              <div style={{ fontSize: 12.5, opacity: 0.7, marginTop: 4 }}>
+                .xlsx or .csv — the client's own sheet, or our template filled in
+              </div>
+            </div>
+          </div>
 
           {imported && (
             <div style={{ padding: '0 20px 12px' }}>
