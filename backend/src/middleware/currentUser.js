@@ -3,6 +3,11 @@ const { one, many } = require('../config/db');
 const env = require('../config/env');
 const { digest } = require('../lib/password');
 const { unauthorized } = require('../lib/errors');
+const { ttlCache } = require('../lib/ttlCache');
+
+// a session lookup is a round trip to the database on every call; it is
+// remembered for seconds, and any write anywhere forgets it (clearOnWrite)
+const sessions = ttlCache(15000);
 
 const COLS = `u.id, u.name, u.email, u.department`;
 
@@ -32,9 +37,14 @@ async function currentUser(req, _res, next) {
 
     const m = /^Bearer\s+([a-f0-9]{64})$/i.exec(req.headers.authorization || '');
     if (!m) throw unauthorized();
-    const user = await one(
-      `SELECT ${COLS} FROM user_sessions s JOIN users u ON u.id = s.user_id
-        WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.is_active = 1`, [digest(m[1])]);
+    const key = digest(m[1]);
+    let user = sessions.get(key);
+    if (!user) {
+      user = await one(
+        `SELECT ${COLS} FROM user_sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = ? AND s.expires_at > NOW() AND u.is_active = 1`, [key]);
+      if (user) sessions.set(key, user);
+    }
     if (!user) throw unauthorized('Your session has ended — sign in again');
     req.user = user;
     req.sessionToken = m[1];

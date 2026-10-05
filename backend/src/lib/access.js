@@ -1,6 +1,7 @@
 'use strict';
 const { many, one } = require('../config/db');
 const { forbidden } = require('./errors');
+const { ttlCache } = require('./ttlCache');
 
 /**
  * Who may do what, all of it in one file.
@@ -109,26 +110,39 @@ const canWrite = (role, path) => allowed(WRITES, path, role) === true;
  * store: a site's material comes from one, and the GM oversees store
  * stock and movement as much as the site's.
  */
-async function scopeOf(user) {
-  const role = user.department;
-  const keeperOf = (await many(
-    `SELECT id FROM sites WHERE keeper_user_id = ? AND site_type = 'SITE'`, [user.id]))
-    .map((r) => Number(r.id));
+const scopes = ttlCache(20000);
 
-  if (![ROLES.GM, ROLES.SITE, ROLES.PM].includes(role)) return { siteIds: null, keeperOf };
+async function scopeOf(user) {
+  const hit = scopes.get(user.id);
+  if (hit) return hit;
+  const role = user.department;
+  const keeperP = many(
+    `SELECT id FROM sites WHERE keeper_user_id = ? AND site_type = 'SITE'`, [user.id]);
+
+  if (![ROLES.GM, ROLES.SITE, ROLES.PM].includes(role)) {
+    const keeperOf = (await keeperP).map((r) => Number(r.id));
+    return scopes.set(user.id, { siteIds: null, keeperOf });
+  }
 
   // a project manager oversees the projects they manage, and reaches
-  // any site they also work on the way a Site login would
-  const own = role === ROLES.GM
-    ? await many(`SELECT id FROM sites WHERE gm_user_id = ? AND site_type = 'SITE'`, [user.id])
-    : await many(
-      `SELECT id FROM sites
-        WHERE site_type = 'SITE'
-          AND (head_user_id = ? OR keeper_user_id = ? OR pm_user_id = ?
-               OR id IN (SELECT site_id FROM site_team WHERE user_id = ?))`,
-      [user.id, user.id, user.id, user.id]);
-  const stores = await many(`SELECT id FROM sites WHERE site_type = 'STORE'`);
-  return { siteIds: new Set([...own, ...stores].map((r) => Number(r.id))), keeperOf };
+  // any site they also work on the way a Site login would.
+  // independent reads: one round trip's wait, not three
+  const [keeperRows, own, stores] = await Promise.all([
+    keeperP,
+    role === ROLES.GM
+      ? many(`SELECT id FROM sites WHERE gm_user_id = ? AND site_type = 'SITE'`, [user.id])
+      : many(
+        `SELECT id FROM sites
+          WHERE site_type = 'SITE'
+            AND (head_user_id = ? OR keeper_user_id = ? OR pm_user_id = ?
+                 OR id IN (SELECT site_id FROM site_team WHERE user_id = ?))`,
+        [user.id, user.id, user.id, user.id]),
+    many(`SELECT id FROM sites WHERE site_type = 'STORE'`),
+  ]);
+  return scopes.set(user.id, {
+    siteIds: new Set([...own, ...stores].map((r) => Number(r.id))),
+    keeperOf: keeperRows.map((r) => Number(r.id)),
+  });
 }
 
 /** Site ids a request names in its path. */

@@ -252,12 +252,10 @@ const branchOf = (q) => (q.branchId ? Number(q.branchId) : null);
 
 async function pending(me, type) {
   const types = type ? [type] : Object.keys(QUERIES);
-  const rows = [];
-  for (const t of types) {
-    rows.push(...await many(
-      `SELECT q.*, TIMESTAMPDIFF(HOUR, q.waiting_since, NOW()) AS hours_waiting
-         FROM (${QUERIES[t]}) q`));
-  }
+  // the four document types are independent: ask for them together
+  const rows = (await Promise.all(types.map((t) => many(
+    `SELECT q.*, TIMESTAMPDIFF(HOUR, q.waiting_since, NOW()) AS hours_waiting
+       FROM (${QUERIES[t]}) q`)))).flat();
   return rows.filter((r) => mine(r, me))
     .map(shape)
     // oldest on the desk first: that is the one somebody is chasing
@@ -271,7 +269,7 @@ router.get('/',
     branchId: z.coerce.number().int().positive().optional(),
   }), 'query'),
   wrap(async (req, res) => {
-    const me = req.user ? await one(`SELECT id, name, department FROM users WHERE id = ?`, [req.user.id]) : null;
+    const me = req.user ? { id: req.user.id, name: req.user.name, department: req.user.department } : null;
     const bId = branchOf(req.query);
     const rows = (await pending(me, req.query.type)).filter((r) => !bId || Number(r.branch.id) === bId);
     const byType = {};
@@ -294,7 +292,7 @@ router.get('/',
 router.get('/count',
   validate(z.object({ branchId: z.coerce.number().int().positive().optional() }), 'query'),
   wrap(async (req, res) => {
-    const me = req.user ? await one(`SELECT id, name, department FROM users WHERE id = ?`, [req.user.id]) : null;
+    const me = req.user ? { id: req.user.id, name: req.user.name, department: req.user.department } : null;
     const bId = branchOf(req.query);
     res.json({ waiting: (await pending(me)).filter((r) => !bId || Number(r.branch.id) === bId).length });
   }));

@@ -16,6 +16,12 @@ const pool = mysql.createPool({
   dateStrings: ['DATE'],
   timezone: 'Z',
   namedPlaceholders: false,
+  // The database is across a network and its proxy drops quiet
+  // connections; a new one costs over a second (TLS and login). Keep
+  // them alive and let them rest a good while before closing.
+  enableKeepAlive: true,
+  keepAliveInitialDelay: 10000,
+  idleTimeout: 600000,
 });
 
 // A default parameter only applies to `undefined`, and callers that run
@@ -28,6 +34,10 @@ const on = (conn) => conn || pool;
 pool.on('connection', (conn) => {
   conn.query('SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci');
 });
+
+// and one trivial query every few minutes, so the pool is never empty
+// when the next person clicks
+setInterval(() => { pool.query('SELECT 1').catch(() => {}); }, 4 * 60 * 1000).unref();
 
 /** One row, or null. */
 async function one(sql, params = [], conn) {
