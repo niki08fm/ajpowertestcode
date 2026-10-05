@@ -251,8 +251,9 @@ router.delete('/:id/wo-line/:woLineId', wrap(async (req, res) => {
 /* ------------------------------------------------------------ submit */
 router.post('/:id/submit',
   validate(z.object({
-    overAllow: z.boolean().default(false),
+    // not said: no ceiling, the same default the send dialog offers.
     // 0 with overAllow true means no ceiling at all
+    overAllow: z.boolean().default(true),
     overPct: z.coerce.number().min(0).max(500).default(0),
   })),
   wrap(async (req, res) => {

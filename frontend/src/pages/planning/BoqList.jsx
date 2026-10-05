@@ -223,7 +223,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [askStore, setAskStore] = useState(null);
   // how far past the estimate a PRN may go: 'stop', a percentage, or
-  // 'none' for no ceiling. Chosen on the sheet, sent with the BOQ.
+  // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
+  // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
   const [savedAt, setSavedAt] = useState(null);
 
@@ -234,6 +235,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   useEffect(() => {
     if (!data || policy !== null) return;
     const p = data.policy || {};
+    // a draft that has never been sent has no policy yet, only the
+    // column's default; one sent back keeps what was chosen last time
+    const sentBefore = data.status !== 'DRAFT' || data.approval?.status === 'RETURNED';
+    if (!sentBefore) return setPolicy('none');
     setPolicy(!p.overAllow ? 'stop' : Number(p.overPct) ? Number(p.overPct) : 'none');
   }, [data, policy]);
 
@@ -368,8 +373,21 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const editable = !locked && canWrite(`/boq/${id}/submit`);
   const POLICIES = [['stop', 'Hard stop'], [10, 'Up to 10% over'], [15, 'Up to 15%'],
     [25, 'Up to 25%'], [50, 'Up to 50%'], ['none', 'No ceiling']];
-  const policyText = policy === 'stop' ? 'Not allowed (hard stop)'
-    : policy === 'none' ? 'Allowed, no ceiling' : `Allowed, up to ${policy}%`;
+  const policyPicker = (
+    <>
+      <div className="fchips">
+        {POLICIES.map(([v, label]) => (
+          <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
+            disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
+        {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN. RA lines take nothing.'
+          : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
+            : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -409,25 +427,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             </Banner>
           )}
 
-          {policy !== null && (
+          {policy !== null && !editable && (
             <Card className="pad" >
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 10 }}>
                 <h3 style={{ fontSize: 17 }}>Can the site ask for more than the estimate on a PRN?</h3>
-                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {editable ? 'Set now, sent with the BOQ' : 'Agreed when it was sent for approval'}
-                </span>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Agreed when it was sent for approval</span>
               </div>
-              <div className="fchips">
-                {POLICIES.map(([v, label]) => (
-                  <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
-                    disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
-                ))}
-              </div>
-              <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
-                {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN.'
-                  : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
-                    : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
-              </div>
+              {policyPicker}
             </Card>
           )}
 
@@ -649,7 +655,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             It goes to the site's GM, then Management. It locks once both approve. After that, every
             PRN from this site is measured against the estimate on each BOQ line.
           </p>
-          <div style={{ fontSize: 14 }}><b style={{ fontWeight: 600 }}>Past the estimate:</b> {policyText}</div>
+          <h3 style={{ fontSize: 15, margin: '14px 0 8px' }}>Can the site ask for more than the estimate on a PRN?</h3>
+          {policyPicker}
         </Modal>
       )}
     </>
