@@ -50,7 +50,7 @@ const woBody = z.object({
   clientWoNo: z.string().trim().max(64).optional(),
   woDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   lines: z.array(z.object({
-    description: z.string().trim().min(2).max(500),
+    description: z.string().trim().min(2),   // the client's wording, however long
     uom: z.string().trim().min(1).max(12),
     qty: z.coerce.number().min(0),   // 0 is RA: a rate agreed, no quantity
     supplyRate: z.coerce.number().min(0).default(0),

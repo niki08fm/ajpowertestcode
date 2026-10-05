@@ -6,7 +6,7 @@ const { notFound, errorHandler } = require('./middleware/error');
 
 const app = express();
 app.use(cors());                       // wide open on purpose while building
-app.use(express.json({ limit: '4mb' }));
+app.use(express.json({ limit: '16mb' }));   // a work order of long client lines is large
 
 app.get('/health', (_req, res) => res.json({ ok: true, at: new Date().toISOString() }));
 app.use('/api', require('./routes'));

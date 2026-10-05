@@ -69,6 +69,20 @@ describe('rate only lines', () => {
     assert.equal(Number(wo.lines[1].qty), 0);
   });
 
+  test('a work order line keeps the client\'s wording however long it is', async (t) => {
+    if (!live) return t.skip('no database');
+    const site = await api('/sites', { method: 'POST', body: {
+      name: 'Long Lines Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 5 } });
+    const long = `Supply, installation, testing and commissioning of ${'cable and accessories, '.repeat(150)}complete.`;
+    assert.ok(long.length > 3000);
+    const r = await api('/work-orders', { method: 'POST', body: {
+      siteId: site.body.id, woDate: '2026-09-01',
+      lines: [{ description: long, uom: "No's", qty: 1, supplyRate: 10 }] } });
+    assert.equal(r.status, 201);
+    const wo = (await api(`/work-orders/site/${site.body.id}`)).body;
+    assert.equal(wo.lines[0].description, long);
+  });
+
   test('the BOQ needs no estimate on an RA line, and still does on the others', async (t) => {
     if (!live) return t.skip('no database');
     S.boqId = (await api('/boq/prepare', { method: 'POST', body: { workOrderId: S.woId } })).body.boqId;
