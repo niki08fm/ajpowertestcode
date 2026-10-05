@@ -33,11 +33,13 @@ router.post('/parse', upload.single('file'),
     if (!parsed.lines.length) {
       throw badRequest('No work order lines found — check there is a description column and a quantity column');
     }
-    const value = parsed.lines.reduce((a, l) => a + l.qty * (l.supplyRate + l.instRate), 0);
+    const value = parsed.lines.reduce((a, l) => a + (l.qty || 0) * (l.supplyRate + l.instRate), 0);
     res.json({
       ...parsed,
       value: Math.round(value * 100) / 100,
-      incomplete: parsed.lines.filter((l) => !l.qty || (!l.supplyRate && !l.instRate)).length,
+      // a quantity of 0 is RA, rate only, and complete; no quantity at all is not
+      incomplete: parsed.lines.filter((l) => l.qty == null || (!l.supplyRate && !l.instRate)).length,
+      rateOnly: parsed.lines.filter((l) => l.qty === 0).length,
       unknownUoms: [...new Set(parsed.lines.map((l) => l.uom).filter((u) => u && !uoms.includes(u)))],
     });
   })
@@ -50,7 +52,7 @@ const woBody = z.object({
   lines: z.array(z.object({
     description: z.string().trim().min(2).max(500),
     uom: z.string().trim().min(1).max(12),
-    qty: z.coerce.number().positive(),
+    qty: z.coerce.number().min(0),   // 0 is RA: a rate agreed, no quantity
     supplyRate: z.coerce.number().min(0).default(0),
     instRate: z.coerce.number().min(0).default(0),
   })).min(1).max(2000),

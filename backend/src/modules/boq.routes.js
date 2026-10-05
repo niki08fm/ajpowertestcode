@@ -184,7 +184,10 @@ router.put('/:id/wo-line/:woLineId',
       [req.params.woLineId, boq.work_order_id]
     );
     if (!wol) throw notFound('That line is not on this work order');
-    if (!(req.body.estQty > 0)) throw badRequest('Enter the estimated quantity on the work order line');
+    // an RA (rate only) line has no quantity to estimate from; an
+    // estimate there is optional and only counts under a hard stop
+    const rateOnly = Number(wol.qty) === 0;
+    if (!rateOnly && !(req.body.estQty > 0)) throw badRequest('Enter the estimated quantity on the work order line');
 
     const seen = new Set();
     for (const it of req.body.items) {
@@ -412,7 +415,9 @@ async function projectAmendment(conn, boq, lines) {
     const newEst = round3(Number(w.effective_est) + l.qty);
     if (newQty <= 0) {
       throw badRequest(
-        `Line ${w.sno} stands at ${w.effective_qty}; a cut of ${Math.abs(l.qty)} would leave nothing.`,
+        Number(w.effective_qty) === 0
+          ? `Line ${w.sno} is RA, rate only; there is no quantity to cut.`
+          : `Line ${w.sno} stands at ${w.effective_qty}; a cut of ${Math.abs(l.qty)} would leave nothing.`,
         { boqWoLineId: w.boq_wo_line_id }
       );
     }

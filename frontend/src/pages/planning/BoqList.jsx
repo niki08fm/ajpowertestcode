@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
-import { api, qty, canWrite, plural } from '../../api';
+import { api, qty, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Code,
   Status, useDialog,
@@ -246,7 +246,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     for (const w of data.woLines) {
       if (!start.includes(w.wo_line_id)) continue;
       seed[w.wo_line_id] = {
-        estQty: Number(w.est_qty) > 0 ? String(w.est_qty) : String(w.qty),
+        // an RA line has no quantity to start the estimate from
+        estQty: Number(w.est_qty) > 0 ? String(w.est_qty) : Number(w.qty) > 0 ? String(w.qty) : '',
         items: w.items.length
           ? w.items.map((i) => ({
             item: { id: i.item_id, code: i.item_code, name: i.item_name, uom: i.uom, makes: [] },
@@ -276,21 +277,23 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const patch = (lid, fn) => setEdit((d) => ({ ...d, [lid]: fn(d[lid]) }));
   const childEst = (row, ed) => (row.estManual
     ? row.est
-    : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
+    : String(ed.estQty).trim() === '' ? ''
+      : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
 
   /** Save one work order line. Returns true when it went through. */
   const saveLine = async (w, quiet) => {
     const ed = edit[w.wo_line_id];
     if (!ed) return false;
     const items = ed.items.filter((r) => r.item && Number(r.itemQty) > 0);
-    if (!items.length || !(Number(ed.estQty) > 0)) {
+    const ra = Number(w.qty) === 0;   // RA, rate only: the estimate is optional
+    if (!items.length || (!ra && !(Number(ed.estQty) > 0))) {
       if (!quiet) toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
       return false;
     }
     setSaving((x) => ({ ...x, [w.wo_line_id]: true }));
     try {
       await api.put(`/boq/${id}/wo-line/${w.wo_line_id}`, {
-        estQty: Number(ed.estQty),
+        estQty: Number(ed.estQty) || 0,
         items: items.map((r) => ({
           itemId: r.item.id,
           makeId: r.makeId ? Number(r.makeId) : null,
@@ -317,7 +320,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     const last = data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]);
     if (last) await saveLine(last, true);
     setShown((x) => [...x, next.wo_line_id]);
-    setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: String(next.qty), items: [blank()] } }));
+    setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: Number(next.qty) > 0 ? String(next.qty) : '', items: [blank()] } }));
   };
 
   const dropLine = async (w) => {
@@ -457,8 +460,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             <td className="sn"><b>{w.sno}</b></td><td />
                             <td><b>{w.description}</b><small>Work order line</small></td>
                             <td>{w.uom}</td><td />
-                            <td className="rt mono"><b>{qty(w.qty)}</b></td>
-                            <td className="rt mono">{qty(w.est_qty)}</td>
+                            <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
+                            <td className="rt mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
                             <td /><td />
                           </tr>
                           {w.items.map((i) => (
@@ -467,9 +470,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               <td><Code>{i.item_code}</Code></td>
                               <td>{i.item_name}</td><td>{i.uom}</td>
                               <td className="rt mono">{qty(i.item_qty)}</td>
-                              <td className="rt mono">{qty(i.boq_qty)}</td>
+                              <td className="rt mono">{qtyRa(i.boq_qty)}</td>
                               <td className="rt mono">
-                                {qty(i.est_qty)}
+                                {qtyRa(i.est_qty, Number(i.boq_qty) === 0)}
                                 {Number(i.var_qty) > 0 && (
                                   <small>+{qty(i.var_qty)} variation</small>
                                 )}
@@ -484,7 +487,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                       );
                     }
                     if (!ed) return null;
-                    const ready = ed.items.some((r) => r.item) && Number(ed.estQty) > 0;
+                    const ra = Number(w.qty) === 0;
+                    const ready = ed.items.some((r) => r.item) && (ra || Number(ed.estQty) > 0);
                     return (
                       <Fragment key={lid}>
                         <tr className="wo-row">
@@ -502,11 +506,14 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                           </td>
                           <td>{w.uom}</td>
                           <td />
-                          <td className="rt mono"><b>{qty(w.qty)}</b></td>
+                          <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
                           <td>
                             <input className="inp rt" type="number" min="0" step="any" value={ed.estQty} inputMode="decimal"
-                              aria-label={`Estimate for work order line ${w.sno}`}
-                              title="Typed by hand; the items below follow it" onBlur={() => saveLine(w, true)}
+                              aria-label={`Estimate for work order line ${w.sno}`} placeholder={ra ? 'RA' : undefined}
+                              title={ra
+                                ? 'RA, rate only: no estimate is needed. One typed here only counts if the BOQ is a hard stop'
+                                : 'Typed by hand; the items below follow it'}
+                              onBlur={() => saveLine(w, true)}
                               onChange={(e) => patch(lid, (x) => ({ ...x, estQty: e.target.value }))} />
                           </td>
                           <td />
@@ -540,11 +547,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 }))} />
                             </td>
                             <td className="rt calc">
-                              {qty(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)))}
+                              {qtyRa(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)), ra)}
                             </td>
                             <td>
                               <input className="inp rt" type="number" min="0" step="any" value={childEst(row, ed)} inputMode="decimal"
-                                aria-label="Estimate for this item"
+                                aria-label="Estimate for this item" placeholder={ra ? 'RA' : undefined}
                                 onBlur={() => saveLine(w, true)}
                                 onChange={(e) => patch(lid, (x) => ({
                                   ...x,

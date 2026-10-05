@@ -6,7 +6,7 @@
 export const WO_TEMPLATE_ROWS = [
   // keep these two rows free of the column words below, or the importer takes one of them for the header
   ['Fill one row per line from the client\'s signed copy, then drop this file on the New site page.'],
-  ['Every line needs a quantity and at least one rate.'],
+  ['Every line needs a quantity, or RA (rate only) where the client agreed no quantity, and at least one rate.'],
   [],
   ['S.No', 'Description', 'Unit', 'Qty', 'Supply Rate', 'Installation Rate'],
 ];

@@ -28,6 +28,18 @@ function toNumber(v) {
 }
 const clean = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
 
+// "RA", "R.A." or "rate only": the client agreed a rate and no
+// quantity. That is a quantity of 0, which every screen shows as RA.
+// A blank cell is different: nobody has said, so it stays empty for
+// someone to fill in.
+const RATE_ONLY = /^(r\.?\s*a\.?|rate\s*only)$/i;
+function toQty(v) {
+  const c = clean(v);
+  if (!c) return null;
+  if (RATE_ONLY.test(c)) return 0;
+  return toNumber(v);
+}
+
 /** @returns {{lines: Array, headerRow: number|null, sheet: string}} */
 function parseWorkOrder(buffer, { uomCodes = [] } = {}) {
   const wb = XLSX.read(buffer, { type: 'buffer' });
@@ -77,7 +89,7 @@ function parseWorkOrder(buffer, { uomCodes = [] } = {}) {
       rows.push({
         description,
         uom: matchUom(pick('uom')),
-        qty: toNumber(pick('qty')),
+        qty: toQty(pick('qty')),
         supplyRate: toNumber(pick('supplyRate')),
         instRate: toNumber(pick('instRate')),
       });
@@ -92,7 +104,7 @@ function parseWorkOrder(buffer, { uomCodes = [] } = {}) {
       rows.push({
         description,
         uom: matchUom(g[off + 1]),
-        qty: toNumber(g[off + 2]),
+        qty: toQty(g[off + 2]),
         supplyRate: toNumber(g[off + 3]),
         instRate: toNumber(g[off + 4]),
       });
@@ -106,4 +118,4 @@ function parseWorkOrder(buffer, { uomCodes = [] } = {}) {
   };
 }
 
-module.exports = { parseWorkOrder, toNumber, COLUMNS };
+module.exports = { parseWorkOrder, toNumber, toQty, COLUMNS };

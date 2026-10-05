@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
-import { api, money, moneyShort, qty, dmy, plural, canWrite } from '../../api';
+import { api, money, moneyShort, qty, qtyRa, dmy, plural, canWrite } from '../../api';
 import {
   useApi, Card, Loading, ErrorNote, Banner, Meter, Code, Status, Modal, Field, useToast,
 } from '../../components/ui';
@@ -163,9 +163,9 @@ export default function SiteDetail() {
                           <td className="mono">{l.sno}</td>
                           <td>{l.item_name}<small className="code" style={{ fontSize: 10.5 }}>{l.item_code}</small></td>
                           <td style={{ color: 'var(--muted)' }}>{l.uom}</td>
-                          <td className="rt mono">{qty(l.boq_qty)}</td>
+                          <td className="rt mono">{qtyRa(l.boq_qty)}</td>
                           <td className="rt mono">
-                            {qty(est)}
+                            {qtyRa(est, Number(l.boq_qty) === 0)}
                             {Number(l.var_qty) > 0 && <small style={{ color: 'var(--brand)' }}>incl. +{qty(l.var_qty)} amended</small>}
                           </td>
                           <td>
@@ -246,10 +246,10 @@ function WorkOrderLines({ siteId }) {
                   <td className="mono">{l.sno}</td>
                   <td>{l.description}</td>
                   <td style={{ color: 'var(--muted)' }}>{l.uom}</td>
-                  <td className="rt mono">{qty(l.qty)}</td>
+                  <td className="rt mono">{qtyRa(l.qty)}</td>
                   <td className="rt mono">{money(l.supply_rate)}</td>
                   <td className="rt mono">{money(l.inst_rate)}</td>
-                  <td className="rt mono" style={{ fontWeight: 600 }}>{money(l.line_total)}</td>
+                  <td className="rt mono" style={{ fontWeight: 600 }}>{Number(l.qty) === 0 ? 'RA' : money(l.line_total)}</td>
                 </tr>
               ))}
             </tbody>

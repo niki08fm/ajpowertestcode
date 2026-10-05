@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
 import {
-  api, qty, dmy, today, addDays, withBranch, canWrite, relDays, daysFrom, plural,
+  api, qty, qtyRa, dmy, today, addDays, withBranch, canWrite, relDays, daysFrom, plural,
 } from '../api';
 import { downloadCsv } from '../download';
 import {
@@ -246,9 +246,12 @@ export function IndentCart() {
   const all = useMemo(
     () => (sheet?.woLines || []).flatMap((w) => w.items), [sheet]);
 
+  /** RA, rate only: no quantity was agreed, so no estimate to be past — but a hard stop still holds. */
+  const freeRa = (l) => !!Number(l.is_ra) && !!site?.over_allow;
+
   /** How much of a typed quantity sits past the estimate on that line. */
-  const over = (l) => Math.max(0,
-    (Number(want[l.boq_line_id]) || 0) - Math.max(Number(l.balance), 0));
+  const over = (l) => (freeRa(l) ? 0 : Math.max(0,
+    (Number(want[l.boq_line_id]) || 0) - Math.max(Number(l.balance), 0)));
 
   const asked = all.filter((l) => Number(want[l.boq_line_id]) > 0);
   const overCount = asked.filter((l) => over(l) > 0).length;
@@ -354,8 +357,10 @@ export function IndentCart() {
             )}
             {site.over_allow
               ? <>This BOQ allows asking for more than the estimate{Number(site.over_pct)
-                ? <> — up to <b>{site.over_pct}%</b> more</> : <> with <b>no ceiling</b></>}. Anything past the estimate is flagged for a BOQ amendment.</>
-              : <>On this BOQ the estimate is a <b>hard stop</b>: a PRN cannot ask for more than the estimate.</>}
+                ? <> — up to <b>{site.over_pct}%</b> more</> : <> with <b>no ceiling</b></>}. Anything past the estimate is flagged for a BOQ amendment.
+                Lines marked <b>RA</b> (rate only) have no quantity, so ask for what the work needs.</>
+              : <>On this BOQ the estimate is a <b>hard stop</b>: a PRN cannot ask for more than the estimate.
+                That holds on <b>RA</b> (rate only) lines too.</>}
           </Banner>
         )}
 
@@ -387,8 +392,8 @@ export function IndentCart() {
                         <small>Work order line · {plural(w.item_count, 'item')}</small>
                       </td>
                       <td>{w.uom}</td>
-                      <td className="rt mono"><b>{qty(w.effective_qty)}</b></td>
-                      <td className="rt mono">{qty(w.effective_est)}</td>
+                      <td className="rt mono"><b>{qtyRa(w.effective_qty)}</b></td>
+                      <td className="rt mono">{qtyRa(w.effective_est, Number(w.effective_qty) === 0)}</td>
                       <td />
                       <td>
                         <input className="inp rt" type="number" min="0" step="any" inputMode="decimal"
@@ -419,9 +424,9 @@ export function IndentCart() {
                             {l.make_name && <small>{l.make_name}</small>}
                           </td>
                           <td>{l.uom}</td>
-                          <td className="rt mono">{qty(l.boq_qty)}</td>
+                          <td className="rt mono">{qtyRa(l.boq_qty)}</td>
                           <td className="rt mono">
-                            {qty(l.effective_est)}
+                            {qtyRa(l.effective_est, !!Number(l.is_ra))}
                             {Number(l.var_qty) !== 0 && (
                               <small>
                                 incl. {Number(l.var_qty) > 0 ? '+' : ''}{qty(l.var_qty)} amended
@@ -453,8 +458,8 @@ export function IndentCart() {
                             {!typed ? <span style={{ color: 'var(--faint)' }}>—</span>
                               : ov > 0
                                 ? <Status tone={severity === 'bad' ? 'stopped' : 'attention'} icon="alert"
-                                  label={`${qty(ov)} over · ${pct.toFixed(1)}%`} />
-                                : <Status tone="done" label="Within estimate" />}
+                                  label={Number(l.is_ra) ? 'RA · hard stop' : `${qty(ov)} over · ${pct.toFixed(1)}%`} />
+                                : <Status tone="done" label={freeRa(l) ? 'RA · rate only' : 'Within estimate'} />}
                           </td>
                         </tr>
                       );
@@ -746,13 +751,13 @@ function PrnItems({ data, stage }) {
                   <td className="sn">{l.sno}</td>
                   <td><b>{l.item_name}</b><small><Code>{l.item_code}</Code>{l.make_name ? ` · ${l.make_name}` : ''}</small></td>
                   <td>{l.uom}</td>
-                  <td className="rt mono">{qty(l.effective_est)}</td>
+                  <td className="rt mono">{qtyRa(l.effective_est, !!Number(l.is_ra))}</td>
                   <td className="rt mono"><b>{qty(l.qty)}</b></td>
                   <td>
                     {Number(l.over_qty) > 0
                       ? <Status tone={data.severity === 'bad' ? 'stopped' : 'attention'} icon="alert"
                         label={`${qty(l.over_qty)} over`} />
-                      : <span style={{ color: 'var(--faint)' }}>Within estimate</span>}
+                      : <span style={{ color: 'var(--faint)' }}>{Number(l.is_ra) ? 'RA · rate only' : 'Within estimate'}</span>}
                   </td>
                 </tr>
               ))}

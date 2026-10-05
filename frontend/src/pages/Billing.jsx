@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
-import { api, qty, money, dmy, today, withBranch, canWrite, plural } from '../api';
+import { api, qty, qtyRa, money, dmy, today, withBranch, canWrite, plural } from '../api';
 import { downloadCsv } from '../download';
 import {
   useApi, useToast, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Stat, Meter, Code, Status,
@@ -382,7 +382,8 @@ export function BillingSheet() {
                   // the whole agreed quantity is invoiced, or what
                   // the PRNs asked for has run out
                   const capped = Number(l.indented_qty) < Number(l.boq_qty);
-                  const fullyBilled = Number(l.billed_qty) >= Number(l.boq_qty) - 0.0005;
+                  // an RA line (rate only) has no agreed quantity to bill in full
+                  const fullyBilled = Number(l.boq_qty) > 0 && Number(l.billed_qty) >= Number(l.boq_qty) - 0.0005;
                   const pastWo = Number(l.over_contract_qty) > 0;
                   return (
                     <tr key={l.wo_line_id} style={done ? { opacity: 0.68 } : undefined}>
@@ -390,12 +391,12 @@ export function BillingSheet() {
                       <td>
                         <b>{l.description}</b>
                         {Number(l.var_qty) !== 0 && (
-                          <small>Contracted {qty(l.contracted_qty)}, amended by {qty(l.var_qty)}</small>
+                          <small>Contracted {qtyRa(l.contracted_qty)}, amended by {qty(l.var_qty)}</small>
                         )}
                       </td>
                       <td>{l.uom}</td>
                       <td className="rt mono">
-                        {qty(l.boq_qty)}
+                        {qtyRa(l.boq_qty)}
                         {pastWo && (
                           <small>+{qty(l.over_contract_qty)} requested on PRNs</small>
                         )}
@@ -629,7 +630,7 @@ export function BillCard({ id, onClose, onChanged }) {
                   <td className="mono">{l.sno}</td>
                   <td><b>{l.description}</b></td>
                   <td>{l.uom}</td>
-                  <td className="rt mono">{qty(l.boq_qty)}</td>
+                  <td className="rt mono">{qtyRa(l.boq_qty)}</td>
                   <td className="rt mono" style={{ color: 'var(--muted)' }}>
                     {qty(l.previous_qty)}
                   </td>
