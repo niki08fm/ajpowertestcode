@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, withBranch, daysFrom, dmy } from '../../api';
 
 /**
@@ -168,11 +168,23 @@ export const writePins = (userId, ids) => {
  */
 export function usePlanningBoard(on, branchId) {
   const [data, setData] = useState({ sites: [], boqs: [], waiting: [], loaded: false });
-  const load = useCallback(async () => {
+  const pending = useRef(new Map());
+  const scope = useRef(branchId);
+  scope.current = branchId;
+  const load = useCallback(() => {
     if (!on) return;
+    if (pending.current.has(branchId)) return pending.current.get(branchId);
+    const request = (async () => {
     try {
       const [sites, b] = await Promise.all([
-        api.get(withBranch('/sites', branchId)), api.get(withBranch('/boq', branchId)),
+        api.get(withBranch('/sites', branchId)),
+        api.get(withBranch('/boq', branchId)).then((b) => {
+          if (scope.current === branchId) setData((d) => ({ ...d, boqs: b.boqs, waiting: b.awaitingPreparation, boqsLoaded: true, error: null }));
+          return b;
+        }).catch((error) => {
+          if (scope.current === branchId) setData((d) => ({ ...d, error }));
+          throw error;
+        }),
       ]);
       // the BOQ list carries each one's approval step and, if it came
       // back, who sent it and why; the sites take it from there
@@ -188,8 +200,12 @@ export function usePlanningBoard(on, branchId) {
           },
         } : s;
       });
-      setData({ sites: withBoq, boqs, waiting: b.awaitingPreparation, loaded: true, at: new Date() });
-    } catch { /* keep what is on screen; the next poll tries again */ }
+      if (scope.current === branchId) setData({ sites: withBoq, boqs, waiting: b.awaitingPreparation, loaded: true, boqsLoaded: true, error: null, at: new Date() });
+    } catch { /* retain the current board; BOQ errors are shown on its list */ }
+    finally { pending.current.delete(branchId); }
+    })();
+    pending.current.set(branchId, request);
+    return request;
   }, [on, branchId]);
   useEffect(() => {
     load();

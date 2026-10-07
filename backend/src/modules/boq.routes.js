@@ -51,7 +51,7 @@ router.get('/',
   validate(z.object({ branchId: z.coerce.number().int().positive().optional() }), 'query'),
   wrap(async (req, res) => {
   const bId = req.query.branchId;
-  const rows = await many(
+  const rowsPromise = many(
     `SELECT b.id, b.doc_no, b.status, b.over_allow, b.over_pct, b.created_at, b.amended_on,
             s.id AS site_id, s.name AS site_name, wo.doc_no AS wo_doc_no, wo.client_wo_no,
             v.state, v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct,
@@ -77,7 +77,7 @@ router.get('/',
     bId ? [bId] : []
   );
   // work orders with no BOQ yet: nothing can be indented against these
-  const waiting = await many(
+  const waitingPromise = many(
     `SELECT wo.id AS work_order_id, wo.doc_no, wo.client_wo_no,
             s.id AS site_id, s.name AS site_name, v.line_count, v.wo_value
        FROM work_orders wo
@@ -87,6 +87,7 @@ router.get('/',
       WHERE b.id IS NULL ${bId ? 'AND wo.branch_id = ?' : ''} ORDER BY s.name`,
     bId ? [bId] : []
   );
+  const [rows, waiting] = await Promise.all([rowsPromise, waitingPromise]);
   res.json({ boqs: rows, awaitingPreparation: waiting });
 }));
 

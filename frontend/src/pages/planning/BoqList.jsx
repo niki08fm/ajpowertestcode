@@ -48,8 +48,8 @@ export function BoqList() {
   const { board } = useApp();
   const toast = useToast();
   // the board holds every BOQ with where it is with its approvers
-  const data = board.loaded ? { boqs: board.boqs, awaitingPreparation: board.waiting } : null;
-  const loading = !board.loaded;
+  const data = board.boqsLoaded ? { boqs: board.boqs, awaitingPreparation: board.waiting } : null;
+  const loading = !board.boqsLoaded;
   const reload = board.reload;
   // the sheet opens over the list rather than taking you somewhere
   // else, so you never lose your place; other screens link straight
@@ -83,7 +83,8 @@ export function BoqList() {
       <PageHead title="BOQ"
         sub="The work order is the client's: their scope, their quantity, their rate. The BOQ is ours: what each of those lines is made of. A site cannot raise a PRN until its BOQ is approved and locked." />
       <div className="page-body">
-        {loading && !data ? <Loading what="BOQs" /> : (
+        {board.error && <ErrorNote error={board.error} onRetry={reload} />}
+        {loading && !data && !board.error ? <Loading what="BOQs" /> : (
           <>
             {waiting.length > 0 && (
               <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet.">
