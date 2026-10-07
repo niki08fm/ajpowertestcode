@@ -1,3 +1,4 @@
+import { lineNeedsSaving } from './boqSubmission';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
@@ -221,6 +222,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const [edit, setEdit] = useState({});
   const [saving, setSaving] = useState({});
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [sending, setSending] = useState(false);
   const [askStore, setAskStore] = useState(null);
   // how far past the estimate a PRN may go: 'stop', a percentage, or
   // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
@@ -286,13 +288,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
 
   /** Save one work order line. Returns true when it went through. */
-  const saveLine = async (w, quiet) => {
+  const saveLine = async (w, quiet, skipReload) => {
     const ed = edit[w.wo_line_id];
     if (!ed) return false;
     const items = ed.items.filter((r) => r.item && Number(r.itemQty) > 0);
     const ra = Number(w.qty) === 0;   // RA, rate only: the estimate is optional
     if (!items.length || (!ra && !(Number(ed.estQty) > 0))) {
-      if (!quiet) toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
+      toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
       return false;
     }
     setSaving((x) => ({ ...x, [w.wo_line_id]: true }));
@@ -308,7 +310,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       });
       if (!quiet) toast(`Line ${w.sno} saved`, 'ok');
       setSavedAt(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-      reload();
+      if (!skipReload) reload();
       return true;
     } catch (e) {
       toast(e.message, 'bad');
@@ -343,11 +345,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   };
 
   const submit = async () => {
-    for (const lid of onSheet) {
-      const w = data.woLines.find((x) => x.wo_line_id === lid);
-      if (w) await saveLine(w, true);
-    }
+    if (sending) return;
+    setSending(true);
     try {
+      for (const lid of onSheet) {
+        const w = data.woLines.find((x) => x.wo_line_id === lid);
+        if (w && lineNeedsSaving(w, edit[lid]) && !(await saveLine(w, true, true))) return;
+      }
       const allow = policy !== 'stop';
       const r = await api.post(`/boq/${id}/submit`, {
         overAllow: allow, overPct: typeof policy === 'number' ? policy : 0,
@@ -356,6 +360,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       reload();
       toast(r.message || `${r.docNo} sent for approval — it locks once the GM and Management both approve`, 'ok');
     } catch (e) { toast(e.message, 'bad'); }
+    finally { setSending(false); }
   };
 
   const allDone = data.remaining === 0 && pending.length === 0;
@@ -648,7 +653,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           onClose={() => setSubmitOpen(false)}
           footer={<>
             <button className="btn" onClick={() => setSubmitOpen(false)}>Go back</button>
-            <button className="btn pri" onClick={submit}>Send for approval</button>
+            <button className="btn pri" disabled={sending} onClick={submit}>{sending ? 'Sending…' : 'Send for approval'}</button>
           </>}
         >
           <p className="consequence">

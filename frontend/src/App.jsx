@@ -1,4 +1,4 @@
-import { createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, setToken, getToken, whenSignedOut, setWrites } from './api';
 import {
@@ -9,38 +9,70 @@ import Sidebar from './shell/Sidebar';
 import { Bell, Profile } from './shell/TopMenus';
 import CommandBar from './shell/CommandBar';
 import { Chooser } from './pages/Choose';
-import Alerts from './pages/Alerts';
-import { Approvals, Decided } from './pages/Approvals';
 
-import PlanningDesk from './pages/planning/Desk';
-import Sites from './pages/planning/Sites';
-import NewSite from './pages/planning/NewSite';
-import SiteDetail from './pages/planning/SiteDetail';
-import Stores from './pages/planning/Stores';
-import Items from './pages/planning/Items';
-import Clients from './pages/planning/Clients';
-import BoqList from './pages/planning/BoqList';
+
+
+
+
+
+
+
 import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
-import Procurement from './pages/Procurement';
-import Suppliers from './pages/Suppliers';
-import { PurchaseOrders, PurchaseOrderDetail } from './pages/PurchaseOrders';
-import { Comparisons, ComparisonDetail } from './pages/Comparisons';
-import { Prns, IssueSheet, Stock, Movements } from './pages/Store';
-import { Grns, GrnRegister, GrnDetail } from './pages/Grns';
-import { SiteInbox, SiteStock } from './pages/SiteStore';
-import { IssueStock, ReturnStock } from './pages/Consumption';
-import { Transactions, Audit, Consumed } from './pages/Tracking';
-import Expenses from './pages/Expenses';
-import { ExpenseReport, ProfitLoss } from './pages/Reports';
-import { Billing, BillingSheet, Bills } from './pages/Billing';
-import { Challans, ChallanDetail } from './pages/Challans';
-import Indents from './pages/Indents';
-import { SiteTransfers, SentAndReorder, SourceFromSitePage, StoreTransfers } from './pages/Transfers';
-import IndentCart from './pages/IndentCart';
-import IndentDetail from './pages/IndentDetail';
+
 import Login from './pages/Login';
-import Users from './pages/Users';
-import { HowWorkMoves, Glossary } from './pages/Help';
+
+
+
+// Fetch each screen only when it is opened; keep sign-in and the shell small.
+const Alerts = lazy(() => import('./pages/Alerts'));
+const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
+const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
+const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
+const Sites = lazy(() => import('./pages/planning/Sites'));
+const NewSite = lazy(() => import('./pages/planning/NewSite'));
+const SiteDetail = lazy(() => import('./pages/planning/SiteDetail'));
+const Stores = lazy(() => import('./pages/planning/Stores'));
+const Items = lazy(() => import('./pages/planning/Items'));
+const Clients = lazy(() => import('./pages/planning/Clients'));
+const BoqList = lazy(() => import('./pages/planning/BoqList'));
+const Procurement = lazy(() => import('./pages/Procurement'));
+const Suppliers = lazy(() => import('./pages/Suppliers'));
+const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrders })));
+const PurchaseOrderDetail = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrderDetail })));
+const Comparisons = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.Comparisons })));
+const ComparisonDetail = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.ComparisonDetail })));
+const Prns = lazy(() => import('./pages/Store').then((m) => ({ default: m.Prns })));
+const IssueSheet = lazy(() => import('./pages/Store').then((m) => ({ default: m.IssueSheet })));
+const Stock = lazy(() => import('./pages/Store').then((m) => ({ default: m.Stock })));
+const Movements = lazy(() => import('./pages/Store').then((m) => ({ default: m.Movements })));
+const Grns = lazy(() => import('./pages/Grns').then((m) => ({ default: m.Grns })));
+const GrnRegister = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnRegister })));
+const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
+const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteInbox })));
+const SiteStock = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteStock })));
+const IssueStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.IssueStock })));
+const ReturnStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.ReturnStock })));
+const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
+const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
+const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
+const Expenses = lazy(() => import('./pages/Expenses'));
+const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
+const ProfitLoss = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ProfitLoss })));
+const Billing = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Billing })));
+const BillingSheet = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingSheet })));
+const Bills = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Bills })));
+const Challans = lazy(() => import('./pages/Challans').then((m) => ({ default: m.Challans })));
+const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
+const Indents = lazy(() => import('./pages/Indents'));
+const SiteTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SiteTransfers })));
+const SentAndReorder = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SentAndReorder })));
+const SourceFromSitePage = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SourceFromSitePage })));
+const StoreTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.StoreTransfers })));
+const IndentCart = lazy(() => import('./pages/IndentCart'));
+const IndentDetail = lazy(() => import('./pages/IndentDetail'));
+const Users = lazy(() => import('./pages/Users'));
+const HowWorkMoves = lazy(() => import('./pages/Help').then((m) => ({ default: m.HowWorkMoves })));
+const Glossary = lazy(() => import('./pages/Help').then((m) => ({ default: m.Glossary })));
 
 const AppCtx = createContext(null);
 export const useApp = () => useContext(AppCtx);
@@ -758,6 +790,7 @@ function Workspace({ user, access, signOut }) {
         <DialogHost>
           <BrowserRouter>
             <Shell>
+              <Suspense fallback={<Loading what="the screen" />}>
               <Routes>
                 <Route path="/" element={<Navigate to={home} replace />} />
                 {/* Planning's own desk (the console design). It is the
@@ -839,6 +872,7 @@ function Workspace({ user, access, signOut }) {
                   </div>
                 )} />
               </Routes>
+              </Suspense>
             </Shell>
           </BrowserRouter>
         </DialogHost>
