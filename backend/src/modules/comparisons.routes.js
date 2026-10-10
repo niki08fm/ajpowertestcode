@@ -8,6 +8,9 @@ const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { plural } = require('../lib/words');
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
+  (value) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
+  'Use a valid calendar date');
 
 /**
  * Rate comparison.
@@ -80,7 +83,9 @@ router.get('/:id', wrap(async (req, res) => {
   }
 
   const suppliers = await many(
-    `SELECT * FROM v_comparison_supplier WHERE comparison_id = ? ORDER BY supplier_name`,
+    `SELECT v.*, cs.delivery_days, cs.delivery_destination, cs.quote_date, cs.valid_until
+       FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id
+      WHERE v.comparison_id = ? ORDER BY v.supplier_name`,
     [c.comparison_id]);
 
   const quotes = await many(
@@ -249,19 +254,40 @@ router.patch('/:id/suppliers/:csId',
     discountPct: z.coerce.number().min(0).max(100).optional(),
     freight: z.coerce.number().min(0).optional(),
     creditDays: z.coerce.number().int().min(0).max(365).optional(),
+    deliveryDays: z.coerce.number().int().min(0).max(3650).nullable().optional(),
+    deliveryDestination: z.enum(['SITE', 'STORE']).nullable().optional(),
+    quoteDate: isoDate.nullable().optional(),
+    validUntil: isoDate.nullable().optional(),
     note: z.string().trim().max(300).optional(),
   })),
   wrap(async (req, res) => {
     const c = await liveDraft(req.params.id);
     const b = req.body;
-    await run(
+    await tx(async (conn) => {
+      const current = await one('SELECT status FROM comparisons WHERE id = ? FOR UPDATE', [c.id], conn);
+      if (current.status !== 'DRAFT') throw conflict('This comparison has been decided');
+      const existing = await one('SELECT * FROM comparison_suppliers WHERE id = ? AND comparison_id = ? FOR UPDATE',
+        [req.params.csId, c.id], conn);
+      if (!existing) throw notFound('No such supplier on this comparison');
+      const quoteDate = b.quoteDate === undefined ? existing.quote_date : b.quoteDate;
+      const validUntil = b.validUntil === undefined ? existing.valid_until : b.validUntil;
+      if (quoteDate && validUntil && validUntil < quoteDate) throw badRequest('Quote validity cannot end before its date');
+      await run(
       `UPDATE comparison_suppliers
           SET discount_pct = COALESCE(?, discount_pct), freight = COALESCE(?, freight),
-              credit_days = COALESCE(?, credit_days), note = COALESCE(?, note)
+              credit_days = COALESCE(?, credit_days), note = COALESCE(?, note),
+              delivery_days = ?, delivery_destination = ?, quote_date = ?, valid_until = ?
         WHERE id = ? AND comparison_id = ?`,
       [b.discountPct ?? null, b.freight ?? null, b.creditDays ?? null, b.note ?? null,
-       req.params.csId, c.id]);
-    const row = await one(`SELECT * FROM v_comparison_supplier WHERE comparison_supplier_id = ?`,
+       b.deliveryDays === undefined ? existing.delivery_days : b.deliveryDays,
+       b.deliveryDestination === undefined ? existing.delivery_destination : b.deliveryDestination,
+       quoteDate, validUntil, req.params.csId, c.id], conn);
+      await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no,
+        action: 'Quote terms updated', detail: `Supplier quote ${req.params.csId}`, user: req.user });
+    });
+    const row = await one(`SELECT v.*, cs.delivery_days, cs.delivery_destination, cs.quote_date, cs.valid_until
+      FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id
+      WHERE v.comparison_supplier_id = ?`,
       [req.params.csId]);
     res.json(row);
   })

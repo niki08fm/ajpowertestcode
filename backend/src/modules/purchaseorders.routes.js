@@ -7,6 +7,7 @@ const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
 const chain = require('../lib/approvals');
+const { releaseForGrn } = require('../lib/dispatch');
 const { plural } = require('../lib/words');
 
 /**
@@ -541,8 +542,10 @@ router.post('/:id/receipts',
         action: req.body.confirm ? 'Received' : 'Drafted',
         detail: `against ${po.doc_no} · ${plural(req.body.lines.length, 'line')}`, user: req.user,
       });
-      return { id: grn.insertId, docNo };
-    });
+      // what arrived for PRNs is ready for the Store to dispatch, now
+      const released = req.body.confirm ? await releaseForGrn(conn, grn.insertId, req.user) : [];
+      return { id: grn.insertId, docNo, released: released.length };
+    }, { readCommitted: true });
 
     const v = await one(`SELECT * FROM v_po_status WHERE po_id = ?`, [po.id]);
     res.status(201).json({ ...out, poState: v.receipt_state, pendingQty: v.pending_qty });

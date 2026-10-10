@@ -142,7 +142,7 @@ export const SECTIONS = [
     icon: 'store',
     caption: 'Records & setup',
     screens: [
-      { to: '/store/prns', icon: 'inbox', label: 'PRNs to fulfil' },
+      { to: '/store/prns', icon: 'inbox', label: 'PRNs to dispatch' },
       { to: '/grns', icon: 'download', label: 'Receive from supplier', end: true },
       { to: '/challans', icon: 'truck', label: 'Delivery challans' },
       { to: '/stock', icon: 'box', label: 'Stock' },
@@ -162,7 +162,8 @@ export const SECTIONS = [
     icon: 'cart',
     caption: 'Setup',
     screens: [
-      { to: '/procurement', icon: 'cart', label: 'To buy' },
+      { to: '/procurement', icon: 'inbox', label: 'Pending PRNs', end: true },
+      { to: '/procurement/to-buy', icon: 'cart', label: 'To buy', end: true },
       { to: '/comparisons', icon: 'chart', label: 'Rate comparisons' },
       { to: '/purchase-orders', icon: 'receipt', label: 'Purchase orders' },
       { to: '/suppliers', icon: 'people', label: 'Suppliers', more: true },
@@ -850,7 +851,10 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/reports/transactions"
                   element={<Navigate to="/site/transactions" replace />} />
                 <Route path="/reports/audit" element={<Navigate to="/site/audit" replace />} />
-                <Route path="/procurement" element={<Procurement />} />
+                <Route path="/procurement" element={<Procurement mode="prn" />} />
+                <Route path="/procurement/to-buy" element={<Procurement mode="item" />} />
+                {/* the separate "PRNs to decide" screen was folded into Pending PRNs */}
+                <Route path="/procurement/decide" element={<Navigate to="/procurement" replace />} />
                 <Route path="/comparisons" element={<Comparisons />} />
                 <Route path="/comparisons/:id" element={<ComparisonDetail />} />
                 <Route path="/purchase-orders" element={<PurchaseOrders />} />

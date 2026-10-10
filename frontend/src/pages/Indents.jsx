@@ -625,18 +625,18 @@ function prnNext(data) {
  * store, on the road, at site and pending. "As raised" is the same PRN
  * the way the site built it, one row per BOQ line against its estimate.
  */
+// where each item is, in five words that add up to what was asked for
+// (spec §4): waiting for Procurement, being bought, at the store, on the
+// road, received
 const FLOW = [
-  ['ordered_qty', 'PO raised'], ['received_qty', 'Received at central store'],
-  ['in_transit_qty', 'On the road'], ['at_site_qty', 'Received at site'],
-  ['to_deliver_qty', 'Pending'],
+  ['to_decide_qty', 'Waiting for Procurement'], ['being_bought_qty', 'Being bought'],
+  ['at_store_qty', 'At the store'], ['in_transit_qty', 'On the road'], ['at_site_qty', 'Received'],
 ];
 
 function PrnItems({ data, stage }) {
   const [view, setView] = useState('item');
   const n = (v) => Number(v) || 0;
-  const cell = (v) => (n(v) ? qty(v) : '—');
   const sent = data.status !== 'DRAFT' && data.pipeline;
-  const approved = ['APPROVED', 'CLOSED'].includes(data.status);
 
   // one row per item (and make), with the BOQ lines it was raised on
   const items = useMemo(() => {
@@ -706,23 +706,9 @@ function PrnItems({ data, stage }) {
                   <td>{it.uom}</td>
                   <td className="rt mono"><b>{qty(it.qty)}</b></td>
                   <td className="mono" style={{ color: 'var(--muted)' }}>{it.boq.join(', ')}</td>
-                  {sent && (
-                    <>
-                      <td className="rt mono">
-                        {cell(it.f.ordered_qty)}
-                        {n(it.f.pending_gm_qty) > 0 && <small>{qty(it.f.pending_gm_qty)} awaiting approval</small>}
-                        {approved && n(it.f.to_order_qty) > 0 && (
-                          <small style={{ color: 'var(--st-stop)' }}>{qty(it.f.to_order_qty)} not ordered</small>
-                        )}
-                      </td>
-                      <td className="rt mono">{cell(it.f.received_qty)}</td>
-                      <td className="rt mono">{cell(it.f.in_transit_qty)}</td>
-                      <td className="rt mono">{n(it.f.at_site_qty) ? <b>{qty(it.f.at_site_qty)}</b> : '—'}</td>
-                      <td className="rt mono">
-                        {n(it.f.to_deliver_qty) ? <b>{qty(it.f.to_deliver_qty)}</b> : <Status tone="done" label="None" />}
-                      </td>
-                    </>
-                  )}
+                  {sent && FLOW.map(([k]) => (
+                    <td key={k} className="rt mono">{n(it.f[k]) ? <b>{qty(it.f[k])}</b> : '—'}</td>
+                  ))}
                 </tr>
               ))}
             </tbody>

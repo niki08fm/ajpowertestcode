@@ -778,6 +778,24 @@ textarea.inp { resize: vertical; }
 .modal > footer { padding: 12px 24px 20px; display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; }
 .modal.full > footer { border-top: 1px solid var(--line); padding-top: 14px; }
 .modal > footer .sp { flex: 1; }
+
+.store-request-intro { color: var(--muted); font-size: 13px; padding: 12px 0 16px; }
+.store-request-notice { padding: 14px 16px; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); font-size: 13px; }
+.store-request-notice p { margin: 5px 0 0; color: var(--muted); }
+.store-request-notice.success { background: var(--brand-soft); color: var(--brand-ink); }
+.store-request-notice.error { color: var(--st-stop); }
+.store-request-empty { padding: 32px 16px; text-align: center; }
+.store-request-empty p { color: var(--muted); font-size: 13px; }
+.store-request-table td { vertical-align: top; }
+.store-request-table th { white-space: normal; }
+.store-request-table td:first-child { min-width: 180px; }
+.store-request-muted { color: var(--muted); font: 12px var(--font-sans); }
+.store-request-input { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
+.store-request-input input { width: 85px; }
+.store-request-prns, .store-request-refills { font-size: 12px; margin-top: 6px; }
+.store-request-prns summary, .store-request-refills summary { cursor: pointer; color: var(--brand-ink); }
+.store-request-refill { padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 180px; }
+.store-request-footnote { color: var(--muted); font-size: 12px; line-height: 1.6; padding: 14px 0 4px; }
 .consequence { font-size: 14px; color: var(--ink); margin: 0 0 14px; padding: 10px 12px; border-radius: 6px; background: var(--soft); }
 
 /* ================================================================= toasts */
