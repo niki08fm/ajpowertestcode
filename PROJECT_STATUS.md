@@ -139,14 +139,14 @@
 
 | Role | Email (trial) | Access |
 |------|---------------|--------|
-| Management | anil@, deepak@ | Every dept, view-only. Signs level 2. Makes logins. |
-| General Manager | kavya@ | Same, but only their GM sites. Signs level 1. |
-| Planning | suresh@ | Sites, BOQ, clients, stores, item master. |
-| Project Manager | meera@ | Site dept on their projects. Approves PRNs raised there (sole approver). |
-| Site | ravi@, vikram@ | Their own sites. Issue material only as store keeper. |
-| Store | imran@ | PRNs, GRNs, challans, stock, movement. |
-| Procurement | prakash@ | To buy, comparisons, orders, suppliers. |
-| Billing | lakshmi@ | Billing sheets and bills. |
+| Management | management1@, management2@ | Every dept, view-only. Signs level 2. Makes logins. |
+| General Manager | generalmanager@ | Same, but only their GM sites. Signs level 1. |
+| Planning | planning@ | Sites, BOQ, clients, stores, item master. |
+| Project Manager | projectmanager@ | Site dept on their projects. Approves PRNs raised there (sole approver). |
+| Site | site1@, site2@ | Their own sites. Issue material only as store keeper. |
+| Store | store@ | PRNs, GRNs, challans, stock, movement. |
+| Procurement | procurement1@, procurement2@ | To buy, comparisons, orders, suppliers. |
+| Billing | billing1@, billing2@ | Billing sheets and bills. |
 
 All emails are `@ajpower.test`.
 

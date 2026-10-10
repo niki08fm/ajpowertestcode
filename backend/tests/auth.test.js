@@ -55,7 +55,7 @@ describe('logins', () => {
     if (!live) return t.skip('no database');
     assert.equal((await call('/sites')).status, 401);
     const bad = await call('/auth/login', { method: 'POST',
-      body: { email: 'suresh@ajpower.test', password: 'not-it' } });
+      body: { email: 'planning@ajpower.test', password: 'not-it' } });
     assert.equal(bad.status, 401);
     assert.equal(bad.body.error.message, 'Wrong email or password');
   });
@@ -63,9 +63,9 @@ describe('logins', () => {
   test('every role signs in with the trial password', async (t) => {
     if (!live) return t.skip('no database');
     for (const [k, email] of Object.entries({
-      planning: 'suresh@ajpower.test', ravi: 'ravi@ajpower.test', store: 'imran@ajpower.test',
-      vikram: 'vikram@ajpower.test', anil: 'anil@ajpower.test', gm: 'kavya@ajpower.test',
-      procure: 'prakash@ajpower.test', billing: 'lakshmi@ajpower.test',
+      planning: 'planning@ajpower.test', ravi: 'site1@ajpower.test', store: 'store@ajpower.test',
+      vikram: 'site2@ajpower.test', anil: 'management1@ajpower.test', gm: 'generalmanager@ajpower.test',
+      procure: 'procurement@ajpower.test', billing: 'billing@ajpower.test',
     })) {
       const r = await login(email);
       T[k] = r.token; U[k] = r.user;
@@ -136,7 +136,7 @@ describe('logins', () => {
 
   test('a project manager reaches the projects they manage, and signs PRNs there', async (t) => {
     if (!live) return t.skip('no database');
-    const pm = await login('meera@ajpower.test');
+    const pm = await login('projectmanager@ajpower.test');
     assert.equal(pm.user.department, 'Project Manager');
     const named = await call(`/sites/${S.b}`, { token: T.planning, method: 'PATCH',
       body: { pmUserId: pm.user.id, reason: 'Meera manages Beta' } });
@@ -208,7 +208,7 @@ describe('logins', () => {
 
   test('signing out ends the session', async (t) => {
     if (!live) return t.skip('no database');
-    const s = await login('lakshmi@ajpower.test');
+    const s = await login('billing@ajpower.test');
     assert.equal((await call('/auth/logout', { token: s.token, method: 'POST' })).status, 200);
     assert.equal((await call('/sites', { token: s.token })).status, 401);
   });

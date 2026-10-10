@@ -282,7 +282,7 @@ async function openingStock(conn, say = () => {}) {
     const next = Math.max(Number(ctr.last_no), Number(used.n)) + 1;
     await q(`UPDATE item_code_counters SET last_no = ? WHERE category_code = 'GD'`, [next]);
     const code = `GD-${String(next).padStart(4, '0')}`;
-    const [keeper] = await q(`SELECT id FROM users WHERE email = 'imran@ajpower.test'`);
+    const [keeper] = await q(`SELECT id FROM users WHERE email = 'store@ajpower.test'`);
     const r = await q(
       `INSERT INTO sites (code, name, norm_key, sort_key, site_type, is_central, branch_id,
                           keeper_user_id, location)

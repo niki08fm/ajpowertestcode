@@ -44,14 +44,14 @@ anyone can change their own from the top bar.
 
 | Login | Email | Sees |
 |---|---|---|
-| Management | anil@, deepak@ | Every department and project, **view only**. Signs the second level. Makes logins and gives access. |
-| General Manager | kavya@ | The same, but only the projects they are GM of. Signs the first level. |
-| Planning | suresh@ | Sites, BOQs, clients, stores, item master. |
-| Site | ravi@, vikram@ | Their own sites: indents, acknowledgements, site store, expenses, transfers. **Issue material only as the site's store keeper.** |
-| Project Manager | meera@ | Everything a Site login does, on the projects they manage — and **approves every PRN raised there by anyone else**, alone. Their own PRNs go to the GM and then Management. |
-| Store | imran@ | PRNs, GRNs, challans, stock, movement. |
-| Procurement | prakash@ | To buy, rate comparisons, orders, suppliers. |
-| Billing | lakshmi@ | Bills for each site. |
+| Management | management1@, management2@ | Every department and project, **view only**. Signs the second level. Makes logins and gives access. |
+| General Manager | generalmanager@ | The same, but only the projects they are GM of. Signs the first level. |
+| Planning | planning@ | Sites, BOQs, clients, stores, item master. |
+| Site | site1@, site2@ | Their own sites: indents, acknowledgements, site store, expenses, transfers. **Issue material only as the site's store keeper.** |
+| Project Manager | projectmanager@ | Everything a Site login does, on the projects they manage — and **approves every PRN raised there by anyone else**, alone. Their own PRNs go to the GM and then Management. |
+| Store | store@ | PRNs, GRNs, challans, stock, movement. |
+| Procurement | procurement1@, procurement2@ | To buy, rate comparisons, orders, suppliers. |
+| Billing | billing1@, billing2@ | Bills for each site. |
 
 All emails are `@ajpower.test`. A GM, Project Manager or Site login
 sees nothing until it has sites: Management makes a GM the GM of

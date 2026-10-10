@@ -9,9 +9,12 @@
  *   API_URL=http://localhost:4000/api node scripts/trial-data.mjs
  *
  * Refuses anything but localhost unless ALLOW_REMOTE=1 is set as well.
- * Leaves: PRNs waiting for Procurement, items sent from stock, a PO part
- * received (released to the Store automatically), and one challan with
- * transport details. Safe to re-run: sites that exist are skipped.
+ * Leaves: PRNs waiting for Procurement, four suppliers, a draft rate
+ * comparison with three quotes (one supplier left to add by hand), items
+ * sent from stock, a PO part received (released to the Store
+ * automatically), and one challan with transport details. Safe to
+ * re-run: sites that exist are skipped; suppliers and the comparison
+ * are still filled in if they are missing.
  */
 const API = process.env.API_URL;
 if (!API) { console.error('Set API_URL, e.g. API_URL=http://localhost:4000/api'); process.exit(1); }
@@ -32,8 +35,15 @@ async function call(who, method, path, body) {
   if (!r.ok) throw new Error(`${who} ${method} ${path} → ${r.status} ${text}`);
   return text ? JSON.parse(text) : null;
 }
-const login = async (who, email) => {
-  tokens[who] = (await call(null, 'POST', '/auth/login', { email, password: PASSWORD })).token;
+const login = async (who, emails) => {
+  const list = Array.isArray(emails) ? emails : [emails];
+  for (const email of list) {
+    try {
+      tokens[who] = (await call(null, 'POST', '/auth/login', { email, password: PASSWORD })).token;
+      return email;
+    } catch { /* this database may still use the older person emails */ }
+  }
+  throw new Error(`Could not sign in as ${who} (${list.join(', ')})`);
 };
 const today = () => new Date().toISOString().slice(0, 10);
 const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
@@ -48,16 +58,25 @@ const sign = async (path) => {
   throw new Error(`Could not approve ${path} all the way through`);
 };
 
-await login('plan', 'suresh@ajpower.test');
-await login('gm', 'kavya@ajpower.test');
-await login('mgmt', 'deepak@ajpower.test');
-await login('mgmt2', 'anil@ajpower.test');
-await login('site', 'ravi@ajpower.test');
-await login('site2', 'vikram@ajpower.test');
-await login('store', 'imran@ajpower.test');
-await login('buyer', 'prakash@ajpower.test');
+await login('plan', ['planning@ajpower.test', 'suresh@ajpower.test']);
+await login('gm', ['generalmanager@ajpower.test', 'kavya@ajpower.test']);
+await login('mgmt', ['management2@ajpower.test', 'anil@ajpower.test', 'management@ajpower.test']);
+await login('mgmt2', ['management1@ajpower.test', 'management@ajpower.test', 'anil@ajpower.test']);
+await login('site', ['site1@ajpower.test', 'ravi@ajpower.test']);
+await login('site2', ['site2@ajpower.test', 'vikram@ajpower.test']);
+await login('store', ['store@ajpower.test', 'imran@ajpower.test']);
+await login('buyer', ['procurement@ajpower.test', 'procurement1@ajpower.test', 'procurement2@ajpower.test', 'prakash@ajpower.test']);
 const people = await call('plan', 'GET', '/users');
-const id = (email) => people.find((u) => u.email === email).id;
+const byDept = (dept, n = 0) => people.filter((p) => p.department === dept)[n];
+const id = (email) => {
+  const u = people.find((p) => p.email === email)
+    || people.find((p) => p.department === email);
+  if (!u) throw new Error(`No user ${email}`);
+  return u.id;
+};
+const siteHeadEmail = byDept('Site', 0)?.email;
+const siteKeeperEmail = (byDept('Site', 1) || byDept('Site', 0))?.email;
+const gmEmail = byDept('General Manager')?.email || byDept('Management')?.email;
 
 const stores = await call('store', 'GET', '/store/stores?branchId=1');
 const central = stores.find((s) => s.is_central) || stores[0];
@@ -81,7 +100,7 @@ async function siteWithBoq(name, clientId, items, head, keeper) {
   const found = existing.find((s) => s.name === name);
   if (found) { console.log('exists', name); return null; }
   const site = await call('plan', 'POST', '/sites', {
-    name, branchId: 1, clientId, headUserId: id(head), keeperUserId: id(keeper), gmUserId: id('kavya@ajpower.test'),
+    name, branchId: 1, clientId, headUserId: id(head), keeperUserId: id(keeper), gmUserId: id(gmEmail),
     location: name.split(',')[0], startDate: today(), targetCompletion: inDays(365) });
   const wo = await call('plan', 'POST', '/work-orders', {
     siteId: site.id, clientWoNo: `TRIAL/${site.code}`, woDate: today(),
@@ -105,11 +124,88 @@ async function prn(site, who, wants, neededBy) {
   return r.id;
 }
 
+const TRIAL_SUPPLIERS = [
+  { name: 'Trial Electricals Pvt Ltd', contactName: 'Anand', contactPhone: '98490 11223',
+    termsDays: 30, address: 'Kukatpally, Hyderabad' },
+  { name: 'Hyderabad Cables & Switchgear', contactName: 'Srinivas Rao', contactPhone: '90000 44112',
+    termsDays: 45, address: 'Sanathnagar, Hyderabad' },
+  { name: 'Deccan Power Traders', contactName: 'Lakshmi Reddy', contactPhone: '98480 22011',
+    termsDays: 15, address: 'Nacharam, Hyderabad' },
+  { name: 'South India Electricals', contactName: 'Imran Khan', contactPhone: '99890 33445',
+    termsDays: 60, address: 'Uppal, Hyderabad' },
+];
+async function ensureSupplier(spec) {
+  try {
+    return await call('buyer', 'POST', '/suppliers', spec);
+  } catch {
+    const list = await call('buyer', 'GET', '/suppliers?includeInactive=true');
+    return list.find((s) => s.name === spec.name);
+  }
+}
+async function seedSuppliers() {
+  const rows = [];
+  for (const spec of TRIAL_SUPPLIERS) {
+    const row = await ensureSupplier(spec);
+    if (!row?.id) throw new Error(`Could not add supplier ${spec.name}`);
+    rows.push(row);
+    console.log('supplier', row.code || row.id, spec.name);
+  }
+  return rows;
+}
+/** Three quoted, one left off the sheet so the Add-supplier list is not empty. */
+const CMP_TITLE = 'Trial buy — leftover indent';
+async function seedComparison(indentIds, suppliers, itemIds = []) {
+  const existing = (await call('buyer', 'GET', '/comparisons?branchId=1')).find((c) => c.title === CMP_TITLE);
+  if (existing) { console.log('exists comparison', existing.doc_no); return existing; }
+  const body = {
+    branchId: 1, title: CMP_TITLE,
+    supplierIds: suppliers.slice(0, 3).map((s) => s.id),
+  };
+  if (indentIds.length) body.indentIds = indentIds;
+  else if (itemIds.length) body.items = itemIds.slice(0, 3).map((itemId) => ({ itemId, qty: 20 }));
+  else { console.log('no open PRNs or items for a comparison'); return null; }
+  const created = await call('buyer', 'POST', '/comparisons', body);
+  const sheet = await call('buyer', 'GET', `/comparisons/${created.id}`);
+  const terms = [
+    { discountPct: 0, freight: 8500, creditDays: 30 },
+    { discountPct: 4, freight: 1800, creditDays: 45 },
+    { discountPct: 8, freight: 400, creditDays: 15 },
+  ];
+  for (const [n, s] of sheet.suppliers.entries()) {
+    const t = terms[n] || terms[0];
+    await call('buyer', 'PATCH', `/comparisons/${created.id}/suppliers/${s.comparison_supplier_id}`, t);
+  }
+  // Lowest unit rates on the first supplier, cheapest landed on the third
+  // (discount + low freight) so the sheet shows they are not the same.
+  const quotes = [];
+  for (const [n, s] of sheet.suppliers.entries()) {
+    const bump = [0, 40, 25][n] ?? 30;
+    for (const item of sheet.items) {
+      quotes.push({
+        comparisonItemId: item.id,
+        comparisonSupplierId: s.comparison_supplier_id,
+        rate: 400 + bump + n * 5,
+      });
+    }
+  }
+  await call('buyer', 'PUT', `/comparisons/${created.id}/quotes`, { quotes });
+  console.log('comparison', created.docNo, 'draft with', sheet.suppliers.length, 'suppliers quoting');
+  return created;
+}
+
+const suppliers = await seedSuppliers();
+
 const kok = await siteWithBoq('Kokapet residential towers (trial)', clients[0].id, [s1, s2, s3, b1, b2],
-  'ravi@ajpower.test', 'vikram@ajpower.test');
+  siteHeadEmail, siteKeeperEmail);
 const gac = await siteWithBoq('Gachibowli IT park, tower B (trial)', (clients[1] || clients[0]).id, [s1, s2],
-  'vikram@ajpower.test', 'ravi@ajpower.test');
-if (!kok || !gac) { console.log('Trial sites already exist; nothing more to do.'); process.exit(0); }
+  siteKeeperEmail, siteHeadEmail);
+if (!kok || !gac) {
+  console.log('Trial sites already exist; filling suppliers and a comparison if missing.');
+  const open = await call('buyer', 'GET', '/procurement/queue?branchId=1&stage=OPEN');
+  await seedComparison(open.map((r) => r.id), suppliers, [s1, b1, b2]);
+  console.log('Done.');
+  process.exit(0);
+}
 
 const free1 = Number(stock[0].qty);
 const p1 = await prn(kok, 'site', [[s1, Math.round(free1 * 0.6) + 20], [s2, 10], [b1, 20]], inDays(4));
@@ -124,10 +220,10 @@ const made = await call('buyer', 'POST', '/procurement/instructions', { lines: [
 ] });
 console.log('sent from store', made.made.map((m) => m.ref).join(', '));
 
-const sup = await call('buyer', 'POST', '/suppliers', { name: 'Trial Electricals Pvt Ltd', contactName: 'Anand', contactPhone: '98490 11223' })
-  .catch(async () => (await call('buyer', 'GET', '/suppliers')).find((s) => s.name === 'Trial Electricals Pvt Ltd'));
+await seedComparison([p2], suppliers, [b1, b2]);
+
 const po = await call('buyer', 'POST', '/purchase-orders', {
-  supplierId: sup.id, indentIds: [p1], deliverToId: central.id, poDate: today(), expectedDate: inDays(5), submit: true,
+  supplierId: suppliers[0].id, indentIds: [p1], deliverToId: central.id, poDate: today(), expectedDate: inDays(5), submit: true,
   lines: [{ itemId: s1, qty: 20, rate: 950 }, { itemId: b1, qty: 20, rate: 420 }] });
 await sign(`/purchase-orders/${po.id}/decide`);
 console.log('PO', po.docNo);

@@ -1,7 +1,9 @@
 'use strict';
 const router = require('express').Router();
 const { z } = require('zod');
-const { many, one, tx } = require('../config/db');
+const { many, one, run, tx } = require('../config/db');
+const { storeOutlook } = require('../lib/sourcing');
+const { log } = require('../lib/audit');
 const { instruct, centralStoreOf, freeStock } = require('../lib/dispatch');
 const { validate, wrap } = require('../middleware/validate');
 const { badRequest } = require('../lib/errors');
@@ -45,15 +47,17 @@ router.get('/queue',
       params.push(like, like, like);
     }
     // "open" is the buyer's default: anything still owing an order
-    if (req.query.stage === 'OPEN') where.push(`p.stage IN ('AWAITING_PO','PART_ORDERED')`);
+    if (req.query.stage === 'OPEN') where.push('p.to_order_qty > 0.0005');
     else if (req.query.stage !== 'ALL') { where.push('p.stage = ?'); params.push(req.query.stage); }
 
     const rows = await many(
-      `SELECT i.id, i.doc_no, i.indent_date, i.needed_by,
+      `SELECT i.id, i.doc_no, i.indent_date, i.needed_by, i.branch_id,
               s.id AS site_id, s.name AS site_name, s.code AS site_code,
               b.code AS branch_code, u.name AS raised_by_name,
               p.stage, p.item_count, p.indented_qty, p.ordered_qty, p.received_qty,
               p.to_order_qty, p.to_receive_qty, p.po_count,
+              (SELECT COALESCE(SUM(di.qty), 0) FROM dispatch_instructions di
+                WHERE di.indent_id = i.id AND di.source = 'PROCUREMENT') AS from_stock_qty,
               (i.needed_by IS NOT NULL AND i.needed_by < CURDATE()
                AND p.to_receive_qty > 0) AS late
          FROM indents i
@@ -311,6 +315,8 @@ router.get('/decide',
     siteId: z.coerce.number().int().positive().optional(),
     // one PRN, for its own page on Pending PRNs
     indentId: z.coerce.number().int().positive().optional(),
+    indentIds: z.string().regex(/^\d+(,\d+)*$/).transform((value) => [...new Set(value.split(',').map(Number))])
+      .pipe(z.array(z.number().int().positive()).min(1).max(100)).optional(),
     q: z.string().trim().optional(),
     show: z.enum(['OPEN', 'ALL']).default('OPEN'),
   }), 'query'),
@@ -320,6 +326,14 @@ router.get('/decide',
     if (req.query.branchId) { where.push('i.branch_id = ?'); params.push(req.query.branchId); }
     if (req.query.siteId) { where.push('i.site_id = ?'); params.push(req.query.siteId); }
     if (req.query.indentId) { where.push('i.id = ?'); params.push(req.query.indentId); }
+    if (req.query.indentIds) {
+      const selected = await many('SELECT id, branch_id, status FROM indents WHERE id IN (?)', [req.query.indentIds]);
+      if (selected.length !== req.query.indentIds.length || selected.some((i) => i.status !== 'APPROVED')) {
+        throw badRequest('Select approved PRNs to request from Store');
+      }
+      if (new Set(selected.map((i) => i.branch_id)).size > 1) throw badRequest('Select PRNs from one branch to request from Store');
+      where.push('i.id IN (?)'); params.push(req.query.indentIds);
+    }
     if (req.query.q) {
       where.push('(i.doc_no LIKE ? OR s.name LIKE ? OR f.item_name LIKE ? OR f.item_code LIKE ?)');
       const like = `%${req.query.q}%`;
@@ -347,11 +361,54 @@ router.get('/decide',
       const store = await centralStoreOf(null, b);
       const items = [...new Set(rows.filter((r) => r.branch_id === b).map((r) => r.item_id))];
       const free = store ? await freeStock(null, store.id, items) : new Map();
-      stock[b] = { store: store || null, items: Object.fromEntries(free) };
+      stock[b] = { store: store || null,
+        items: store ? await storeOutlook(store.id, items, free) : {} };
     }
-    res.json({ rows, stock });
+    const offers = req.query.indentId ? await many(`
+      SELECT ci.item_id, ci.make_id, mk.name AS make_name, ci.qty AS quote_qty, c.id AS comparison_id, c.doc_no, c.status,
+             q.rate, vs.supplier_name, vs.basic, vs.landed, vs.quoted_lines, vs.total_lines,
+             vs.discount_pct, vs.freight, cs.delivery_days, cs.delivery_destination,
+             cs.quote_date, cs.valid_until
+        FROM comparison_indents link
+        JOIN comparisons c ON c.id = link.comparison_id
+        JOIN comparison_items ci ON ci.comparison_id = c.id
+        LEFT JOIN makes mk ON mk.id = ci.make_id
+        JOIN comparison_quotes q ON q.comparison_item_id = ci.id
+        JOIN comparison_suppliers cs ON cs.id = q.comparison_supplier_id
+        JOIN v_comparison_supplier vs ON vs.comparison_supplier_id = cs.id
+       WHERE link.indent_id = ? ORDER BY ci.item_id, c.id DESC, vs.landed`, [req.query.indentId]) : [];
+    const reviews = req.query.indentId ? await many(`
+      SELECT r.*, u.name AS by_name FROM sourcing_reviews r JOIN users u ON u.id = r.created_by
+       WHERE r.indent_id = ? AND r.id = (
+         SELECT MAX(latest.id) FROM sourcing_reviews latest
+          WHERE latest.indent_id = r.indent_id AND latest.item_id = r.item_id)`, [req.query.indentId]) : [];
+    const demandLines = req.query.indentId ? await many(`SELECT item_id, make_id, SUM(to_order_qty) AS qty
+      FROM v_indent_item_flow WHERE indent_id = ? AND to_order_qty > 0.0005
+      GROUP BY item_id, make_id`, [req.query.indentId]) : [];
+    res.json({ rows, stock, offers, reviews, demandLines });
   })
 );
+
+// A review note does not reserve future stock or remove demand from the buy list.
+router.post('/reviews', validate(z.object({
+  indentId: z.coerce.number().int().positive(), itemId: z.coerce.number().int().positive(),
+  note: z.string().trim().min(1).max(500),
+})), wrap(async (req, res) => {
+  const b = req.body;
+  const id = await tx(async (conn) => {
+    const indent = await one('SELECT id, doc_no, status FROM indents WHERE id = ? FOR UPDATE', [b.indentId], conn);
+    if (!indent || indent.status !== 'APPROVED') throw badRequest('Choose an approved PRN');
+    const line = await one('SELECT MIN(to_decide_qty) AS remaining FROM v_indent_item_flow WHERE indent_id = ? AND item_id = ?',
+      [b.indentId, b.itemId], conn);
+    if (!(Number(line?.remaining) > 0.0005)) throw badRequest('This item has no quantity left to decide');
+    const r = await run('INSERT INTO sourcing_reviews (indent_id, item_id, note, created_by) VALUES (?, ?, ?, ?)',
+      [b.indentId, b.itemId, b.note, req.user.id], conn);
+    await log(conn, { entity: 'PRN', entityId: indent.id, docNo: indent.doc_no,
+      action: 'Review after refill', detail: b.note, user: req.user });
+    return r.insertId;
+  });
+  res.status(201).json({ id });
+}));
 
 /** Send from the store: instructions the Store must fulfil. Final. */
 router.post('/instructions',

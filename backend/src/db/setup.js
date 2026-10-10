@@ -53,27 +53,63 @@ async function setup({ fresh = false, quiet = false } = {}) {
   const applied = new Set(done.map((r) => r.filename));
 
   let ran = 0;
-  for (const f of files('migrations')) {
-    if (applied.has(f)) continue;
+  const allMigrations = files('migrations');
+
+  // On a fresh database, run the schema migration (001) and seeds
+  // BEFORE the remaining migrations.  This keeps seed-created users
+  // (E001–E006, the ones every test hardcodes by ID) at ids 1–6, and
+  // migration-created users (E007+) at ids 7+.  Without this, the
+  // user-creating migrations (027, 028, 029) grab ids 1–5 and the
+  // seed users shift to 6–11, breaking every test that says
+  // `headUserId: 2` or `gmUserId: 5`.
+  const isFirstRun = !applied.has('001_schema.sql');
+
+  async function applyMigration(f) {
     process.stdout.write(`  applying ${f} `);
     await conn.query(fs.readFileSync(path.join(__dirname, 'migrations', f), 'utf8'));
     await conn.query('INSERT INTO schema_migrations (filename) VALUES (?)', [f]);
+    applied.add(f);
     console.log('ok');
     ran += 1;
   }
 
-  // seeds run once: if the item master is there, they have been loaded
-  const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM items');
-  if (n === 0) {
-    for (const f of files('seeds')) {
-      process.stdout.write(`  loading ${f} `);
-      await conn.query(fs.readFileSync(path.join(__dirname, 'seeds', f), 'utf8'));
-      console.log('ok');
+  if (isFirstRun) {
+    // 1. schema migration only
+    await applyMigration('001_schema.sql');
+    // 2. seeds (creates users E001–E006 at ids 1–6, items, branches, clients)
+    const [[{ n: itemCount }]] = await conn.query('SELECT COUNT(*) AS n FROM items');
+    if (itemCount === 0) {
+      for (const f of files('seeds')) {
+        process.stdout.write(`  loading ${f} `);
+        await conn.query(fs.readFileSync(path.join(__dirname, 'seeds', f), 'utf8'));
+        console.log('ok');
+      }
+      const [[c]] = await conn.query('SELECT COUNT(*) AS n FROM items');
+      console.log(`  item master ready: ${c.n} items`);
     }
-    const [[c]] = await conn.query('SELECT COUNT(*) AS n FROM items');
-    console.log(`  item master ready: ${c.n} items`);
-  } else if (ran || !quiet) {
-    say(`  database ready: ${n} items in the master`);
+    // 3. remaining migrations
+    for (const f of allMigrations) {
+      if (applied.has(f)) continue;
+      await applyMigration(f);
+    }
+  } else {
+    // existing database: migrations then seeds (the original order)
+    for (const f of allMigrations) {
+      if (applied.has(f)) continue;
+      await applyMigration(f);
+    }
+    const [[{ n }]] = await conn.query('SELECT COUNT(*) AS n FROM items');
+    if (n === 0) {
+      for (const f of files('seeds')) {
+        process.stdout.write(`  loading ${f} `);
+        await conn.query(fs.readFileSync(path.join(__dirname, 'seeds', f), 'utf8'));
+        console.log('ok');
+      }
+      const [[c]] = await conn.query('SELECT COUNT(*) AS n FROM items');
+      console.log(`  item master ready: ${c.n} items`);
+    } else if (ran || !quiet) {
+      say(`  database ready: ${n} items in the master`);
+    }
   }
 
   // Anyone without a password gets the trial one, so every login in the

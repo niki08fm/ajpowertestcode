@@ -171,14 +171,14 @@ All emails are `@ajpower.test`. Default trial password: **`ajpower@123`**.
 
 | Role | Email |
 |------|-------|
-| Management | anil@ajpower.test, deepak@ajpower.test |
-| General Manager | kavya@ajpower.test |
-| Planning | suresh@ajpower.test |
-| Project Manager | meera@ajpower.test |
-| Site | ravi@ajpower.test, vikram@ajpower.test |
-| Store | imran@ajpower.test |
-| Procurement | prakash@ajpower.test |
-| Billing | lakshmi@ajpower.test |
+| Management | management1@ajpower.test, management2@ajpower.test |
+| General Manager | generalmanager@ajpower.test |
+| Planning | planning@ajpower.test |
+| Project Manager | projectmanager@ajpower.test |
+| Site | site1@ajpower.test, site2@ajpower.test |
+| Store | store@ajpower.test |
+| Procurement | procurement1@ajpower.test, procurement2@ajpower.test |
+| Billing | billing1@ajpower.test, billing2@ajpower.test |
 
 Management can change passwords and assign site access from **Logins → Users & access**.
 

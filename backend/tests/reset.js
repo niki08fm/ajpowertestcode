@@ -10,6 +10,7 @@
  * seeded, not written by tests.
  */
 const TABLES = [
+  'sourcing_reviews',
   // the approval chain first: it points at sites, and at the documents
   // in every list below it
   'approval_chain_events', 'approval_chains',

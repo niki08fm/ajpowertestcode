@@ -25,14 +25,14 @@ Starts MySQL + backend (port 4000) + frontend (port 5173) in separate windows.
 ## Default Logins (all `@ajpower.test`, password `ajpower@123`)
 | Role | Email |
 |------|-------|
-| Management | anil@, deepak@ |
-| General Manager | kavya@ |
-| Planning | suresh@ |
-| Project Manager | meera@ |
-| Site | ravi@, vikram@ |
-| Store | imran@ |
-| Procurement | prakash@ |
-| Billing | lakshmi@ |
+| Management | management1@, management2@ |
+| General Manager | generalmanager@ |
+| Planning | planning@ |
+| Project Manager | projectmanager@ |
+| Site | site1@, site2@ |
+| Store | store@ |
+| Procurement | procurement@ |
+| Billing | billing1@, billing2@ |
 
 ## Non-Negotiable Invariants
 1. **No stored running balances** — all qty/value derived from ledger views

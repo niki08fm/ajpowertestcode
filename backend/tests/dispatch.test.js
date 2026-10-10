@@ -74,11 +74,11 @@ async function itemIds(n) {
 }
 
 /** A Hyderabad site with a locked BOQ: one work order line per item. */
-async function siteWithBoq(name, items) {
+async function siteWithBoq(name, items, branchId = 1) {
   const api = call(U.plan);
-  const [[client]] = await pool.query(`SELECT id FROM clients WHERE branch_id = 1 ORDER BY id LIMIT 1`);
+  const [[client]] = await pool.query(`SELECT id FROM clients WHERE branch_id = ? ORDER BY id LIMIT 1`, [branchId]);
   const site = (await api('/sites', { method: 'POST', body: {
-    name, branchId: 1, clientId: client.id, headUserId: U.site, keeperUserId: U.site2, gmUserId: U.gm } })).body;
+    name, branchId, clientId: client.id, headUserId: U.site, keeperUserId: U.site2, gmUserId: U.gm } })).body;
   const wo = (await api('/work-orders', { method: 'POST', body: {
     siteId: site.id, woDate: today(),
     lines: items.map((it, n) => ({ description: `${name} line ${n + 1}`, uom: "No's", qty: it.qty, supplyRate: 100 })) } })).body;
@@ -428,5 +428,146 @@ describe('Pending PRNs and To buy show the same numbers', () => {
     assert.ok(p.doc_no && p.lines.length, 'PRN number and its lines');
     assert.equal(n(p.from_stock_qty), 2);
     assert.equal(n(p.to_order_qty), 4);
+  });
+});
+
+describe('source decision visibility', () => {
+  test('Store can see a newly approved PRN but cannot dispatch it without a request', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 5 }]);
+    const list = await call(U.store)(`/store/prns?storeId=${S.store}&show=PENDING`);
+    assert.equal(list.status, 200);
+    assert.equal(n(list.body.rows.find((r) => r.indent_id === prn).ready_qty), 0);
+    const attempt = await challan([dcLine(prn, S.panel, 1)]);
+    assert.equal(attempt.status, 409);
+  });
+
+  test('refill review is audited and keeps the requirement undecided', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 5 }]);
+    const note = 'Review after the existing refill is confirmed';
+    const saved = await call(U.buyer)('/procurement/reviews', { method: 'POST', body: {
+      indentId: prn, itemId: S.panel, note } });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    const details = await call(U.buyer)(`/procurement/decide?indentId=${prn}&show=ALL`);
+    assert.equal(details.body.reviews[0].note, note);
+    assert.equal(n(details.body.rows[0].to_decide_qty), 5);
+    const [[audit]] = await pool.query("SELECT COUNT(*) AS n FROM audit_log WHERE entity_id = ? AND action = 'Review after refill'", [prn]);
+    assert.equal(n(audit.n), 1);
+    assert.equal((await call(U.buyer)('/procurement/reviews', { method: 'POST', body: {
+      indentId: prn, itemId: S.panel, note: ' ' } })).status, 400);
+  });
+
+  test('a partial refill reports remaining allocated stock without increasing free stock prematurely', async (t) => {
+    if (!live) return t.skip('no database');
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 8 }]);
+    const po = await approvedPo([prn], S.store, [{ itemId: S.panel, qty: 8 }]);
+    await pool.query('UPDATE purchase_orders SET created_at = DATE_SUB(CURRENT_DATE(), INTERVAL 3 DAY) WHERE id = ?', [po.id]);
+    const read = async () => (await call(U.buyer)(`/procurement/decide?indentId=${prn}&show=ALL`)).body.stock[1].items[S.panel];
+    const before = await read();
+    const refill = before.refills.find((r) => r.po_id === po.id);
+    assert.ok(refill.raised_at);
+    assert.equal(n(refill.days_since_raised), 3);
+    assert.equal(refill.status, 'APPROVED');
+    assert.equal(n(refill.outstanding_qty), 8);
+    assert.equal(n(refill.allocated_qty), 8);
+    assert.equal(before.afterReceipt, before.shelf + before.incoming);
+    const line = po.lines.find((l) => l.item_id === S.panel);
+    const receipt = await receive(po.id, [{ poLineId: line.po_line_id, qty: 3 }], false);
+    assert.equal(receipt.status, 201);
+    assert.equal((await read()).shelf, before.shelf, 'draft GRN is not physical stock');
+    assert.equal((await call(U.store)(`/grns/${receipt.body.id}/confirm`, { method: 'POST' })).status, 200);
+    const after = await read();
+    const partial = after.refills.find((r) => r.po_id === po.id);
+    assert.equal(n(partial.received_qty), 3);
+    assert.equal(n(partial.outstanding_qty), 5);
+    assert.equal(n(partial.allocated_qty), 5);
+    assert.equal(after.free, before.free, 'received material is reserved for its existing PRN');
+    await receive(po.id, [{ poLineId: line.po_line_id, qty: 5 }]);
+    const completed = (await read()).refills.find((r) => r.po_id === po.id);
+    assert.ok(completed, 'completed refills remain visible');
+    assert.equal(n(completed.received_qty), 8);
+    assert.equal(n(completed.outstanding_qty), 0);
+  });
+
+  test('supplier delivery terms and costs appear beside the PRN and can be cleared', async (t) => {
+    if (!live) return t.skip('no database');
+    const buyer = call(U.buyer);
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 5 }]);
+    const supplier = await buyer('/suppliers', { method: 'POST', body: { name: `Sourcing supplier ${Date.now()}` } });
+    assert.equal(supplier.status, 201);
+    const comparison = await buyer('/comparisons', { method: 'POST', body: {
+      indentIds: [prn], items: [{ itemId: S.panel, qty: 5 }], supplierIds: [supplier.body.id] } });
+    assert.equal(comparison.status, 201, JSON.stringify(comparison.body));
+    const id = comparison.body.id;
+    const detail = (await buyer(`/comparisons/${id}`)).body;
+    const cs = detail.suppliers[0].comparison_supplier_id;
+    assert.equal((await buyer(`/comparisons/${id}/suppliers/${cs}`, { method: 'PATCH', body: {
+      deliveryDays: 4, deliveryDestination: 'SITE', quoteDate: today(), validUntil: inDays(7),
+      discountPct: 10, freight: 20 } })).status, 200);
+    const quote = await buyer(`/comparisons/${id}/quotes`, { method: 'PUT', body: {
+      quotes: [{ comparisonItemId: detail.items[0].id, comparisonSupplierId: cs, rate: 100 }] } });
+    assert.equal(quote.status, 200, JSON.stringify(quote.body));
+    const decision = await buyer(`/procurement/decide?indentId=${prn}&show=ALL`);
+    assert.equal(decision.status, 200, JSON.stringify(decision.body));
+    const offer = decision.body.offers[0];
+    assert.equal(offer.delivery_days, 4);
+    assert.equal(offer.delivery_destination, 'SITE');
+    assert.equal(n(offer.landed), 470);
+    assert.equal((await buyer(`/comparisons/${id}/suppliers/${cs}`, { method: 'PATCH', body: { deliveryDays: -1 } })).status, 400);
+    assert.equal((await buyer(`/comparisons/${id}/suppliers/${cs}`, { method: 'PATCH', body: { validUntil: '2000-01-01' } })).status, 400);
+    assert.equal((await buyer(`/comparisons/${id}/suppliers/${cs}`, { method: 'PATCH', body: { quoteDate: '2026-02-30' } })).status, 400);
+    const cleared = await buyer(`/comparisons/${id}/suppliers/${cs}`, { method: 'PATCH', body: { deliveryDays: null, deliveryDestination: null } });
+    assert.equal(cleared.body.delivery_days, null);
+    assert.equal(cleared.body.delivery_destination, null);
+  });
+});
+
+describe('Request Store for selected PRNs', () => {
+  test('only selected demand is shown, shared stock is requested once, and PO demand is the remainder', async (t) => {
+    if (!live) return t.skip('no database');
+    const itemId = (await itemIds(4))[3];
+    const site = await siteWithBoq('Batch Store request', [{ itemId, qty: 100 }]);
+    const first = await approvedPrn(site, [{ itemId, qty: 20 }], inDays(2));
+    const second = await approvedPrn(site, [{ itemId, qty: 10 }], inDays(6));
+    const unselected = await approvedPrn(site, [{ itemId, qty: 5 }]);
+    await shelve(S.store, itemId, 15);
+    const buyer = call(U.buyer);
+    const options = await buyer(`/procurement/decide?indentIds=${first},${second}&show=OPEN`);
+    assert.equal(options.status, 200, JSON.stringify(options.body));
+    assert.deepEqual(options.body.rows.map((r) => r.indent_id), [first, second]);
+    const { groupStoreDemand, planStoreRequest } = await import('../../frontend/src/components/storeRequestModel.js');
+    const groups = groupStoreDemand(options.body);
+    assert.equal(groups[0].need, 30);
+    assert.equal(groups[0].stock.free, 15);
+    const plan = planStoreRequest(groups, { [groups[0].key]: '15' });
+    assert.equal((await buyer('/procurement/instructions', { method: 'POST', body: { lines: plan.lines } })).status, 201);
+    const queue = (await buyer('/procurement/queue?branchId=1')).body;
+    const row = queue.find((r) => r.id === first);
+    assert.equal(n(row.indented_qty), 20, 'original approved quantity is preserved');
+    assert.equal(n(row.from_stock_qty), 15);
+    assert.equal(n(row.to_order_qty), 5);
+    assert.equal(n(queue.find((r) => r.id === second).to_order_qty), 10);
+    assert.equal(n(queue.find((r) => r.id === unselected).to_order_qty), 5);
+    const demand = await buyer('/procurement/demand', { method: 'POST', body: { indentIds: [first, second] } });
+    assert.equal(demand.status, 200);
+    assert.equal(demand.body.lines[0].toOrderQty, 15);
+    await shelve(S.store, itemId, 5);
+    assert.equal((await buyer('/procurement/instructions', { method: 'POST', body: {
+      lines: [{ indentId: first, itemId, qty: 5 }] } })).status, 201);
+    assert.equal((await buyer('/procurement/queue?branchId=1')).body.some((r) => r.id === first), false);
+    assert.equal((await buyer(`/procurement/decide?indentIds=${first},${second}&show=OPEN`)).body.rows.length, 1);
+  });
+
+  test('a Store request selection must contain approved PRNs from one branch', async (t) => {
+    if (!live) return t.skip('no database');
+    const itemId = (await itemIds(4))[3];
+    const otherSite = await siteWithBoq('Other branch batch', [{ itemId, qty: 20 }], 2);
+    const otherPrn = await approvedPrn(otherSite, [{ itemId, qty: 5 }]);
+    const localPrn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 5 }]);
+    const buyer = call(U.buyer);
+    assert.equal((await buyer(`/procurement/decide?indentIds=${otherPrn},${localPrn}`)).status, 400);
+    assert.equal((await buyer(`/procurement/decide?indentIds=${localPrn},999999999`)).status, 400);
+    assert.equal((await buyer('/procurement/decide?indentIds=invalid')).status, 400);
   });
 });

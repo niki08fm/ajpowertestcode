@@ -207,7 +207,7 @@ export function Prns() {
   const { branchId, storeId } = useApp();
   const nav = useNavigate();
   const toast = useToast();
-  const [f, setF] = useState({ q: '', siteId: '', show: 'READY', sort: 'needed' });
+  const [f, setF] = useState({ q: '', siteId: '', show: 'PENDING', sort: 'needed' });
   const [picked, setPicked] = useState([]);
   const { data: sites } = useApi(withBranch('/sites', branchId), [branchId]);
   const qs = new URLSearchParams({
@@ -252,7 +252,7 @@ export function Prns() {
   return (
     <>
       <PageHead title="PRNs to dispatch"
-        sub={data ? `What Procurement has released to ${data.store.name}, PRN by PRN. Tick PRNs of one site to put what is ready on one challan.` : ''}
+        sub={data ? `Approved PRNs visible to ${data.store.name}. Procurement authorizes the quantities you may dispatch; tick requests of one site to combine them on a challan.` : ''}
         actions={
           <>
             <button className="btn" onClick={grab} disabled={!rows.length}><Icon name="download" size={14} />Download</button>
@@ -285,8 +285,8 @@ export function Prns() {
             <Field label="Show">
               <select className="inp" style={{ width: 180 }} value={f.show}
                 onChange={(e) => setF((x) => ({ ...x, show: e.target.value }))}>
-                <option value="READY">Something ready to send</option>
-                <option value="PENDING">Not delivered in full</option>
+                <option value="READY">Requests ready to dispatch</option>
+                <option value="PENDING">All approved PRNs still pending</option>
                 <option value="ALL">Include delivered in full</option>
               </select>
             </Field>
@@ -372,7 +372,7 @@ export function Prns() {
                           {Number(r.in_transit_qty) ? qty(r.in_transit_qty) : '—'}
                         </td>
                         <td className="rt mono">
-                          {Number(r.ready_qty) ? <b>{qty(r.ready_qty)}</b> : '—'}
+                          {Number(r.ready_qty) ? <b>{qty(r.ready_qty)}</b> : <small>Waiting for Procurement decision or receipt</small>}
                           {Number(r.ready_items) > 0 && <small>{plural(r.ready_items, 'item')}</small>}
                         </td>
                         <td className="rt mono" style={{ color: 'var(--muted)' }}>
@@ -385,7 +385,7 @@ export function Prns() {
                             <Link className="btn sm" to={`/store/issue?prns=${r.indent_id}${carry}`}>Dispatch</Link>
                           )}
                           {/* the store has not got it, but another site may have */}
-                          {Number(r.to_deliver_qty) > 0 && (
+                          {canWrite('/transfers') && Number(r.to_deliver_qty) > 0 && (
                             <Link className="btn sm" style={{ marginLeft: 6 }}
                               to={`/store/source?prn=${r.indent_id}${carry}`}
                               title="The store is short: ask a site that holds it to send it across">Ask another site</Link>
