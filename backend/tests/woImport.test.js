@@ -72,3 +72,14 @@ test('the downloadable template reads back through the importer', async () => {
     [50, 1200, 80, "No's"],
   );
 });
+
+test('RA in the quantity column is rate only, a blank is missing', () => {
+  const out = parseWorkOrder(book([
+    ['Description', 'Unit', 'Qty', 'Supply rate'],
+    ['Cable trench excavation', 'Mtrs', 'RA', 450],
+    ['Extra earth pit', "No's", 'r.a.', 9000],
+    ['Core cutting', "No's", 'Rate only', 300],
+    ['Hacking', 'Mtrs', '', 50],
+  ]), { uomCodes: UOMS });
+  assert.deepEqual(out.lines.map((l) => l.qty), [0, 0, 0, null]);
+});

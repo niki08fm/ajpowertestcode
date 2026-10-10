@@ -121,13 +121,19 @@ async function evaluate(conn, boq, lines) {
       if (!okMake) throw badRequest(`That make is not approved for ${st.item_code}`);
     }
     const free = Number(st.balance);              // drafts already excluded
-    const overQty = round3(Math.max(0, l.qty - Math.max(free, 0)));
+    // RA, rate only: no quantity was agreed, so nothing on it is past
+    // an estimate — unless the BOQ is a hard stop, where the rule is
+    // the same as on any other line
+    const rateOnly = !!Number(st.is_ra);
+    const overQty = rateOnly && boq.over_allow ? 0 : round3(Math.max(0, l.qty - Math.max(free, 0)));
 
     if (overQty > 0) {
       if (!boq.over_allow) {
         throw conflict(
           `${st.item_code} — ${st.item_name}: the estimate is a hard stop on this BOQ. ` +
-          (free > 0 ? `Only ${free} left.` : 'Nothing left on this line.'),
+          (free > 0 ? `Only ${free} left.`
+            : rateOnly ? 'This line is RA, rate only, so nothing can be indented against it.'
+              : 'Nothing left on this line.'),
           { boqLineId: st.boq_line_id, available: Math.max(free, 0) }
         );
       }
@@ -420,7 +426,7 @@ router.get('/:id', wrap(async (req, res) => {
     `SELECT il.id, il.qty, il.over_qty, il.remark, il.boq_line_id, il.item_id, il.make_id,
             bl.sno, i2.code AS item_code, i2.name AS item_name, u.code AS uom,
             mk.name AS make_name,
-            st.effective_est, st.boq_qty, st.est_qty, st.var_qty, st.balance, st.committed_qty,
+            st.effective_est, st.boq_qty, st.est_qty, st.var_qty, st.balance, st.committed_qty, st.is_ra,
             st.wo_sno, st.wo_description
        FROM indent_lines il
        JOIN boq_lines bl ON bl.id = il.boq_line_id

@@ -51,7 +51,7 @@ router.get('/',
   validate(z.object({ branchId: z.coerce.number().int().positive().optional() }), 'query'),
   wrap(async (req, res) => {
   const bId = req.query.branchId;
-  const rows = await many(
+  const rowsPromise = many(
     `SELECT b.id, b.doc_no, b.status, b.over_allow, b.over_pct, b.created_at, b.amended_on,
             s.id AS site_id, s.name AS site_name, wo.doc_no AS wo_doc_no, wo.client_wo_no,
             v.state, v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct,
@@ -77,7 +77,7 @@ router.get('/',
     bId ? [bId] : []
   );
   // work orders with no BOQ yet: nothing can be indented against these
-  const waiting = await many(
+  const waitingPromise = many(
     `SELECT wo.id AS work_order_id, wo.doc_no, wo.client_wo_no,
             s.id AS site_id, s.name AS site_name, v.line_count, v.wo_value
        FROM work_orders wo
@@ -87,6 +87,7 @@ router.get('/',
       WHERE b.id IS NULL ${bId ? 'AND wo.branch_id = ?' : ''} ORDER BY s.name`,
     bId ? [bId] : []
   );
+  const [rows, waiting] = await Promise.all([rowsPromise, waitingPromise]);
   res.json({ boqs: rows, awaitingPreparation: waiting });
 }));
 
@@ -184,7 +185,10 @@ router.put('/:id/wo-line/:woLineId',
       [req.params.woLineId, boq.work_order_id]
     );
     if (!wol) throw notFound('That line is not on this work order');
-    if (!(req.body.estQty > 0)) throw badRequest('Enter the estimated quantity on the work order line');
+    // an RA (rate only) line has no quantity to estimate from; an
+    // estimate there is optional and only counts under a hard stop
+    const rateOnly = Number(wol.qty) === 0;
+    if (!rateOnly && !(req.body.estQty > 0)) throw badRequest('Enter the estimated quantity on the work order line');
 
     const seen = new Set();
     for (const it of req.body.items) {
@@ -248,8 +252,9 @@ router.delete('/:id/wo-line/:woLineId', wrap(async (req, res) => {
 /* ------------------------------------------------------------ submit */
 router.post('/:id/submit',
   validate(z.object({
-    overAllow: z.boolean().default(false),
+    // not said: no ceiling, the same default the send dialog offers.
     // 0 with overAllow true means no ceiling at all
+    overAllow: z.boolean().default(true),
     overPct: z.coerce.number().min(0).max(500).default(0),
   })),
   wrap(async (req, res) => {
@@ -412,7 +417,9 @@ async function projectAmendment(conn, boq, lines) {
     const newEst = round3(Number(w.effective_est) + l.qty);
     if (newQty <= 0) {
       throw badRequest(
-        `Line ${w.sno} stands at ${w.effective_qty}; a cut of ${Math.abs(l.qty)} would leave nothing.`,
+        Number(w.effective_qty) === 0
+          ? `Line ${w.sno} is RA, rate only; there is no quantity to cut.`
+          : `Line ${w.sno} stands at ${w.effective_qty}; a cut of ${Math.abs(l.qty)} would leave nothing.`,
         { boqWoLineId: w.boq_wo_line_id }
       );
     }

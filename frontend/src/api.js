@@ -111,6 +111,15 @@ export const qty = (n) => {
   return inr.format(Math.round(v * 1000) / 1000);
 };
 
+/**
+ * A work order or BOQ quantity: 0 on a rate only line reads RA. Pass
+ * `ra` where 0 alone does not prove the line is RA (an estimate).
+ */
+export const qtyRa = (n, ra = Number(n) === 0) => (ra && !(Number(n) > 0) ? 'RA' : qty(n));
+
+/** "RA", "r.a." or "rate only" typed where a quantity goes */
+export const isRaText = (v) => /^(r\.?\s*a\.?|rate\s*only)$/i.test(String(v ?? '').trim());
+
 /** A quantity with its noun: 1 unit, 60 units. */
 export const units = (n) => `${qty(n)} ${Number(n) === 1 ? 'unit' : 'units'}`;
 

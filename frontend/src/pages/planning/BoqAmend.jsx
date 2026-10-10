@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { api, qty, dmy, plural } from '../../api';
+import { api, qty, qtyRa, dmy, plural } from '../../api';
 import {
   useApi, Card, Tag, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast, Code, Status,
 } from '../../components/ui';
@@ -144,13 +144,13 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                         <small>
                           Work order line · {plural(w.item_count, 'item')}
                           {Number(w.var_qty) !== 0
-                            && ` · contracted ${qty(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
+                            && ` · contracted ${qtyRa(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
                         </small>
                       </td>
                       <td>{w.uom}</td>
                       <td />
-                      <td className="rt mono"><b>{qty(w.effective_qty)}</b></td>
-                      <td className="rt mono">{qty(w.effective_est)}</td>
+                      <td className="rt mono"><b>{qtyRa(w.effective_qty)}</b></td>
+                      <td className="rt mono">{qtyRa(w.effective_est, Number(w.effective_qty) === 0)}</td>
                       <td className="rt">
                         <input
                           className="inp rt" type="number" step="any" placeholder="+ / −" inputMode="decimal"
@@ -162,7 +162,9 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                       <td className="rt mono">
                         {p ? (
                           p.leavesNothing
-                            ? <Status tone="stopped" label="Leaves nothing" hint="A cut cannot take a line to zero" />
+                            ? <Status tone="stopped" label="Leaves nothing"
+                              hint={Number(w.effective_qty) === 0 ? 'This line is RA, rate only: there is no quantity to cut'
+                                : 'A cut cannot take a line to zero'} />
                             : <><b>{qty(p.newQty)}</b><small>estimate {qty(p.newEst)}</small></>
                         ) : <span style={{ color: 'var(--faint)' }}>—</span>}
                       </td>
@@ -177,9 +179,9 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                           <td>{i.item_name}</td>
                           <td>{i.uom}</td>
                           <td className="rt mono">{qty(i.item_qty)}</td>
-                          <td className="rt mono">{qty(i.boq_qty)}</td>
+                          <td className="rt mono">{qtyRa(i.boq_qty)}</td>
                           <td className="rt mono">
-                            {qty(i.effective_est)}
+                            {qtyRa(i.effective_est, Number(i.boq_qty) === 0)}
                             {Number(i.var_qty) !== 0 && (
                               <small style={{ color: 'var(--brand)' }}>
                                 incl. {Number(i.var_qty) > 0 ? '+' : ''}{qty(i.var_qty)} amended

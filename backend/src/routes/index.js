@@ -4,7 +4,11 @@ const { currentUser, listUsers } = require('../middleware/currentUser');
 const { wrap } = require('../middleware/validate');
 const env = require('../config/env');
 const access = require('../lib/access');
+const { clearOnWrite } = require('../lib/ttlCache');
 const { publicAuth, signedInAuth } = require('../modules/auth.routes');
+
+// a write anywhere empties the short-lived session and scope caches
+router.use(clearOnWrite);
 
 // the one door that opens without a session
 router.use('/auth', publicAuth);

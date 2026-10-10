@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { api, money, qty, today, ApiError, withBranch, plural } from '../../api';
+import { api, money, qtyRa, isRaText, today, ApiError, withBranch, plural } from '../../api';
 import {
   useApi, Card, Field, Banner, Empty, useToast, ClientPicker, Loading,
 } from '../../components/ui';
@@ -27,6 +27,10 @@ const Steps = ({ step }) => (
 
 const blankLine = (uom) => ({ description: '', uom, qty: '', supplyRate: '', instRate: '' });
 const lineTotal = (l) => (Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0));
+// RA, rate only: the client agreed a rate and no quantity. Typed as
+// "RA" or as 0; saved as 0. A blank quantity is not RA, it is missing.
+const isRa = (l) => isRaText(l.qty) || (String(l.qty).trim() !== '' && Number(l.qty) === 0);
+const hasQty = (l) => isRa(l) || Number(l.qty) > 0;
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export default function NewSite() {
@@ -116,7 +120,7 @@ export default function NewSite() {
   const applyImport = (replace) => {
     const rows = imported.lines.map((l) => ({
       description: l.description, uom: l.uom,
-      qty: l.qty || '', supplyRate: l.supplyRate || '', instRate: l.instRate || '',
+      qty: l.qty === 0 ? 'RA' : l.qty || '', supplyRate: l.supplyRate || '', instRate: l.instRate || '',
     }));
     setLines(replace ? rows : lines.filter((l) => l.description.trim()).concat(rows));
     toast(`${plural(rows.length, 'line')} ${replace ? 'imported' : 'added'}`, 'ok');
@@ -126,8 +130,8 @@ export default function NewSite() {
   const submit = async () => {
     const clean = lines.filter((l) => l.description.trim());
     if (!clean.length) return toast('Add at least one work order line', 'bad');
-    const bad = clean.find((l) => !Number(l.qty) || (!Number(l.supplyRate) && !Number(l.instRate)));
-    if (bad) return toast(`"${bad.description.slice(0, 40)}" needs a quantity and a rate`, 'bad');
+    const bad = clean.find((l) => !hasQty(l) || (!Number(l.supplyRate) && !Number(l.instRate)));
+    if (bad) return toast(`"${bad.description.slice(0, 40)}" needs a quantity (or RA) and a rate`, 'bad');
 
     setBusy(true);
     try {
@@ -144,7 +148,7 @@ export default function NewSite() {
         woDate: (existing ? today() : p.startDate) || today(),
         lines: clean.map((l) => ({
           description: l.description.trim(), uom: l.uom,
-          qty: Number(l.qty), supplyRate: Number(l.supplyRate) || 0, instRate: Number(l.instRate) || 0,
+          qty: isRa(l) ? 0 : Number(l.qty), supplyRate: Number(l.supplyRate) || 0, instRate: Number(l.instRate) || 0,
         })),
       });
       toast(existing ? `Work order loaded for ${site.name}. Next: prepare its BOQ.`
@@ -368,9 +372,10 @@ export default function NewSite() {
                   </span>
                 )}>
                 <b>{plural(imported.lines.length, 'line')}</b> read from {imported.sheet} · {money(imported.value)}.
-                {imported.incomplete > 0 && ` ${plural(imported.incomplete, 'line')} came in without a quantity or rate; fill ${imported.incomplete === 1 ? 'it' : 'them'} in before saving.`}
+                {imported.rateOnly > 0 && ` ${plural(imported.rateOnly, 'line')} ${imported.rateOnly === 1 ? 'is' : 'are'} RA, rate only.`}
+                {imported.incomplete > 0 && ` ${plural(imported.incomplete, 'line')} came in without a quantity or rate; fill ${imported.incomplete === 1 ? 'it' : 'them'} in before saving (RA if there is no quantity).`}
                 <div style={{ fontSize: 12.5, marginTop: 4 }}>
-                  First lines: {imported.lines.slice(0, 3).map((l) => `${l.description} (${qty(l.qty)} ${l.uom})`).join('; ')}
+                  First lines: {imported.lines.slice(0, 3).map((l) => `${l.description} (${l.qty == null ? '—' : qtyRa(l.qty)} ${l.uom})`).join('; ')}
                   {imported.lines.length > 3 ? '…' : ''}
                 </div>
               </Banner>
@@ -395,7 +400,8 @@ export default function NewSite() {
               </thead>
               <tbody>
                 {lines.map((l, i) => {
-                  const part = l.description.trim() && (!Number(l.qty) || (!Number(l.supplyRate) && !Number(l.instRate)));
+                  const part = l.description.trim() && (!hasQty(l) || (!Number(l.supplyRate) && !Number(l.instRate)));
+                  const ra = isRa(l);
                   return (
                     <tr key={i} style={{ verticalAlign: 'top', ...(part ? { background: 'var(--ybg)' } : {}) }}>
                       <td className="mono" style={{ color: 'var(--muted)' }}>{i + 1}</td>
@@ -413,15 +419,20 @@ export default function NewSite() {
                           {l.uom && !(uoms || []).some((u) => u.code === l.uom) && <option value={l.uom}>{l.uom}</option>}
                         </select>
                       </td>
-                      <td><input className="inp rt" type="number" min="0" step="any" value={l.qty}
-                        onChange={(e) => upd(i, 'qty', e.target.value)} /></td>
+                      <td>
+                        {/* a number, or RA where the client agreed only a rate */}
+                        <input className="inp rt" type="text" value={l.qty} placeholder="qty / RA"
+                          title="The quantity, or RA (rate only) where the client agreed a rate and no quantity"
+                          onChange={(e) => upd(i, 'qty', e.target.value)}
+                          onBlur={(e) => isRaText(e.target.value) && upd(i, 'qty', 'RA')} />
+                      </td>
                       <td><input className="inp rt" type="number" min="0" step="any" value={l.supplyRate}
                         onChange={(e) => upd(i, 'supplyRate', e.target.value)} /></td>
-                      <td className="rt calc">{money((Number(l.qty) || 0) * (Number(l.supplyRate) || 0))}</td>
+                      <td className="rt calc">{ra ? 'RA' : money((Number(l.qty) || 0) * (Number(l.supplyRate) || 0))}</td>
                       <td><input className="inp rt" type="number" min="0" step="any" value={l.instRate}
                         onChange={(e) => upd(i, 'instRate', e.target.value)} /></td>
-                      <td className="rt calc">{money((Number(l.qty) || 0) * (Number(l.instRate) || 0))}</td>
-                      <td className="rt mono" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                      <td className="rt calc">{ra ? 'RA' : money((Number(l.qty) || 0) * (Number(l.instRate) || 0))}</td>
+                      <td className="rt mono" style={{ fontWeight: 600 }}>{ra ? 'RA' : money(lineTotal(l))}</td>
                       <td>
                         <button className="btn sm ghost" title="Remove line" aria-label={`Remove line ${i + 1}`}
                           onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, n) => n !== i) : [blankLine(defaultUom)]))}><Icon name="x" size={14} /></button>
@@ -448,6 +459,8 @@ export default function NewSite() {
         <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
           Headers are matched on their wording (description, particulars, scope of work; qty; supply or
           material rate; installation, erection or labour rate), so the client's own sheet usually imports untouched.
+          Where the client agreed a rate and no quantity, type <b>RA</b> (rate only) in Qty; the site can indent
+          against an RA line as the work needs, unless its BOQ is a hard stop.
         </div>
       </div>
     </>

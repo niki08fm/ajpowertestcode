@@ -1,8 +1,9 @@
+import { lineNeedsSaving } from './boqSubmission';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
-import { api, qty, canWrite, plural } from '../../api';
+import { api, qty, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Code,
   Status, useDialog,
@@ -47,8 +48,8 @@ export function BoqList() {
   const { board } = useApp();
   const toast = useToast();
   // the board holds every BOQ with where it is with its approvers
-  const data = board.loaded ? { boqs: board.boqs, awaitingPreparation: board.waiting } : null;
-  const loading = !board.loaded;
+  const data = board.boqsLoaded ? { boqs: board.boqs, awaitingPreparation: board.waiting } : null;
+  const loading = !board.boqsLoaded;
   const reload = board.reload;
   // the sheet opens over the list rather than taking you somewhere
   // else, so you never lose your place; other screens link straight
@@ -82,7 +83,8 @@ export function BoqList() {
       <PageHead title="BOQ"
         sub="The work order is the client's: their scope, their quantity, their rate. The BOQ is ours: what each of those lines is made of. A site cannot raise a PRN until its BOQ is approved and locked." />
       <div className="page-body">
-        {loading && !data ? <Loading what="BOQs" /> : (
+        {board.error && <ErrorNote error={board.error} onRetry={reload} />}
+        {loading && !data && !board.error ? <Loading what="BOQs" /> : (
           <>
             {waiting.length > 0 && (
               <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet.">
@@ -221,9 +223,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const [edit, setEdit] = useState({});
   const [saving, setSaving] = useState({});
   const [submitOpen, setSubmitOpen] = useState(false);
+  const [sending, setSending] = useState(false);
   const [askStore, setAskStore] = useState(null);
   // how far past the estimate a PRN may go: 'stop', a percentage, or
-  // 'none' for no ceiling. Chosen on the sheet, sent with the BOQ.
+  // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
+  // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
   const [savedAt, setSavedAt] = useState(null);
 
@@ -234,6 +238,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   useEffect(() => {
     if (!data || policy !== null) return;
     const p = data.policy || {};
+    // a draft that has never been sent has no policy yet, only the
+    // column's default; one sent back keeps what was chosen last time
+    const sentBefore = data.status !== 'DRAFT' || data.approval?.status === 'RETURNED';
+    if (!sentBefore) return setPolicy('none');
     setPolicy(!p.overAllow ? 'stop' : Number(p.overPct) ? Number(p.overPct) : 'none');
   }, [data, policy]);
 
@@ -246,7 +254,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     for (const w of data.woLines) {
       if (!start.includes(w.wo_line_id)) continue;
       seed[w.wo_line_id] = {
-        estQty: Number(w.est_qty) > 0 ? String(w.est_qty) : String(w.qty),
+        // an RA line has no quantity to start the estimate from
+        estQty: Number(w.est_qty) > 0 ? String(w.est_qty) : Number(w.qty) > 0 ? String(w.qty) : '',
         items: w.items.length
           ? w.items.map((i) => ({
             item: { id: i.item_id, code: i.item_code, name: i.item_name, uom: i.uom, makes: [] },
@@ -276,21 +285,23 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const patch = (lid, fn) => setEdit((d) => ({ ...d, [lid]: fn(d[lid]) }));
   const childEst = (row, ed) => (row.estManual
     ? row.est
-    : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
+    : String(ed.estQty).trim() === '' ? ''
+      : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
 
   /** Save one work order line. Returns true when it went through. */
-  const saveLine = async (w, quiet) => {
+  const saveLine = async (w, quiet, skipReload) => {
     const ed = edit[w.wo_line_id];
     if (!ed) return false;
     const items = ed.items.filter((r) => r.item && Number(r.itemQty) > 0);
-    if (!items.length || !(Number(ed.estQty) > 0)) {
-      if (!quiet) toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
+    const ra = Number(w.qty) === 0;   // RA, rate only: the estimate is optional
+    if (!items.length || (!ra && !(Number(ed.estQty) > 0))) {
+      toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
       return false;
     }
     setSaving((x) => ({ ...x, [w.wo_line_id]: true }));
     try {
       await api.put(`/boq/${id}/wo-line/${w.wo_line_id}`, {
-        estQty: Number(ed.estQty),
+        estQty: Number(ed.estQty) || 0,
         items: items.map((r) => ({
           itemId: r.item.id,
           makeId: r.makeId ? Number(r.makeId) : null,
@@ -300,7 +311,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       });
       if (!quiet) toast(`Line ${w.sno} saved`, 'ok');
       setSavedAt(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-      reload();
+      if (!skipReload) reload();
       return true;
     } catch (e) {
       toast(e.message, 'bad');
@@ -317,7 +328,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     const last = data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]);
     if (last) await saveLine(last, true);
     setShown((x) => [...x, next.wo_line_id]);
-    setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: String(next.qty), items: [blank()] } }));
+    setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: Number(next.qty) > 0 ? String(next.qty) : '', items: [blank()] } }));
   };
 
   const dropLine = async (w) => {
@@ -335,11 +346,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   };
 
   const submit = async () => {
-    for (const lid of onSheet) {
-      const w = data.woLines.find((x) => x.wo_line_id === lid);
-      if (w) await saveLine(w, true);
-    }
+    if (sending) return;
+    setSending(true);
     try {
+      for (const lid of onSheet) {
+        const w = data.woLines.find((x) => x.wo_line_id === lid);
+        if (w && lineNeedsSaving(w, edit[lid]) && !(await saveLine(w, true, true))) return;
+      }
       const allow = policy !== 'stop';
       const r = await api.post(`/boq/${id}/submit`, {
         overAllow: allow, overPct: typeof policy === 'number' ? policy : 0,
@@ -348,6 +361,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       reload();
       toast(r.message || `${r.docNo} sent for approval — it locks once the GM and Management both approve`, 'ok');
     } catch (e) { toast(e.message, 'bad'); }
+    finally { setSending(false); }
   };
 
   const allDone = data.remaining === 0 && pending.length === 0;
@@ -365,8 +379,21 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const editable = !locked && canWrite(`/boq/${id}/submit`);
   const POLICIES = [['stop', 'Hard stop'], [10, 'Up to 10% over'], [15, 'Up to 15%'],
     [25, 'Up to 25%'], [50, 'Up to 50%'], ['none', 'No ceiling']];
-  const policyText = policy === 'stop' ? 'Not allowed (hard stop)'
-    : policy === 'none' ? 'Allowed, no ceiling' : `Allowed, up to ${policy}%`;
+  const policyPicker = (
+    <>
+      <div className="fchips">
+        {POLICIES.map(([v, label]) => (
+          <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
+            disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
+        ))}
+      </div>
+      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
+        {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN. RA lines take nothing.'
+          : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
+            : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -406,25 +433,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             </Banner>
           )}
 
-          {policy !== null && (
+          {policy !== null && !editable && (
             <Card className="pad" >
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 10 }}>
                 <h3 style={{ fontSize: 17 }}>Can the site ask for more than the estimate on a PRN?</h3>
-                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {editable ? 'Set now, sent with the BOQ' : 'Agreed when it was sent for approval'}
-                </span>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Agreed when it was sent for approval</span>
               </div>
-              <div className="fchips">
-                {POLICIES.map(([v, label]) => (
-                  <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
-                    disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
-                ))}
-              </div>
-              <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
-                {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN.'
-                  : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
-                    : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
-              </div>
+              {policyPicker}
             </Card>
           )}
 
@@ -457,8 +472,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             <td className="sn"><b>{w.sno}</b></td><td />
                             <td><b>{w.description}</b><small>Work order line</small></td>
                             <td>{w.uom}</td><td />
-                            <td className="rt mono"><b>{qty(w.qty)}</b></td>
-                            <td className="rt mono">{qty(w.est_qty)}</td>
+                            <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
+                            <td className="rt mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
                             <td /><td />
                           </tr>
                           {w.items.map((i) => (
@@ -467,9 +482,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               <td><Code>{i.item_code}</Code></td>
                               <td>{i.item_name}</td><td>{i.uom}</td>
                               <td className="rt mono">{qty(i.item_qty)}</td>
-                              <td className="rt mono">{qty(i.boq_qty)}</td>
+                              <td className="rt mono">{qtyRa(i.boq_qty)}</td>
                               <td className="rt mono">
-                                {qty(i.est_qty)}
+                                {qtyRa(i.est_qty, Number(i.boq_qty) === 0)}
                                 {Number(i.var_qty) > 0 && (
                                   <small>+{qty(i.var_qty)} variation</small>
                                 )}
@@ -484,7 +499,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                       );
                     }
                     if (!ed) return null;
-                    const ready = ed.items.some((r) => r.item) && Number(ed.estQty) > 0;
+                    const ra = Number(w.qty) === 0;
+                    const ready = ed.items.some((r) => r.item) && (ra || Number(ed.estQty) > 0);
                     return (
                       <Fragment key={lid}>
                         <tr className="wo-row">
@@ -502,11 +518,14 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                           </td>
                           <td>{w.uom}</td>
                           <td />
-                          <td className="rt mono"><b>{qty(w.qty)}</b></td>
+                          <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
                           <td>
                             <input className="inp rt" type="number" min="0" step="any" value={ed.estQty} inputMode="decimal"
-                              aria-label={`Estimate for work order line ${w.sno}`}
-                              title="Typed by hand; the items below follow it" onBlur={() => saveLine(w, true)}
+                              aria-label={`Estimate for work order line ${w.sno}`} placeholder={ra ? 'RA' : undefined}
+                              title={ra
+                                ? 'RA, rate only: no estimate is needed. One typed here only counts if the BOQ is a hard stop'
+                                : 'Typed by hand; the items below follow it'}
+                              onBlur={() => saveLine(w, true)}
                               onChange={(e) => patch(lid, (x) => ({ ...x, estQty: e.target.value }))} />
                           </td>
                           <td />
@@ -540,11 +559,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 }))} />
                             </td>
                             <td className="rt calc">
-                              {qty(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)))}
+                              {qtyRa(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)), ra)}
                             </td>
                             <td>
                               <input className="inp rt" type="number" min="0" step="any" value={childEst(row, ed)} inputMode="decimal"
-                                aria-label="Estimate for this item"
+                                aria-label="Estimate for this item" placeholder={ra ? 'RA' : undefined}
                                 onBlur={() => saveLine(w, true)}
                                 onChange={(e) => patch(lid, (x) => ({
                                   ...x,
@@ -635,14 +654,15 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           onClose={() => setSubmitOpen(false)}
           footer={<>
             <button className="btn" onClick={() => setSubmitOpen(false)}>Go back</button>
-            <button className="btn pri" onClick={submit}>Send for approval</button>
+            <button className="btn pri" disabled={sending} onClick={submit}>{sending ? 'Sending…' : 'Send for approval'}</button>
           </>}
         >
           <p className="consequence">
             It goes to the site's GM, then Management. It locks once both approve. After that, every
             PRN from this site is measured against the estimate on each BOQ line.
           </p>
-          <div style={{ fontSize: 14 }}><b style={{ fontWeight: 600 }}>Past the estimate:</b> {policyText}</div>
+          <h3 style={{ fontSize: 15, margin: '14px 0 8px' }}>Can the site ask for more than the estimate on a PRN?</h3>
+          {policyPicker}
         </Modal>
       )}
     </>
