@@ -345,6 +345,23 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     if (w.items.length) api.del(`/boq/${id}/wo-line/${w.wo_line_id}`).then(reload).catch(() => {});
   };
 
+  // a locked BOQ is closed to preparing, not to taking an item off —
+  // until a PRN stands on it
+  const mayRemove = data.status === 'LOCKED' && canWrite(`/boq/${id}/line/0`);
+  const removeItem = async (i) => {
+    const ok = await ask({
+      title: `Remove ${i.item_name} from line ${i.sno}?`,
+      consequence: 'It comes off the BOQ. No PRN has been raised against it.',
+      confirm: 'Remove it', tone: 'bad',
+    });
+    if (ok === null) return;
+    try {
+      await api.del(`/boq/${id}/line/${i.boq_line_id}`);
+      toast(`${i.sno} removed`, 'ok');
+      reload();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+
   const submit = async () => {
     if (sending) return;
     setSending(true);
@@ -490,8 +507,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 )}
                               </td>
                               <td>{i.make_name || <span style={{ color: 'var(--faint)' }}>Any make</span>}</td>
-                              <td className="rt">
+                              <td className="rt" style={{ whiteSpace: 'nowrap' }}>
                                 {Number(i.over_qty) > 0 && <Status tone="attention" icon="alert" label={`${qty(i.over_qty)} over`} />}
+                                {mayRemove && (
+                                  <button className="btn sm ghost" aria-label={`Remove ${i.item_name}`}
+                                    title={i.prn_count ? `${plural(i.prn_count, 'PRN')} raised against it — it stays` : 'Remove this item from the BOQ'}
+                                    disabled={i.prn_count > 0} onClick={() => removeItem(i)}><Icon name="x" size={14} /></button>
+                                )}
                               </td>
                             </tr>
                           ))}

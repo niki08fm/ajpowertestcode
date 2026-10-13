@@ -142,8 +142,15 @@ router.get('/:id', wrap(async (req, res) => {
     [boq.id, boq.work_order_id]
   );
   const lines = await many(`SELECT * FROM v_boq_line_status WHERE boq_id = ? ORDER BY sno`, [boq.id]);
+  // PRNs raised per component: a component with one cannot be removed
+  const prnBy = new Map((await many(
+    `SELECT il.boq_line_id, COUNT(DISTINCT il.indent_id) AS n
+       FROM indent_lines il JOIN boq_lines bl ON bl.id = il.boq_line_id
+      WHERE bl.boq_id = ? GROUP BY il.boq_line_id`, [boq.id]
+  )).map((r) => [r.boq_line_id, Number(r.n)]));
   const byWo = new Map();
   for (const l of lines) {
+    l.prn_count = prnBy.get(l.boq_line_id) || 0;
     if (!byWo.has(l.wo_line_id)) byWo.set(l.wo_line_id, []);
     byWo.get(l.wo_line_id).push(l);
   }
@@ -245,7 +252,43 @@ router.put('/:id/wo-line/:woLineId',
 router.delete('/:id/wo-line/:woLineId', wrap(async (req, res) => {
   const boq = await loadBoq(req.params.id);
   if (boq.status === 'LOCKED') throw conflict('This BOQ is locked');
+  const raised = await one(
+    `SELECT COUNT(*) AS n FROM indent_lines il
+       JOIN boq_lines bl ON bl.id = il.boq_line_id
+       JOIN boq_wo_lines bwl ON bwl.id = bl.boq_wo_line_id
+      WHERE bwl.boq_id = ? AND bwl.wo_line_id = ?`, [boq.id, req.params.woLineId]);
+  if (Number(raised.n)) throw conflict('A PRN has been raised against this line, so it cannot come off the BOQ');
   await run(`DELETE FROM boq_wo_lines WHERE boq_id = ? AND wo_line_id = ?`, [boq.id, req.params.woLineId]);
+  res.json({ ok: true });
+}));
+
+/**
+ * Take one component (an item) off a work order line. Free to do, even
+ * on a locked BOQ, until the site has raised a PRN against it — a PRN
+ * stands on its BOQ line, so that line stays.
+ */
+router.delete('/:id/line/:boqLineId', wrap(async (req, res) => {
+  const boq = await loadBoq(req.params.id);
+  if (boq.status === 'SUBMITTED') throw conflict('This BOQ is with its approvers — it cannot change until they decide');
+  await tx(async (conn) => {
+    const bl = await one(
+      `SELECT bl.*, i.name AS item_name FROM boq_lines bl JOIN items i ON i.id = bl.item_id
+        WHERE bl.id = ? AND bl.boq_id = ?`, [req.params.boqLineId, boq.id], conn);
+    if (!bl) throw notFound('That item is not on this BOQ');
+    const prns = await one(`SELECT COUNT(DISTINCT indent_id) AS n FROM indent_lines WHERE boq_line_id = ?`, [bl.id], conn);
+    if (Number(prns.n)) {
+      throw conflict(`${bl.item_name} has ${Number(prns.n) === 1 ? 'a PRN' : `${prns.n} PRNs`} raised against it, so it cannot be removed`);
+    }
+    const used = await one(
+      `SELECT (SELECT COUNT(*) FROM consumption_lines WHERE boq_line_id = ?)
+            + (SELECT COUNT(*) FROM boq_amendment_lines WHERE boq_line_id = ?) AS n`, [bl.id, bl.id], conn);
+    if (Number(used.n)) throw conflict(`${bl.item_name} is already used in consumption or an amendment, so it cannot be removed`);
+    await run(`DELETE FROM boq_lines WHERE id = ?`, [bl.id], conn);
+    await log(conn, {
+      entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: 'Item removed',
+      detail: `${bl.sno} · ${bl.item_name}`, user: req.user,
+    });
+  });
   res.json({ ok: true });
 }));
 

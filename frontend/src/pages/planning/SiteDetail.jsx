@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api, money, moneyShort, qty, qtyRa, dmy, plural, canWrite } from '../../api';
 import {
-  useApi, Card, Loading, ErrorNote, Banner, Meter, Code, Status, Modal, Field, useToast,
+  useApi, Card, Loading, ErrorNote, Banner, Meter, Code, Status, Modal, Field, useToast, useDialog,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
@@ -84,7 +84,7 @@ export default function SiteDetail() {
           </Banner>
         )}
 
-        {woOpen && site.workOrder && <WorkOrderLines siteId={site.id} />}
+        {woOpen && site.workOrder && <WorkOrderLines siteId={site.id} onChanged={() => { reload(); reloadProg(); }} />}
 
         <section className="cols">
           <Card className="pad">
@@ -218,16 +218,37 @@ export default function SiteDetail() {
 
 /**
  * The work order as the client issued it, folded open on the page:
- * every line, its quantity and rates, and the totals. Read-only.
+ * every line, its quantity and rates, and the totals. Planning can
+ * correct a line or take it off; a line with a PRN against it stays.
  */
-function WorkOrderLines({ siteId }) {
-  const { data: wo, error, loading } = useApi(`/work-orders/site/${siteId}`, [siteId]);
+function WorkOrderLines({ siteId, onChanged }) {
+  const { data: wo, error, loading, reload } = useApi(`/work-orders/site/${siteId}`, [siteId]);
+  const toast = useToast();
+  const ask = useDialog();
+  const [editing, setEditing] = useState(null);
+  const mayEdit = canWrite('/work-orders/lines/0');
+
+  const saved = () => { setEditing(null); reload(); onChanged?.(); };
+  const remove = async (l) => {
+    const ok = await ask({
+      title: `Delete line ${l.sno}?`,
+      consequence: 'It comes off the work order, and anything prepared under it on the BOQ goes with it. This cannot be undone.',
+      confirm: 'Delete the line', tone: 'bad',
+    });
+    if (ok === null) return;
+    try {
+      await api.del(`/work-orders/lines/${l.id}`);
+      toast(`Line ${l.sno} deleted`, 'ok');
+      saved();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+
   return (
     <Card>
       <header>
         <h3>Work order {wo ? (wo.clientWoNo || wo.docNo) : ''}</h3>
         <div className="sp" />
-        <p>The client's document. It changes only through an amendment.</p>
+        <p>{mayEdit ? 'Edit or delete a line here. A line with a PRN against it cannot be deleted.' : "The client's document."}</p>
       </header>
       {error && <div className="pad"><ErrorNote error={error} /></div>}
       {loading && !wo ? <Loading what="the work order" /> : wo && (
@@ -238,6 +259,7 @@ function WorkOrderLines({ siteId }) {
                 <th style={{ width: 60 }}>Sl no</th><th>Description</th><th style={{ width: 70 }}>Unit</th>
                 <th className="rt">Qty</th><th className="rt">Supply rate</th><th className="rt">Inst. rate</th>
                 <th className="rt">Amount</th>
+                {mayEdit && <th style={{ width: 92 }} />}
               </tr>
             </thead>
             <tbody>
@@ -250,6 +272,15 @@ function WorkOrderLines({ siteId }) {
                   <td className="rt mono">{money(l.supply_rate)}</td>
                   <td className="rt mono">{money(l.inst_rate)}</td>
                   <td className="rt mono" style={{ fontWeight: 600 }}>{Number(l.qty) === 0 ? 'RA' : money(l.line_total)}</td>
+                  {mayEdit && (
+                    <td className="rt" style={{ whiteSpace: 'nowrap' }}>
+                      <button className="btn sm ghost" aria-label={`Edit line ${l.sno}`} title="Edit this line"
+                        onClick={() => setEditing(l)}><Icon name="edit" size={14} /></button>
+                      <button className="btn sm ghost" aria-label={`Delete line ${l.sno}`}
+                        title={l.deleteBlocked || 'Delete this line'} disabled={!!l.deleteBlocked}
+                        onClick={() => remove(l)}><Icon name="x" size={14} /></button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -261,7 +292,64 @@ function WorkOrderLines({ siteId }) {
           </div>
         </div>
       )}
+      {editing && <EditWoLine line={editing} onClose={() => setEditing(null)} onSaved={saved} />}
     </Card>
+  );
+}
+
+/** One work order line, corrected in place. Rates are per unit; qty 0 is RA. */
+function EditWoLine({ line, onClose, onSaved }) {
+  const toast = useToast();
+  const [f, setF] = useState({
+    description: line.description, uom: line.uom, qty: String(Number(line.qty)),
+    supplyRate: String(Number(line.supply_rate)), instRate: String(Number(line.inst_rate)),
+  });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const num = (v) => (v.trim() === '' ? NaN : Number(v));
+  const ready = f.description.trim().length >= 2 && f.uom.trim()
+    && num(f.qty) >= 0 && num(f.supplyRate) >= 0 && num(f.instRate) >= 0
+    && (num(f.supplyRate) > 0 || num(f.instRate) > 0);
+
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.put(`/work-orders/lines/${line.id}`, {
+        description: f.description.trim(), uom: f.uom.trim(), qty: num(f.qty),
+        supplyRate: num(f.supplyRate), instRate: num(f.instRate),
+      });
+      toast(`Line ${line.sno} updated`, 'ok');
+      onSaved();
+    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
+  };
+
+  return (
+    <Modal title={`Edit line ${line.sno}`}
+      sub={line.prnCount ? `${plural(line.prnCount, 'PRN')} raised against this line` : 'No PRN raised against this line yet'}
+      onClose={onClose}
+      footer={<>
+        <button className="btn" onClick={onClose}>Go back</button>
+        <button className="btn pri" disabled={!ready || busy} onClick={save}>{busy ? 'Saving…' : 'Save line'}</button>
+      </>}>
+      <Field label="Description">
+        <textarea className="inp" rows={3} value={f.description} onChange={set('description')} />
+      </Field>
+      <div className="row2">
+        <Field label="Unit"><input className="inp" value={f.uom} onChange={set('uom')} maxLength={12} /></Field>
+        <Field label="Quantity" hint="0 means RA: a rate agreed, no quantity">
+          <input className="inp" type="number" min="0" step="any" value={f.qty} onChange={set('qty')} />
+        </Field>
+        <Field label="Supply rate">
+          <input className="inp" type="number" min="0" step="any" value={f.supplyRate} onChange={set('supplyRate')} />
+        </Field>
+        <Field label="Installation rate">
+          <input className="inp" type="number" min="0" step="any" value={f.instRate} onChange={set('instRate')} />
+        </Field>
+      </div>
+      {Number(line.qty) !== num(f.qty) && (
+        <Banner kind="info">A new quantity carries into the BOQ quantities under this line.</Banner>
+      )}
+    </Modal>
   );
 }
 
