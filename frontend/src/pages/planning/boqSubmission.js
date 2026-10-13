@@ -13,3 +13,26 @@ export function lineNeedsSaving(line, edit) {
       || (row.estManual && Number(row.est || 0) !== Number(saved.est_qty));
   });
 }
+
+/**
+ * What the server is sent for one line, or why it cannot be sent yet.
+ * Blank rows (no item picked) are left out; an RA line needs no estimate.
+ */
+export function linePayload(line, edit) {
+  if (!edit) return { missing: null };
+  const items = edit.items.filter((r) => r.item && Number(r.itemQty) > 0);
+  if (!items.length) return { missing: `Line ${line.sno} needs an item` };
+  const ra = Number(line.qty) === 0;
+  if (!ra && !(Number(edit.estQty) > 0)) return { missing: `Line ${line.sno} needs an estimated quantity` };
+  return {
+    body: {
+      estQty: Number(edit.estQty) || 0,
+      items: items.map((r) => ({
+        itemId: r.item.id,
+        makeId: r.makeId ? Number(r.makeId) : null,
+        itemQty: Number(r.itemQty),
+        ...(r.estManual ? { estQty: Number(r.est) || 0 } : {}),
+      })),
+    },
+  };
+}

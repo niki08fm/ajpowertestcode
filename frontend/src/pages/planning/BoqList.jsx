@@ -1,5 +1,5 @@
-import { lineNeedsSaving } from './boqSubmission';
-import { Fragment, useEffect, useState } from 'react';
+import { lineNeedsSaving, linePayload } from './boqSubmission';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
@@ -229,7 +229,6 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
   // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
-  const [savedAt, setSavedAt] = useState(null);
 
   const blank = () => ({ item: null, makeId: '', itemQty: '1', est: '', estManual: false });
 
@@ -268,6 +267,108 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     setEdit(seed);
   }, [data, shown]);
 
+  /* Autosave. Every change — typing, picking an item or a make,
+     removing a row — is saved a moment after it stops, one line at a
+     time and in order. A line that is not complete yet (no item, no
+     estimate) waits; a save that fails is retried, and Save does it now. */
+  const editRef = useRef(edit); editRef.current = edit;
+  const dataRef = useRef(data); dataRef.current = data;
+  const shownRef = useRef(shown); shownRef.current = shown;
+  const reloadRef = useRef(reload); reloadRef.current = reload;
+  const sentRef = useRef({});    // line -> the body the server last took
+  const queueRef = useRef({});   // line -> its saves, chained
+  const [save, setSave] = useState({ status: 'idle' });   // idle | saving | saved | waiting | failed
+  const sheetOpen = !!data && data.status !== 'LOCKED' && data.status !== 'SUBMITTED'
+    && canWrite(`/boq/${id}/submit`);
+
+  /** Lines on the sheet whose typing the server does not have yet. */
+  const dirtyLines = () => (shownRef.current || []).map((lid) => {
+    const w = dataRef.current?.woLines.find((x) => x.wo_line_id === lid);
+    const ed = editRef.current[lid];
+    if (!w || !ed) return null;
+    const p = linePayload(w, ed);
+    // once a line is sent, what was sent is the truth until the sheet reloads
+    const sent = sentRef.current[lid];
+    if (sent !== undefined) return p.body && JSON.stringify(p.body) === sent ? null : { lid, w, p };
+    return lineNeedsSaving(w, ed) ? { lid, w, p } : null;
+  }).filter(Boolean);
+
+  /** Send one line, after whatever is already being sent for it. */
+  const sendLine = (lid) => {
+    const go = async () => {
+      const w = dataRef.current?.woLines.find((x) => x.wo_line_id === lid);
+      const p = linePayload(w, editRef.current[lid]);
+      if (!p.body) return { missing: p.missing };
+      const key = JSON.stringify(p.body);
+      if (sentRef.current[lid] === key) return { ok: true };
+      setSaving((x) => ({ ...x, [lid]: true }));
+      try {
+        await api.put(`/boq/${id}/wo-line/${lid}`, p.body);
+        sentRef.current[lid] = key;
+        return { ok: true, sent: true };
+      } catch (e) {
+        return { error: `Line ${w.sno}: ${e.message}` };
+      } finally {
+        setSaving((x) => ({ ...x, [lid]: false }));
+      }
+    };
+    const next = (queueRef.current[lid] || Promise.resolve()).then(go, go);
+    queueRef.current[lid] = next;
+    return next;
+  };
+
+  /** Save every changed line. Resolves true when nothing is left unsaved. */
+  const saveAll = async ({ quiet }) => {
+    const todo = dirtyLines();
+    if (!todo.length) {
+      if (!quiet) toast('Everything is saved', 'ok');
+      return true;
+    }
+    setSave({ status: 'saving' });
+    const results = await Promise.all(todo.map((t) => sendLine(t.lid)));
+    if (results.some((r) => r.sent)) reloadRef.current();
+    const failed = results.find((r) => r.error);
+    const missing = results.find((r) => r.missing);
+    const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    if (failed) {
+      setSave({ status: 'failed', message: failed.error });
+      if (!quiet) toast(`Not saved — ${failed.error}`, 'bad');
+      return false;
+    }
+    if (missing) {
+      setSave({ status: 'waiting', message: missing.missing, at });
+      if (!quiet) toast(`${missing.missing} before it can be saved`, 'bad');
+      return false;
+    }
+    setSave({ status: 'saved', at });
+    if (!quiet) toast('All changes saved', 'ok');
+    return true;
+  };
+  const saveAllRef = useRef(saveAll); saveAllRef.current = saveAll;
+
+  // a moment after the typing stops
+  useEffect(() => {
+    if (!sheetOpen) return undefined;
+    const t = setTimeout(() => saveAllRef.current({ quiet: true }), 800);
+    return () => clearTimeout(t);
+  }, [edit, sheetOpen]);
+
+  // a failed save tries again by itself
+  useEffect(() => {
+    if (save.status !== 'failed') return undefined;
+    const t = setTimeout(() => saveAllRef.current({ quiet: true }), 10000);
+    return () => clearTimeout(t);
+  }, [save]);
+
+  // leaving the page with changes unsaved asks first
+  useEffect(() => {
+    if (!sheetOpen) return undefined;
+    const warn = (e) => { if (dirtyLines().length) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheetOpen]);
+
   if (loading && !data) return <Modal full title="BOQ" onClose={onClose}><Loading what="the BOQ" /></Modal>;
   if (error) {
     return (
@@ -288,45 +389,27 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     : String(ed.estQty).trim() === '' ? ''
       : round3((Number(row.itemQty) || 0) * (Number(ed.estQty) || 0)));
 
-  /** Save one work order line. Returns true when it went through. */
-  const saveLine = async (w, quiet, skipReload) => {
-    const ed = edit[w.wo_line_id];
-    if (!ed) return false;
-    const items = ed.items.filter((r) => r.item && Number(r.itemQty) > 0);
-    const ra = Number(w.qty) === 0;   // RA, rate only: the estimate is optional
-    if (!items.length || (!ra && !(Number(ed.estQty) > 0))) {
-      toast(`Line ${w.sno} needs an item and an estimated quantity`, 'bad');
-      return false;
-    }
-    setSaving((x) => ({ ...x, [w.wo_line_id]: true }));
-    try {
-      await api.put(`/boq/${id}/wo-line/${w.wo_line_id}`, {
-        estQty: Number(ed.estQty) || 0,
-        items: items.map((r) => ({
-          itemId: r.item.id,
-          makeId: r.makeId ? Number(r.makeId) : null,
-          itemQty: Number(r.itemQty),
-          ...(r.estManual ? { estQty: Number(r.est) || 0 } : {}),
-        })),
+  // leaving a field saves at once rather than waiting for the pause
+  const flush = () => { saveAll({ quiet: true }); };
+
+  /** Close, but not over unsaved work without saying so. */
+  const close = async () => {
+    if (sheetOpen && dirtyLines().length && !(await saveAll({ quiet: true }))) {
+      const ok = await ask({
+        title: 'Some changes are not saved',
+        consequence: save.message || 'A line is not complete or did not save. Closing loses what was typed on it.',
+        confirm: 'Close anyway', tone: 'bad',
       });
-      if (!quiet) toast(`Line ${w.sno} saved`, 'ok');
-      setSavedAt(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
-      if (!skipReload) reload();
-      return true;
-    } catch (e) {
-      toast(e.message, 'bad');
-      return false;
-    } finally {
-      setSaving((x) => ({ ...x, [w.wo_line_id]: false }));
+      if (ok === null) return;
     }
+    onClose();
   };
 
   /** Bring the next work order line down, saving the current one first. */
   const addNext = async () => {
     const next = pending[0];
     if (!next) return;
-    const last = data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]);
-    if (last) await saveLine(last, true);
+    await saveAll({ quiet: true });
     setShown((x) => [...x, next.wo_line_id]);
     setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: Number(next.qty) > 0 ? String(next.qty) : '', items: [blank()] } }));
   };
@@ -340,6 +423,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       });
       if (ok === null) return;
     }
+    delete sentRef.current[w.wo_line_id];   // the server no longer has it
     setShown((x) => x.filter((v) => v !== w.wo_line_id));
     setEdit((d) => { const n = { ...d }; delete n[w.wo_line_id]; return n; });
     if (w.items.length) api.del(`/boq/${id}/wo-line/${w.wo_line_id}`).then(reload).catch(() => {});
@@ -366,10 +450,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     if (sending) return;
     setSending(true);
     try {
-      for (const lid of onSheet) {
-        const w = data.woLines.find((x) => x.wo_line_id === lid);
-        if (w && lineNeedsSaving(w, edit[lid]) && !(await saveLine(w, true, true))) return;
-      }
+      if (!(await saveAll({ quiet: false }))) return;
       const allow = policy !== 'stop';
       const r = await api.post(`/boq/${id}/submit`, {
         overAllow: allow, overPct: typeof policy === 'number' ? policy : 0,
@@ -418,14 +499,30 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
         full
         title={locked ? data.docNo : `Prepare ${data.docNo}`}
         sub={`${data.site.name} · ${data.client || ''} · against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
-        onClose={onClose}
+        onClose={close}
         actions={(
           <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {editable && savedAt && (
-              <span className="code" style={{ fontSize: 11, color: 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                <i style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--g)' }} />Saved {savedAt}
-              </span>
-            )}
+            {editable && (() => {
+              const dirty = dirtyLines().length > 0;
+              const busy = save.status === 'saving' || Object.values(saving).some(Boolean);
+              const [dot, text] = busy ? ['var(--muted)', 'Saving…']
+                : save.status === 'failed' ? ['var(--bad)', `Not saved — ${save.message}. Retrying; or click Save`]
+                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message} — not saved yet`]
+                    : dirty ? ['var(--st-attn)', 'Unsaved changes']
+                      : save.at ? ['var(--g)', `All changes saved ${save.at}`] : ['var(--g)', 'Autosave on'];
+              return (
+                <>
+                  <span className="code" role="status" aria-live="polite"
+                    style={{ fontSize: 11, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
+                    <i style={{ width: 6, height: 6, borderRadius: '50%', background: dot, flex: 'none' }} />{text}
+                  </span>
+                  <button className={`btn${save.status === 'failed' || dirty ? ' pri' : ''}`} disabled={busy}
+                    title="Save every change on the sheet now" onClick={() => saveAll({ quiet: false })}>
+                    {busy ? 'Saving…' : 'Save'}
+                  </button>
+                </>
+              );
+            })()}
             <Status tone={words.tone} label={words.label} hint={words.hint} lg />
             {onHistory && <button className="btn" onClick={onHistory}>History</button>}
             {k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`) && (
@@ -547,7 +644,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               title={ra
                                 ? 'RA, rate only: no estimate is needed. One typed here only counts if the BOQ is a hard stop'
                                 : 'Typed by hand; the items below follow it'}
-                              onBlur={() => saveLine(w, true)}
+                              onBlur={flush}
                               onChange={(e) => patch(lid, (x) => ({ ...x, estQty: e.target.value }))} />
                           </td>
                           <td />
@@ -575,7 +672,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             <td>
                               <input className="inp rt" type="number" min="0" step="any" value={row.itemQty} inputMode="decimal"
                                 aria-label="Item qty per unit of the work order line"
-                                title="How many go into one unit of the work order line" onBlur={() => saveLine(w, true)}
+                                title="How many go into one unit of the work order line" onBlur={flush}
                                 onChange={(e) => patch(lid, (x) => ({
                                   ...x, items: x.items.map((r, n) => (n === j ? { ...r, itemQty: e.target.value } : r)),
                                 }))} />
@@ -586,7 +683,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             <td>
                               <input className="inp rt" type="number" min="0" step="any" value={childEst(row, ed)} inputMode="decimal"
                                 aria-label="Estimate for this item" placeholder={ra ? 'RA' : undefined}
-                                onBlur={() => saveLine(w, true)}
+                                onBlur={flush}
                                 onChange={(e) => patch(lid, (x) => ({
                                   ...x,
                                   items: x.items.map((r, n) => (n === j
@@ -594,7 +691,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 }))} />
                             </td>
                             <td>
-                              <select className="inp" value={row.makeId} onBlur={() => saveLine(w, true)} aria-label="Make"
+                              <select className="inp" value={row.makeId} onBlur={flush} aria-label="Make"
                                 onChange={(e) => patch(lid, (x) => ({
                                   ...x, items: x.items.map((r, n) => (n === j ? { ...r, makeId: e.target.value } : r)),
                                 }))}>

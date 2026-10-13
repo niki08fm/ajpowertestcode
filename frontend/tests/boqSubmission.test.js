@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lineNeedsSaving } from '../src/pages/planning/boqSubmission.js';
+import { lineNeedsSaving, linePayload } from '../src/pages/planning/boqSubmission.js';
 const line = { est_qty: 2, items: [{ item_id: 7, make_id: null, item_qty: 3, est_manual: 0, est_qty: 6 }] };
 const edit = () => ({ estQty: '2', items: [{ item: { id: 7 }, makeId: '', itemQty: '3', estManual: false, est: '6' }] });
 test('113 unchanged lines need no additional saves', () => {
@@ -18,4 +18,12 @@ test('manual estimates are compared and RA zero estimates stay unchanged', () =>
   assert.equal(lineNeedsSaving(manual, e), false);
   e.items[0].est = '9'; assert.equal(lineNeedsSaving(manual, e), true);
   const ra = edit(); ra.estQty = ''; assert.equal(lineNeedsSaving({ ...line, est_qty: 0 }, ra), false);
+});
+test('a line is sent without its blank rows, and not at all until it has an item and an estimate', () => {
+  const w = { sno: 3, qty: 10 };
+  const e = edit(); e.items.push({ item: null, itemQty: '1' });
+  assert.deepEqual(linePayload(w, e).body.items, [{ itemId: 7, makeId: null, itemQty: 3 }]);
+  assert.match(linePayload(w, { estQty: '2', items: [{ item: null, itemQty: '1' }] }).missing, /needs an item/);
+  assert.match(linePayload(w, { ...edit(), estQty: '' }).missing, /estimated quantity/);
+  assert.ok(linePayload({ sno: 4, qty: 0 }, { ...edit(), estQty: '' }).body, 'an RA line needs no estimate');
 });
