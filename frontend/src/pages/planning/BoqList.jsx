@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
+import { NewItem } from './Items';
 import { api, qty, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Code,
@@ -225,6 +226,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [askStore, setAskStore] = useState(null);
+  const [addItem, setAddItem] = useState(null);   // the line a new master item is for
   // how far past the estimate a PRN may go: 'stop', a percentage, or
   // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
   // be forgotten, and no ceiling unless Planning chooses one.
@@ -716,9 +718,15 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             }))}>
                               <Icon name="plus" size={14} />Add item to line {w.sno}
                             </button>{' '}
-                            <button className="btn sm ghost" onClick={() => setAskStore(w)}>
-                              Item not in the master? Ask Store
-                            </button>
+                            {canWrite('/items') ? (
+                              <button className="btn sm ghost" onClick={() => setAddItem(w)}>
+                                Item not in the master? Add it
+                              </button>
+                            ) : (
+                              <button className="btn sm ghost" onClick={() => setAskStore(w)}>
+                                Item not in the master? Ask Store
+                              </button>
+                            )}
                           </td>
                         </tr>
                       </Fragment>
@@ -751,6 +759,24 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           </Card>
         </div>
       </Modal>
+
+      {addItem && (
+        <AddToMaster
+          onClose={() => setAddItem(null)}
+          onSaved={async (saved) => {
+            const lid = addItem.wo_line_id;
+            setAddItem(null);
+            try {
+              // the new item goes on the line: into an empty row, or a new one
+              const it = await api.get(`/items/${saved.id}`);
+              patch(lid, (x) => {
+                const at = x.items.findIndex((r) => !r.item);
+                const row = { ...blank(), item: it };
+                return { ...x, items: at >= 0 ? x.items.map((r, n) => (n === at ? row : r)) : [...x.items, row] };
+              });
+            } catch (e) { toast(e.message, 'bad'); }
+          }} />
+      )}
 
       {askStore && (
         <Modal title="Item missing from the master"
@@ -789,3 +815,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
 }
 
 export default BoqList;
+
+/** The master's add form, opened from the BOQ sheet. */
+function AddToMaster({ onClose, onSaved }) {
+  const { data: cats } = useApi('/masters/categories');
+  if (!cats) return <Modal title="Add an item to the master" onClose={onClose}><Loading what="the categories" /></Modal>;
+  return <NewItem categories={cats} onClose={onClose} onSaved={onSaved} />;
+}

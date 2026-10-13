@@ -125,7 +125,7 @@ router.post('/', validate(itemBody), wrap(async (req, res) => {
         [r.insertId, m], conn
       );
     }
-    await log(conn, { entity: 'ITEM', entityId: r.insertId, docNo: code, action: 'Added by Store', detail: b.name, user: req.user });
+    await log(conn, { entity: 'ITEM', entityId: r.insertId, docNo: code, action: `Added by ${req.user?.department || 'Store'}`, detail: b.name, user: req.user });
     return { id: r.insertId, code };
   });
 

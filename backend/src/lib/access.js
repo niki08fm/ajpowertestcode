@@ -81,6 +81,9 @@ const WRITES = [
   [/^\/challans(\/|$)/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
   [/^\/transfers(\/|$)/, [ROLES.STORE]],
   [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE]],
+  // a new item: Planning adds one too, when a BOQ needs what the
+  // master lacks. Changing an existing item stays with the store.
+  [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],
   [/^\/(grns|store|items)(\/|$)/, [ROLES.STORE]],
 
   // procurement

@@ -10,11 +10,10 @@ import { Icon } from '../../components/icons';
  * 2,600 items. Everything here is searched and paged on the server —
  * the client never holds the whole list, and neither does a dropdown.
  *
- * Adding to the master is the store's job and nobody else's, which is
- * why this screen sits under Store as well as Planning: the storekeeper
- * is the one person who knows whether a thing arriving on a lorry is
- * genuinely new or the same item under a different spelling. Everybody
- * else picks from the list.
+ * Adding to the master is for Store and Planning: the storekeeper knows
+ * whether a thing arriving on a lorry is genuinely new, and Planning
+ * meets the gaps first, preparing a BOQ. Changing an existing item stays
+ * with the store. Everybody else picks from the list.
  *
  * There is no rate on this screen, and that is deliberate. What an item
  * costs is Procurement's business and nobody else's, so it is shown
@@ -51,7 +50,7 @@ export default function Items() {
         {error && <ErrorNote error={error} onRetry={reload} />}
         <Banner kind="info" icon="◆">
           <b>Items are picked, never typed.</b> Every other screen selects from this list, so the same
-          thing cannot enter twice under two spellings. Adding to it is the store's job.
+          thing cannot enter twice under two spellings. Store and Planning add to it — search first.
         </Banner>
 
         <div className="searchbar">
@@ -150,7 +149,7 @@ export default function Items() {
  * would mean a storekeeper standing at a lorry with nothing to book
  * material against.
  */
-function NewItem({ categories, onClose, onSaved }) {
+export function NewItem({ categories, onClose, onSaved }) {
   const toast = useToast();
   const { data: uoms } = useApi('/masters/uoms');
   const { data: allMakes } = useApi('/masters/makes');
