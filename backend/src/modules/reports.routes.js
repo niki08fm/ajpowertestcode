@@ -256,7 +256,15 @@ const REPORTS = [
 for (const r of require('./siteReports').SITE_REPORTS) {
   REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
 }
-const AREAS = ['PRNs', 'Challans and GRNs', 'Stock', 'Position', 'Material', 'Procurement', 'Cost and margin', 'Billing'];
+// the central store's books; a store login sees those, not the site registers
+for (const r of require('./storeReports').STORE_REPORTS) {
+  REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
+}
+for (const id of ['prnitems', 'stocknow', 'incoming']) {
+  const r = REPORTS.find((x) => x.id === id);
+  if (r) r.roles = r.roles.filter((x) => x !== 'STORE');
+}
+const AREAS = ['PRNs', 'Challans and GRNs', 'Stock', 'Store', 'Position', 'Material', 'Procurement', 'Cost and margin', 'Billing'];
 
 /* ------------------------------------------------------------ routes */
 const forRole = (role) => REPORTS.filter((r) => r.roles.includes(role));
@@ -264,6 +272,7 @@ const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const query = z.object({
   branchId: z.coerce.number().int().positive().optional(),
   siteId: z.coerce.number().int().positive().optional(),
+  storeId: z.coerce.number().int().positive().optional(),
   from: DAY.optional(),
   to: DAY.optional(),
   item: z.string().trim().regex(/^(ALL|\d+)$/).optional(),
@@ -306,7 +315,8 @@ router.get('/:id', validate(query, 'query'), wrap(async (req, res) => {
   for (const [k, fn] of Object.entries(rep.options || {})) {
     options[k] = await fn(req, req.query.siteId ? inView.filter((s) => Number(s.id) === Number(req.query.siteId)) : inView);
   }
-  res.json({ id: rep.id, area: rep.area, title: rep.title, desc: rep.desc, filters: rep.filters, kinds: rep.kinds || null,
+  const kinds = typeof rep.kinds === 'function' ? await rep.kinds(req) : rep.kinds || null;
+  res.json({ id: rep.id, area: rep.area, title: rep.title, desc: rep.desc, filters: rep.filters, kinds,
     options, plain: !!rep.plain, sites, ...shown(out, role) });
 }));
 

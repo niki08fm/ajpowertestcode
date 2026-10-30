@@ -7,6 +7,7 @@ import DataTable from '../../components/DataTable';
 import { withBranch } from '../../api';
 import { reportPdf, reportXlsx, saveFile } from '../../lib/reportFiles';
 import { pref } from './prefs';
+import { DcPapers } from '../store/common';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const todayLabel = () => { const d = new Date(); return `${d.getDate()} ${MON[d.getMonth()]}`; };
@@ -31,7 +32,7 @@ export default function ReportPage() {
 }
 
 function Report({ id, v, given }) {
-  const { user, branchId, siteId } = useApp();
+  const { user, branchId, siteId, storeId, access } = useApp();
   const nav = useNavigate();
   const toast = useToast();
   const uid = user.id;
@@ -40,7 +41,8 @@ function Report({ id, v, given }) {
   const setF = (o) => setF0({ ...f, ...o });
   const [pick, setPick] = useState(null);
   const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
-    f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : ''].filter(Boolean).join('&');
+    f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : '',
+    access?.role === 'Store' && storeId ? `storeId=${storeId}` : ''].filter(Boolean).join('&');
   const path = withBranch(`/reports/${id}${q ? `?${q}` : ''}`, branchId);
   const r = useApi(path, [path]);
   const [dl, setDl] = useState(false);
@@ -165,7 +167,7 @@ function Report({ id, v, given }) {
           );
         })() : null}
         <Card flush foot={out.foot}>
-          <DataTable key={v || 'std'} cols={out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
+          <DataTable key={v || 'std'} cols={rows.some((x) => x._dc) ? out.cols.concat([{ k: 'x', label: '', render: (x) => (x._dc ? <DcPapers id={x._dc} /> : null) }]) : out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
             init={saved ? saved.table : undefined} onState={(st) => { tbl.current = st; }}
             minw={Math.max(560, out.cols.length * 110)} empty="Nothing to show for these filters." />
         </Card>

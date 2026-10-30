@@ -97,6 +97,23 @@ describe('report center', () => {
     assert.equal(p.body.plain, true);
   });
 
+  test('the store gets its own books', async (t) => {
+    if (!live) return t.skip('no database');
+    const STORE = 3;
+    const r = await api('/reports', STORE);
+    assert.equal(r.status, 200);
+    const got = r.body.reports.map((x) => x.id);
+    for (const id of ['storesum', 'storeledger', 'grnbook', 'dcbook', 'dcstatus', 'damagereg', 'missingreg', 'prnpending']) assert.ok(got.includes(id), id);
+    for (const id of ['prnitems', 'stocknow', 'incoming']) assert.ok(!got.includes(id), `${id} is a site register`);
+    assert.ok(r.body.areas.includes('Store'));
+    for (const id of got) {
+      const one = await api(`/reports/${id}?from=2026-01-01&to=2030-12-31`, STORE);
+      assert.equal(one.status, 200, id);
+    }
+    const g = await api('/reports/grnbook', STORE);
+    assert.equal(g.body.kinds[0][0], 'ALL', 'the suppliers are the kinds');
+  });
+
   test('a report that is not yours, or does not exist', async (t) => {
     if (!live) return t.skip('no database');
     assert.equal((await api('/reports/nope', PLANNING)).status, 404);
