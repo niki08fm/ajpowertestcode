@@ -156,7 +156,7 @@ const PATH_SITES = [
   /^\/sites\/(\d+)$/,
   /^\/site-store\/(\d+)\//,
   /^\/progress\/site\/(\d+)(?:\/|$)/,
-  /^\/consumption\/(?:issuable|returnable|people)\/(\d+)$/,
+  /^\/consumption\/(?:issuable|returnable|people|holders)\/(\d+)$/,
   /^\/transfers\/site\/(\d+)\//,
   /^\/work-orders\/site\/(\d+)$/,
   /^\/bills\/sheet\/(\d+)$/,

@@ -536,7 +536,7 @@ router.get('/people/:siteId',
  * newest first. Quantities only — the audit of where the site's material
  * physically is.
  */
-router.get('/people/:siteId', wrap(async (req, res) => {
+router.get('/holders/:siteId', wrap(async (req, res) => {
   const site = await requireSite(req.params.siteId);
   const keeper = await one(
     `SELECT u.id, u.name FROM sites s JOIN users u ON u.id = s.keeper_user_id WHERE s.id = ?`, [site.id]);

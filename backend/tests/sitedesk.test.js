@@ -28,6 +28,14 @@ describe('site desk', () => {
     assert.equal(r.status, 200);
     for (const k of ['incoming', 'open', 'returned', 'drafts']) assert.ok(Array.isArray(r.body[k]), k);
   });
+  test('who holds what answers with people, holdings and slips', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[site]] = await pool.query(`SELECT id FROM sites WHERE site_type = 'SITE' ORDER BY id LIMIT 1`);
+    if (!site) return t.skip('no site');
+    const r = await get(`/consumption/holders/${site.id}`, 5);
+    assert.equal(r.status, 200);
+    for (const k of ['people', 'held', 'slips']) assert.ok(Array.isArray(r.body[k]), k);
+  });
   test('the PRN list carries no money', async (t) => {
     if (!live) return t.skip('no database');
     const r = await get('/sitedesk/prns');

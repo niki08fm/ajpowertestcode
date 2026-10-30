@@ -31,7 +31,7 @@ export default function ReportPage() {
 }
 
 function Report({ id, v, given }) {
-  const { user, branchId } = useApp();
+  const { user, branchId, siteId } = useApp();
   const nav = useNavigate();
   const toast = useToast();
   const uid = user.id;
@@ -54,6 +54,14 @@ function Report({ id, v, given }) {
   }, [id, uid]);
 
   const out = r.data;
+  // working on one site, a report opens on that site (design: SCR.Report)
+  const [placed, setPlaced] = useState(false);
+  useEffect(() => {
+    if (placed || !out) return;
+    setPlaced(true);
+    if (siteId && f.project === 'ALL' && !saved && !given.project && out.filters.includes('project')
+      && out.sites.some((x) => String(x.id) === String(siteId))) setF({ project: String(siteId) });
+  }, [out]); // eslint-disable-line react-hooks/exhaustive-deps
   const pinned = pins.includes(id);
   const togglePin = () => {
     const n = pinned ? pins.filter((x) => x !== id) : pins.concat([id]);

@@ -53,7 +53,7 @@ function SlipModal({ d, site, fresh, doneLabel, onClose }) {
 /** The keeper's own site, or why this login cannot issue from here. */
 function useKeeper() {
   const { siteId, site, access } = useApp();
-  const ppl = useApi(siteId ? `/consumption/people/${siteId}` : null, [siteId]);
+  const ppl = useApi(siteId ? `/consumption/holders/${siteId}` : null, [siteId]);
   const mine = siteId && (access?.keeperOf || []).map(Number).includes(Number(siteId));
   let stop = null;
   if (!siteId) stop = <Card><Empty title="No site store yet">Planning names you store keeper of a site when the site is set up.</Empty></Card>;
@@ -211,7 +211,7 @@ export function People() {
   const [filter, setFilter] = useState('hold');
   const [who, setWho] = useState(params.get('person'));
   const [slip, setSlip] = useState(null);
-  const r = useApi(siteId ? `/consumption/people/${siteId}` : null, [siteId]);
+  const r = useApi(siteId ? `/consumption/holders/${siteId}` : null, [siteId]);
   const head = <PageHead back={{ to: '/', label: 'Home' }} title="Who holds what" sub="Everyone the site store has issued material to, and every slip both ways." />;
   if (!siteId) return <>{head}<div className="page-body"><Card><Empty title="No site store to show">Material is issued from a site store once the site is receiving deliveries.</Empty></Card></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
