@@ -309,8 +309,17 @@ export function menuFor(access) {
     }
     // progress line by line is the project manager's (design: MENUS.PM)
     if (access?.role !== 'Project Manager') screens = screens.filter((x) => !x.pm);
+    // the project manager's menu is Home, Approvals, Reports, then My site
+    if (access?.role === 'Project Manager' && sec.id === 'site') {
+      const at = screens.findIndex((x) => x.to === '/site/home') + 1;
+      screens = [...screens.slice(0, at),
+        { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
+        ...screens.slice(at),
+        { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true },
+        { to: '/alerts', label: 'Alerts', hidden: true }];
+    }
     return { ...sec, screens };
-  });
+  }).filter((sec) => !(access?.role === 'Project Manager' && sec.id === 'approvals'));
 }
 
 /** May this login open this path at all? */
