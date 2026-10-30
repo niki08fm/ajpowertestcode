@@ -26,6 +26,7 @@ for (const u of who) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errs.push(`console: ${m.text()}`); });
     const shot = async (label) => {
       await page.waitForTimeout(400);
       const name = `${slug(u)}-${tag}-${label}.png`;
@@ -71,6 +72,11 @@ for (const u of who) {
           if (tag === 'm') {
             const hb = await page.$('.topbtn.hamb');
             if (hb) { await hb.click(); await shot('menu-open'); }
+          }
+          // a BOQ opened from the list, and the site page's BOQ and Work order buttons
+          if (tag === 'd' && (href === '/boq' || /^\/sites\/\d+$/.test(href))) {
+            const row = href === '/boq' ? await page.$('table.t tr.go') : await page.$('button:has-text("BOQ")');
+            if (row) { await row.click(); await page.waitForTimeout(1500); await shot(`${slug(href)}-boq-open`); await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
           }
           // the add dialogs, as the prototype draws them
           for (const label of ['Add an item', 'Add a client', 'New store']) {
