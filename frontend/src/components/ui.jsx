@@ -230,23 +230,24 @@ export function Modal({ title, sub, wide, full, onClose, footer, actions, childr
     window.addEventListener('keydown', esc);
     // focus moves into the dialog and comes back where it was
     const before = document.activeElement;
-    const first = box.current?.querySelector('input, select, textarea, button:not([aria-label="Close"])');
+    const first = box.current?.querySelector('.sh-b input, .sh-b select, .sh-b textarea, .sh-b button') || box.current?.querySelector('button');
     first?.focus();
     return () => { window.removeEventListener('keydown', esc); before?.focus?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} className={`modal ${wide ? 'wide' : ''} ${full ? 'full' : ''}`}
+    <div className="scrim center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} className={`modal ${wide ? 'wide ' : ''}${full ? 'full' : ''}`}
         role="dialog" aria-modal="true" aria-label={title}>
-        <header>
-          <div><h3>{title}</h3>{sub && <p>{sub}</p>}</div>
-          <div className="sp" />
-          {actions}
-          <button className="btn sm ghost" onClick={onClose} aria-label="Close"><Icon name="x" /></button>
+        <header className="sh-h">
+          <div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>
+          <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {actions}
+            <button type="button" className="btn sm" onClick={onClose}>Close</button>
+          </span>
         </header>
-        <div className="body">{children}</div>
-        {footer && <footer>{footer}</footer>}
+        <div className="sh-b">{children}</div>
+        {footer && <footer className="sh-f">{footer}</footer>}
       </div>
     </div>
   );

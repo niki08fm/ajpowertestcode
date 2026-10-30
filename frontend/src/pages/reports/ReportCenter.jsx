@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useApp, PageHead } from '../../App';
+import { useApi, Loading, ErrorNote } from '../../components/ui';
+import { Card, Empty, Chips } from '../../components/proto';
+import { Icon } from '../../components/icons';
+import { withBranch } from '../../api';
+import { pref, AREA_IC } from './prefs';
+
+/**
+ * The Report center (design/prototype: SCR.ReportCenter). Find a report,
+ * pin the ones you use; your saved versions sit under My reports and the
+ * last ones you opened under Recent. Every report, and its row count, is
+ * the server's answer for this login: only its projects, only the money
+ * it may see.
+ */
+export default function ReportCenter() {
+  const { user, branchId } = useApp();
+  const nav = useNavigate();
+  const uid = user.id;
+  const r = useApi(withBranch('/reports', branchId), [branchId]);
+  const [q0, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+  const [pins, setPins] = useState(() => pref.get('pins', uid));
+  const [mine0, setMine] = useState(() => pref.get('mine', uid));
+
+  const head = (
+    <PageHead back={{ to: '/', label: 'Home' }} title="Report center"
+      sub="Find a report and pin the ones you use. Every report can be searched, sorted, filtered and copied to a spreadsheet." />
+  );
+  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{head}<div className="page-body"><Loading what="your reports" /></div></>;
+
+  const reps = r.data.reports;
+  const q = q0.trim().toLowerCase();
+  const mine = mine0.filter((m) => reps.some((x) => x.id === m.rep));
+  const recent = pref.get('recent', uid).filter((id) => reps.some((x) => x.id === id)).slice(0, 4);
+  const match = (x) => (cat === 'All' || x.area === cat) && (!q || `${x.title} ${x.desc} ${x.area}`.toLowerCase().includes(q));
+  const togglePin = (id) => { const n = pins.includes(id) ? pins.filter((x) => x !== id) : pins.concat([id]); setPins(n); pref.set('pins', uid, n); };
+  const byId = (id) => reps.find((x) => x.id === id);
+  const open = (id, extra = '') => nav(`/report-center/${id}${extra}`);
+
+  const card = (x) => {
+    const on = pins.includes(x.id); const n = x.rows;
+    return (
+      <div key={x.id} className="rcard">
+        <button type="button" className="rc-open" onClick={() => open(x.id)}>
+          <span className="rc-ic"><Icon name={AREA_IC[x.area] || 'chart'} size={18} /></span>
+          <span className="rc-t"><b>{x.title}</b><small>{x.desc}</small></span>
+          {n != null ? <span className="rc-n">{`${n}${n === 1 ? ' row' : ' rows'}`}</span> : null}
+        </button>
+        <button type="button" className={`rc-pin ${on ? 'on' : ''}`} aria-pressed={on ? 'true' : 'false'}
+          title={on ? 'Unpin' : 'Pin to the top'} aria-label={`${on ? 'Unpin ' : 'Pin '}${x.title}`} onClick={() => togglePin(x.id)}>
+          <Icon name="star" size={16} />
+        </button>
+      </div>
+    );
+  };
+  const mineCard = (m) => {
+    const base = byId(m.rep);
+    const filtered = m.table && (m.table.q || Object.values(m.table.flt || {}).some(Boolean));
+    return (
+      <div key={m.id} className="rcard">
+        <button type="button" className="rc-open" onClick={() => open(m.rep, `?v=${m.id}`)}>
+          <span className="rc-ic" style={{ background: 'var(--ybg)', color: 'var(--st-attn)' }}><Icon name="person" size={18} /></span>
+          <span className="rc-t"><b>{m.name}</b><small>{`Your version of ${base.title}${m.table && m.table.group ? ' · grouped' : ''}${filtered ? ' · filtered' : ''}`}</small></span>
+          <span className="rc-n">{`Saved ${m.atLabel || ''}`}</span>
+        </button>
+        <button type="button" className="rc-pin" title="Delete this saved version" aria-label={`Delete ${m.name}`}
+          onClick={() => { const n = mine0.filter((y) => y.id !== m.id); setMine(n); pref.set('mine', uid, n); }}>
+          <Icon name="x" size={16} />
+        </button>
+      </div>
+    );
+  };
+  const pill = (x) => <button key={x.id} type="button" className="rpill" onClick={() => open(x.id)}>{x.title}</button>;
+  const found = reps.filter(match);
+  const areas = r.data.areas;
+
+  return (
+    <>
+      {head}
+      <div className="page-body">
+        <div className="gap" style={{ alignItems: 'stretch' }}>
+          <label className="tb-s" style={{ maxWidth: '520px', minHeight: '46px', fontSize: '15px', flex: '1 1 260px' }}>
+            <Icon name="search" size={17} />
+            <input type="search" value={q0} placeholder={`Find a report — ${reps.length} open to you`} aria-label="Find a report" onChange={(e) => setQ(e.target.value)} />
+          </label>
+        </div>
+        <Chips items={[{ label: 'All', n: reps.length, on: cat === 'All', go: () => setCat('All') }]
+          .concat(areas.map((a) => ({ label: a, n: reps.filter((x) => x.area === a).length, on: cat === a, go: () => setCat(a) })))} />
+        {!q && cat === 'All' && mine.length ? (
+          <section><div className="sec-h"><Icon name="person" size={15} /><b>My reports</b><span className="muted">{mine.length}</span></div>
+            <div className="rgrid">{mine.map(mineCard)}</div></section>
+        ) : null}
+        {!q && cat === 'All' && (pins.length || recent.length) ? (
+          <div className="rquick">
+            {pins.length ? <div className="rq"><span className="rq-l"><Icon name="star" size={14} />Pinned</span>{pins.map(byId).filter(Boolean).map(pill)}</div> : null}
+            {recent.length ? <div className="rq"><span className="rq-l"><Icon name="clock" size={14} />Recent</span>{recent.map(byId).filter(Boolean).map(pill)}</div> : null}
+          </div>
+        ) : null}
+        {areas.map((a) => {
+          const rs = found.filter((x) => x.area === a);
+          if (!rs.length) return null;
+          return (
+            <section key={a}><div className="sec-h"><Icon name={AREA_IC[a]} size={15} /><b>{a}</b><span className="muted">{rs.length}</span></div>
+              <div className="rgrid">{rs.map(card)}</div></section>
+          );
+        })}
+        {(q || cat !== 'All') && !found.length ? (
+          <Card><Empty title={q ? `No report matches “${q0}”` : 'No report here'}>Try a shorter word, like “stock”, “bill” or “PRN”.</Empty></Card>
+        ) : null}
+        <p className="muted" style={{ fontSize: '13px', margin: 0 }}>
+          {`Every report shows only your projects, and only the money a ${user.department} login may see. In any report you can search, sort, filter, group with totals, hide columns, copy the rows — and save your own version.`}
+        </p>
+      </div>
+    </>
+  );
+}

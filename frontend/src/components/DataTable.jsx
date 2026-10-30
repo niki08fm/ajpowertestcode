@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from './icons';
 import { money } from '../api';
 
@@ -71,7 +71,7 @@ function Menu({ icon, label: text, on, open, toggle, children }) {
   );
 }
 
-export default function DataTable({ cols, rows: all = [], tools, filters, empty, minw, init = {} }) {
+export default function DataTable({ cols, rows: all = [], tools, filters, empty, minw, init = {}, visual, onState, pick }) {
   const [q, setQ] = useState(init.q || '');
   const [flt, setFlt] = useState(init.flt || {});
   const [sort, setSort] = useState(init.sort || null);
@@ -95,11 +95,14 @@ export default function DataTable({ cols, rows: all = [], tools, filters, empty,
     }).slice(0, 3)), [all, cols, showTools]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hay = (r) => dataCols.map((c) => `${label(c, r[c.k])} ${c.sub && r[c.sub] ? r[c.sub] : ''}`).join(' ').toLowerCase();
-  const pass = (r) => {
+  const pass = (r, skip) => {
+    if (pick && !hay(r).includes(String(pick).toLowerCase())) return false;
     if (q && !hay(r).includes(q.toLowerCase())) return false;
-    return Object.entries(flt).every(([k, v]) => !v || label(cols.find((c) => c.k === k) || {}, r[k]) === v);
+    return Object.entries(flt).every(([k, v]) => k === skip || !v || label(cols.find((c) => c.k === k) || {}, r[k]) === v);
   };
-  let rows = all.filter(pass);
+  useEffect(() => { if (onState) onState({ q, flt, sort, hidden, group }); }, // eslint-disable-line react-hooks/exhaustive-deps
+    [q, JSON.stringify(flt), JSON.stringify(sort), hidden.join('|'), group]);
+  let rows = all.filter((r) => pass(r));
   if (sort) {
     const sc = cols.find((c) => c.k === sort.k);
     if (sc) {
@@ -178,8 +181,35 @@ export default function DataTable({ cols, rows: all = [], tools, filters, empty,
     return out;
   };
 
+  // visual filters: one small bar chart per filter field, bars set the filter
+  const vcols = visual && showTools ? fcols.slice(0, 3) : [];
+  const vf = vcols.length ? (
+    <div className="vf">
+      {vcols.map((c) => {
+        const counts = {};
+        all.filter((r) => pass(r, c.k)).forEach((r) => { const v = label(c, r[c.k]) || '—'; counts[v] = (counts[v] || 0) + 1; });
+        const ks = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 6);
+        const max = Math.max(1, ...ks.map((k) => counts[k]));
+        return (
+          <div key={c.k} className="vf-c"><span className="lbl">{`By ${c.label.toLowerCase()}`}</span>
+            {ks.map((k) => {
+              const on = flt[c.k] === k; const dim = flt[c.k] && !on;
+              return (
+                <button key={k} type="button" className={`vf-b ${on ? 'on ' : ''}${dim ? 'dim' : ''}`} aria-pressed={on ? 'true' : 'false'}
+                  title={on ? 'Click again to show all' : `Show only ${k}`} onClick={() => setFlt({ ...flt, [c.k]: on ? '' : k })}>
+                  <span className="vf-l">{k}</span><span className="vf-t"><i style={{ width: `${(counts[k] / max) * 100}%` }} /></span><span className="vf-n">{counts[k]}</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  ) : null;
+
   return (
     <div className="st">
+      {vf}
       {showTools && (
         <div className="tb">
           <label className="tb-s"><Icon name="search" size={15} />

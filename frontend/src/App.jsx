@@ -57,6 +57,8 @@ const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ defaul
 const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
 const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
 const Expenses = lazy(() => import('./pages/Expenses'));
+const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
+const ReportPage = lazy(() => import('./pages/reports/Report'));
 const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
 const ProfitLoss = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ProfitLoss })));
 const Billing = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Billing })));
@@ -120,12 +122,13 @@ export const SECTIONS = [
     icon: 'clipboard',
     caption: 'Setup',
     screens: [
-      { to: '/desk/plan', label: 'Home', icon: 'home', end: true },
+      { to: '/desk/plan', label: 'Home', icon: 'home', end: true, head: true },
+      { to: '/report-center', label: 'Report center', icon: 'chart', head: true },
       { to: '/sites', label: 'Sites', icon: 'building', badge: 'noWo', tone: 'y', badgeSays: 'with no work order' },
-      { to: '/boq', label: 'BOQs', icon: 'boq', badge: 'boqToDo', tone: 'y', badgeSays: 'to prepare, fix or amend' },
-      { to: '/clients', label: 'Clients', icon: 'people' },
-      { to: '/stores', label: 'Stores', icon: 'warehouse' },
-      { to: '/items', label: 'Item master', icon: 'cube' },
+      { to: '/boq', label: 'BOQs', icon: 'list', badge: 'boqToDo', tone: 'y', badgeSays: 'to prepare, fix or amend' },
+      { to: '/clients', label: 'Clients', icon: 'person' },
+      { to: '/stores', label: 'Stores', icon: 'store' },
+      { to: '/items', label: 'Item master', icon: 'book' },
     ],
   },
   {
@@ -834,6 +837,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing" element={<Billing />} />
                 <Route path="/billing/bills" element={<Bills />} />
                 <Route path="/billing/site/:siteId" element={<BillingSheet />} />
+                <Route path="/report-center" element={<ReportCenter />} />
+                <Route path="/report-center/:id" element={<ReportPage />} />
                 <Route path="/reports/expense" element={<ExpenseReport />} />
                 <Route path="/reports/pl" element={<ProfitLoss />} />
                 {/* these lived under Reports for a day; keep the links working */}
