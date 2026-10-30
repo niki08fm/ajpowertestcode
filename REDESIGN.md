@@ -71,3 +71,16 @@ Production rules for every rebuilt screen:
 
 - Step 1a ✅ type (Inter) and the prototype's scale; one flat sidebar for
   every login with small-capital captions; "Department / Screen" top bar.
+- Step 1b ✅ the prototype's stylesheet is the app's (`frontend/src/proto.css`,
+  verbatim; the older `styles.css` keeps only what the prototype does not
+  define); the shell renders the prototype's markup (menu rail, top bar with
+  the branch picker, bell and profile, phone drawer); the prototype's icons;
+  dialogs in the prototype's markup.
+- Planning ✅ Home (track, needs, amendments, Customize), Sites, BOQs list,
+  Report center with Project status, Work order register, BOQ status and
+  amendments, Lines past the estimate (PDF/Excel, pins, saved versions),
+  site page (flow, setting-up steps, PRNs, amendments, BOQ change log,
+  activity log, site details, change the team).
+- Planning, still to do: the BOQ sheet with ranked makes (preference 1, 2,
+  3), the work order and BOQ document views with PDF/Excel, New site,
+  Clients, Stores and Item master in the prototype's markup.
