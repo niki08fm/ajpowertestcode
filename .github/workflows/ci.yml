@@ -67,7 +67,7 @@ jobs:
         if: failure()
         run: node ../.github/report-failures.js test.log
 
-  # Screenshots of every screen, pushed to the ci-shots branch, so the
+  # Screenshots of every screen, pushed to ci-shots (main) or shots-<branch>, so the
   # look of each change can be checked without running the app.
   preview:
     runs-on: ubuntu-latest
@@ -116,4 +116,5 @@ jobs:
           cd /tmp/pw/shots && cp $GITHUB_WORKSPACE/api.log . || true
           git init -q && git checkout -q -b ci-shots && git add -A
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "screens at ${GITHUB_SHA::7} (${GITHUB_REF_NAME})"
-          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ci-shots
+          B=ci-shots; [ "$GITHUB_REF_NAME" = main ] || B="shots-${GITHUB_REF_NAME//\//-}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" HEAD:$B
