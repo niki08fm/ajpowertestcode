@@ -32,7 +32,7 @@ const TABLES = [
   // transfer between sites, sourced by the store
   'tr_events', 'transfer_request_lines', 'transfer_requests',
   // site
-  'site_expense_events', 'site_expenses',
+  'site_expense_photos', 'site_expense_events', 'site_expenses',
   'stock_return_lines', 'stock_returns',
   'consumption_lines', 'consumptions',
   'indent_events', 'indent_lines', 'indents',

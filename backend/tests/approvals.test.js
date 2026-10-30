@@ -68,7 +68,8 @@ describe('approvals inbox', () => {
 
   test('two sites with different GMs, each with a PRN waiting', async (t) => {
     if (!live) return t.skip('no database');
-    const api = as(ANIL);
+    const PH = { name: 'bill.jpg', type: 'image/jpeg', src: 'data:image/jpeg;base64,/9j/4AAQ' };
+const api = as(ANIL);
     const box = (await api('/items/search?q=metal%20box')).body[0].id;
     S.a = await siteWithBoq(api, 'Anil GM Site', ANIL, box);
     S.b = await siteWithBoq(api, 'Imran GM Site', IMRAN, box);
@@ -80,7 +81,7 @@ describe('approvals inbox', () => {
     }
     S.cat = (await api('/expenses/categories')).body[0].id;
     const e = await api('/expenses', { method: 'POST', body: {
-      siteId: S.a.id, categoryId: S.cat, spentOn: today(), description: 'Diesel for the generator',
+      photos: [PH], siteId: S.a.id, categoryId: S.cat, spentOn: today(), description: 'Diesel for the generator',
       amount: 1500, send: true } });
     assert.equal(e.status, 201);
     S.exp = e.body.id;

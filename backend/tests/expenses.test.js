@@ -19,6 +19,7 @@ const env = require('../src/config/env');
 const { resetTransactional } = require('./reset');
 
 let server; let base; let live = false;
+const PH = { name: 'bill.jpg', type: 'image/jpeg', src: 'data:image/jpeg;base64,/9j/4AAQ' };
 const api = (path, opts = {}) =>
   fetch(base + path, {
     ...opts,
@@ -80,7 +81,7 @@ describe('expenses and the cost report', () => {
   test('a claim is raised and sent', async (t) => {
     if (!live) return t.skip('no database');
     const r = await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.cat, spentOn: '2026-10-06',
+      photos: [PH], siteId: S.site, categoryId: S.cat, spentOn: '2026-10-06',
       description: 'Lorry from the store, two trips', paidTo: 'Ravi Transport',
       amount: 4000, send: true } });
     assert.equal(r.status, 201);
@@ -162,7 +163,7 @@ describe('expenses and the cost report', () => {
   test('a refused claim costs nothing and says so', async (t) => {
     if (!live) return t.skip('no database');
     const made = await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.cat, spentOn: '2026-10-07',
+      photos: [PH], siteId: S.site, categoryId: S.cat, spentOn: '2026-10-07',
       description: 'Dinner for the gang', amount: 1500, send: true } });
     const r = await api(`/expenses/${made.body.id}/decide`, { method: 'POST', body: {
       action: 'REJECTED', note: 'not an allowable expense' } });
@@ -177,7 +178,7 @@ describe('expenses and the cost report', () => {
   test('one sent back becomes editable and can go again', async (t) => {
     if (!live) return t.skip('no database');
     const made = await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.cat, spentOn: '2026-10-08',
+      photos: [PH], siteId: S.site, categoryId: S.cat, spentOn: '2026-10-08',
       description: 'Diesel', amount: 900, send: true } });
     await api(`/expenses/${made.body.id}/decide`, { method: 'POST', body: {
       action: 'RETURNED', note: 'attach the bill' } });
@@ -203,7 +204,7 @@ describe('expenses and the cost report', () => {
   test('a draft can be pulled back out of the queue', async (t) => {
     if (!live) return t.skip('no database');
     const made = await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.cat, spentOn: '2026-10-09',
+      photos: [PH], siteId: S.site, categoryId: S.cat, spentOn: '2026-10-09',
       description: 'Typed by mistake', amount: 100, send: true } });
     const r = await api(`/expenses/${made.body.id}/withdraw`, { method: 'POST' });
     assert.equal(r.body.status, 'DRAFT');
@@ -304,7 +305,7 @@ describe('expenses and the cost report', () => {
   test('the desk counts claims nobody has decided', async (t) => {
     if (!live) return t.skip('no database');
     await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.cat, spentOn: '2026-10-11',
+      photos: [PH], siteId: S.site, categoryId: S.cat, spentOn: '2026-10-11',
       description: 'Crane hire', amount: 7000, send: true } });
     const d = (await api('/progress/desk?branchId=1')).body;
     assert.equal(d.expensesWaiting, 1);
@@ -328,7 +329,7 @@ describe('expenses and the cost report', () => {
   test('a labour claim, approved with a comment on the cut', async (t) => {
     if (!live) return t.skip('no database');
     const made = await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.labourCat, spentOn: '2026-10-12',
+      photos: [PH], siteId: S.site, categoryId: S.labourCat, spentOn: '2026-10-12',
       description: '6 men, second floor conduiting', paidTo: 'Shankar gang',
       note: 'two of them left at noon', amount: 9000, send: true } });
     await api(`/expenses/${made.body.id}/decide`, { method: 'POST', body: {
@@ -397,7 +398,7 @@ describe('expenses and the cost report', () => {
     if (!live) return t.skip('no database');
     const before = (await api(`/costs/expense/statement?siteId=${S.site}`)).body;
     await api('/expenses', { method: 'POST', body: {
-      siteId: S.site, categoryId: S.labourCat, spentOn: '2026-10-13',
+      photos: [PH], siteId: S.site, categoryId: S.labourCat, spentOn: '2026-10-13',
       description: 'Night shift', amount: 5000, send: true } });
     const after = (await api(`/costs/expense/statement?siteId=${S.site}`)).body;
     assert.equal(Number(after.totals.total), Number(before.totals.total));
@@ -454,5 +455,40 @@ describe('expenses and the cost report', () => {
     // price the store never charged on any day
     assert.notEqual(Number(row.amount) / Number(row.qty), 100);
     assert.notEqual(Number(row.amount) / Number(row.qty), 130);
+  });
+});
+
+describe('the photo of the bill', () => {
+  test('a claim is not sent without a photo; a draft can wait for one', async (t) => {
+    if (!live) return t.skip('no database');
+    const site = (await one0(`SELECT id FROM sites WHERE name = 'Cost Report Site'`)).id;
+    const cat = (await api('/expenses/categories')).body[0].id;
+    const body = { siteId: site, categoryId: cat, spentOn: '2026-10-14', description: 'Auto to the market', amount: 300 };
+    const refused = await api('/expenses', { method: 'POST', body: { ...body, send: true } });
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.error.message, /photo of the bill/);
+
+    const draft = await api('/expenses', { method: 'POST', body });
+    assert.equal(draft.status, 201);
+    const noPhoto = await api(`/expenses/${draft.body.id}/submit`, { method: 'POST' });
+    assert.equal(noPhoto.status, 400, 'the draft still cannot go without one');
+
+    await api(`/expenses/${draft.body.id}`, { method: 'PUT', body: { photos: [PH, { ...PH, name: 'second.jpg' }] } });
+    const one = (await api(`/expenses/${draft.body.id}`)).body;
+    assert.deepEqual(one.photos.map((p) => p.name), ['bill.jpg', 'second.jpg']);
+    assert.equal(one.photos[0].src, PH.src);
+    const sent = await api(`/expenses/${draft.body.id}/submit`, { method: 'POST' });
+    assert.equal(sent.status, 200);
+    const list = (await api(`/expenses?siteId=${site}`)).body.rows;
+    assert.equal(Number(list.find((r) => r.expense_id === draft.body.id).photo_count), 2);
+  });
+
+  test('something that is not a photo or a PDF is turned away', async (t) => {
+    if (!live) return t.skip('no database');
+    const site = (await one0(`SELECT id FROM sites WHERE name = 'Cost Report Site'`)).id;
+    const cat = (await api('/expenses/categories')).body[0].id;
+    const r = await api('/expenses', { method: 'POST', body: { siteId: site, categoryId: cat, spentOn: '2026-10-14',
+      description: 'Bad file', amount: 10, photos: [{ name: 'x.exe', type: 'image/jpeg', src: 'data:text/html;base64,AAAA' }] } });
+    assert.equal(r.status, 400);
   });
 });

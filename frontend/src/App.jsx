@@ -56,7 +56,7 @@ const ReturnStock = lazy(() => import('./pages/Consumption').then((m) => ({ defa
 const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
 const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
 const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
-const Expenses = lazy(() => import('./pages/Expenses'));
+const SiteExpenses = lazy(() => import('./pages/site/Expenses'));
 const SiteHome = lazy(() => import('./pages/site/SiteHome'));
 const SitePrns = lazy(() => import('./pages/site/SitePrns'));
 const SitePrn = lazy(() => import('./pages/site/Prn'));
@@ -849,7 +849,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/transactions" element={<Transactions />} />
                 <Route path="/site/audit" element={<Audit />} />
                 <Route path="/site/consumption" element={<Consumed />} />
-                <Route path="/site/expenses" element={<Expenses />} />
+                <Route path="/site/expenses" element={<SiteExpenses />} />
                 <Route path="/billing" element={<Billing />} />
                 <Route path="/billing/bills" element={<Bills />} />
                 <Route path="/billing/site/:siteId" element={<BillingSheet />} />

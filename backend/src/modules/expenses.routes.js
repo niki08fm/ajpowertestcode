@@ -32,6 +32,29 @@ const { conflict, notFound, badRequest } = require('../lib/errors');
 const money = (n) => Math.round(Number(n) * 100) / 100;
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
 const EDITABLE = ['DRAFT', 'RETURNED'];
+const MAX_PHOTOS = 6;
+
+/* A photo of the bill, as the screen made it: a data URL, shrunk first. */
+const photo = z.object({
+  name: z.string().trim().min(1).max(160),
+  type: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
+  src: z.string().max(2.2e6, 'That file is too large. Take a photo of the bill instead.')
+    .regex(/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,/, 'Not a photo or a PDF'),
+  at: DATE.optional(),
+});
+
+async function savePhotos(conn, expenseId, list, user) {
+  await run(`DELETE FROM site_expense_photos WHERE expense_id = ?`, [expenseId], conn);
+  for (const [i, x] of list.entries()) {
+    await run(
+      `INSERT INTO site_expense_photos (expense_id, sort_no, name, mime, data, added_on, added_by)
+       VALUES (?, ?, ?, ?, ?, COALESCE(?, CURDATE()), ?)`,
+      [expenseId, i, x.name, x.type, x.src, x.at || null, user?.id || null], conn);
+  }
+}
+const photoCount = async (id, conn) =>
+  Number((await one(`SELECT COUNT(*) AS n FROM site_expense_photos WHERE expense_id = ?`, [id], conn)).n);
+const NO_PHOTO = 'Attach a photo of the bill — a claim cannot be sent without one';
 
 async function requireExpense(id, conn) {
   const e = await one(`SELECT * FROM site_expenses WHERE id = ?`, [id], conn);
@@ -75,6 +98,7 @@ const expenseBody = z.object({
   billNo: z.string().trim().max(64).optional(),
   amount: z.coerce.number().positive('An amount is needed'),
   note: z.string().trim().max(400).optional(),
+  photos: z.array(photo).max(MAX_PHOTOS, `Attach up to ${MAX_PHOTOS} photos`).optional(),
   send: z.coerce.boolean().default(false),
 });
 
@@ -83,6 +107,8 @@ router.post('/', validate(expenseBody), wrap(async (req, res) => {
   const site = await one(
     `SELECT id, name, branch_id FROM sites WHERE id = ?`, [b.siteId]);
   if (!site) throw notFound('No such site');
+  if (b.spentOn > new Date().toISOString().slice(0, 10)) throw badRequest('The spent-on date cannot be in the future');
+  if (b.send && !(b.photos || []).length) throw badRequest(NO_PHOTO);
 
   const out = await tx(async (conn) => {
     const docNo = await nextDocNo(conn, 'EXP', b.spentOn);
@@ -94,6 +120,7 @@ router.post('/', validate(expenseBody), wrap(async (req, res) => {
       [docNo, site.id, site.branch_id, b.categoryId, b.spentOn, b.description,
        b.paidTo || null, b.billNo || null, b.amount, b.send ? 'SUBMITTED' : 'DRAFT',
        b.note || null, req.user?.id || null, Boolean(b.send)], conn);
+    if (b.photos?.length) await savePhotos(conn, r.insertId, b.photos, req.user);
 
     if (b.send) {
       await run(
@@ -134,6 +161,9 @@ router.put('/:id', validate(expenseBody.partial().omit({ siteId: true, send: tru
         [b.categoryId ?? null, b.spentOn ?? null, b.description ?? null,
          b.paidTo ?? e.paid_to, b.billNo ?? e.bill_no, b.amount ?? null,
          b.note ?? e.note, e.id], conn);
+      if (b.photos) await savePhotos(conn, e.id, b.photos, req.user);
+      await log(conn, { entity: 'EXP', entityId: e.id, docNo: e.doc_no, action: 'Changed',
+        detail: `₹${money(b.amount ?? e.claimed_amount)}`, user: req.user });
       await run(
         `INSERT INTO site_expense_events (expense_id, action, amount, user_id)
          VALUES (?, 'EDITED', ?, ?)`,
@@ -148,6 +178,7 @@ router.post('/:id/submit', wrap(async (req, res) => {
   if (!EDITABLE.includes(e.status)) {
     throw conflict(`This claim is already ${e.status.toLowerCase()}`);
   }
+  if (!(await photoCount(e.id))) throw badRequest(NO_PHOTO);
   await tx(async (conn) => {
     await run(
       `UPDATE site_expenses SET status = 'SUBMITTED', submitted_at = NOW() WHERE id = ?`,
@@ -172,6 +203,8 @@ router.post('/:id/withdraw', wrap(async (req, res) => {
     await run(
       `INSERT INTO site_expense_events (expense_id, action, user_id) VALUES (?, 'WITHDRAWN', ?)`,
       [e.id, req.user?.id || null], conn);
+    await log(conn, { entity: 'EXP', entityId: e.id, docNo: e.doc_no, action: 'Pulled back',
+      detail: `₹${money(e.claimed_amount)}`, user: req.user });
   });
   res.json({ ok: true, status: 'DRAFT' });
 }));
@@ -275,6 +308,8 @@ router.get('/',
     to: DATE.optional(),
     q: z.string().trim().optional(),
     sort: z.enum(['recent', 'oldest', 'largest', 'waiting']).default('recent'),
+    // the site's list: somebody else's draft is theirs until they send it
+    ownDrafts: z.coerce.boolean().default(false),
     limit: z.coerce.number().int().min(1).max(500).default(200),
   }), 'query'),
   wrap(async (req, res) => {
@@ -295,6 +330,10 @@ router.get('/',
     else if (q.status === 'MINE') {
       where.push(`v.status IN ('DRAFT','RETURNED')`);
     } else if (q.status !== 'ALL') { where.push('v.status = ?'); params.push(q.status); }
+    if (q.ownDrafts) {
+      where.push(`(v.status <> 'DRAFT' OR EXISTS (SELECT 1 FROM site_expenses x WHERE x.id = v.expense_id AND x.raised_by = ?))`);
+      params.push(req.user?.id || 0);
+    }
 
     const order = {
       recent: 'v.spent_on DESC, v.expense_id DESC',
@@ -305,7 +344,10 @@ router.get('/',
 
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await many(
-      `SELECT * FROM v_site_expense v ${clause} ORDER BY ${order} LIMIT ${q.limit}`, params);
+      `SELECT v.*, (SELECT x.raised_by FROM site_expenses x WHERE x.id = v.expense_id) AS raised_by,
+              (SELECT COUNT(*) FROM site_expense_photos p WHERE p.expense_id = v.expense_id) AS photo_count,
+              (SELECT u.name FROM sites s JOIN users u ON u.id = s.gm_user_id WHERE s.id = v.site_id) AS gm_name
+         FROM v_site_expense v ${clause} ORDER BY ${order} LIMIT ${q.limit}`, params);
 
     const sums = await one(
       `SELECT COUNT(*) AS claims,
@@ -332,14 +374,22 @@ router.get('/',
 );
 
 router.get('/:id', wrap(async (req, res) => {
-  const head = await one(`SELECT * FROM v_site_expense WHERE expense_id = ?`, [req.params.id]);
+  const head = await one(
+    `SELECT v.*, (SELECT u.name FROM sites s JOIN users u ON u.id = s.gm_user_id WHERE s.id = v.site_id) AS gm_name
+       FROM v_site_expense v WHERE v.expense_id = ?`, [req.params.id]);
   if (!head) throw notFound('No such expense');
   const events = await many(
     `SELECT ev.id, ev.action, ev.amount, ev.note, ev.created_at, u.name AS by_name
        FROM site_expense_events ev LEFT JOIN users u ON u.id = ev.user_id
       WHERE ev.expense_id = ? ORDER BY ev.id`, [head.expense_id]);
+  const photos = await many(
+    `SELECT name, mime AS type, data AS src, added_on AS at FROM site_expense_photos
+      WHERE expense_id = ? ORDER BY sort_no, id`, [head.expense_id]);
+  const own = await one(`SELECT raised_by FROM site_expenses WHERE id = ?`, [head.expense_id]);
   res.json({
-    head,
+    head: { ...head, raised_by: own.raised_by },
+    mine: Number(own.raised_by) === Number(req.user?.id),
+    photos,
     events,
     canEdit: EDITABLE.includes(head.status),
     canDecide: head.status === 'SUBMITTED',
