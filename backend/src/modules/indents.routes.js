@@ -82,6 +82,12 @@ router.get('/boq/:boqId/sheet', wrap(async (req, res) => {
     `SELECT * FROM v_boq_wo_line WHERE boq_id = ? ORDER BY sno`, [boq.id]);
   const items = await many(
     `SELECT * FROM v_boq_line_status WHERE boq_id = ? ORDER BY sno`, [boq.id]);
+  // each item's makes in the BOQ's order of preference: a PRN takes the first
+  const prefs = await many(
+    `SELECT m.boq_line_id, m.make_id AS id, mk.name, m.pref FROM boq_line_makes m
+       JOIN boq_lines bl ON bl.id = m.boq_line_id JOIN makes mk ON mk.id = m.make_id
+      WHERE bl.boq_id = ? ORDER BY m.boq_line_id, m.pref`, [boq.id]);
+  for (const i of items) i.makes = prefs.filter((p) => p.boq_line_id === i.boq_line_id).map(({ id, name, pref }) => ({ id, name, pref }));
 
   res.json({
     boqId: boq.id, docNo: boq.doc_no,

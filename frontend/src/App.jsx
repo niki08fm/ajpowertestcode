@@ -60,6 +60,7 @@ const Expenses = lazy(() => import('./pages/Expenses'));
 const SiteHome = lazy(() => import('./pages/site/SiteHome'));
 const SitePrns = lazy(() => import('./pages/site/SitePrns'));
 const SitePrn = lazy(() => import('./pages/site/Prn'));
+const PrnForm = lazy(() => import('./pages/site/PrnForm'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
@@ -873,9 +874,9 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/suppliers" element={<Suppliers />} />
                 <Route path="/indents" element={<SitePrns />} />
                 <Route path="/site/home" element={<SiteHome />} />
-                <Route path="/indents/new" element={<IndentCart />} />
+                <Route path="/indents/new" element={<PrnForm />} />
                 <Route path="/indents/:id" element={<SitePrn />} />
-                <Route path="/indents/:id/edit" element={<IndentCart />} />
+                <Route path="/indents/:id/edit" element={<PrnForm />} />
                 <Route path="/admin/users" element={<Users />} />
                 <Route path="/help" element={<HowWorkMoves />} />
                 <Route path="/help/glossary" element={<Glossary />} />
