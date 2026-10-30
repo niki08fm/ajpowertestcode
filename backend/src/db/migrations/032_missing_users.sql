@@ -6,20 +6,29 @@
 --  Those emp_codes were already taken by other users in this deployment,
 --  so the three accounts were silently skipped.
 --
---  This migration re-inserts them using the next available emp_codes,
---  guarded by email so re-running is safe.
+--  This migration re-inserts them, guarded by email so re-running is
+--  safe. Each takes the next free E-number at the moment it is added:
+--  an emp_code written into this file (E010 …) can already belong to
+--  somebody in a live database, and the insert then fails on the unique
+--  key and stops the server from starting.
 --  The setup.js startup script will assign the trial password to any
 --  user whose password_hash is NULL.
 -- =====================================================================
 
 INSERT INTO users (emp_code, name, email, department)
-SELECT 'E010', 'Kavya Reddy', 'kavya@ajpower.test', 'General Manager'
- WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'kavya@ajpower.test');
+SELECT CONCAT('E', LPAD(n.next_no, 3, '0')), 'Kavya Reddy', 'kavya@ajpower.test', 'General Manager'
+  FROM (SELECT COALESCE(MAX(CAST(SUBSTRING(emp_code, 2) AS UNSIGNED)), 0) + 1 AS next_no
+          FROM users WHERE emp_code REGEXP '^E[0-9]+$') n
+ WHERE NOT EXISTS (SELECT 1 FROM (SELECT email FROM users) u WHERE u.email = 'kavya@ajpower.test');
 
 INSERT INTO users (emp_code, name, email, department)
-SELECT 'E011', 'Deepak Shetty', 'deepak@ajpower.test', 'Management'
- WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'deepak@ajpower.test');
+SELECT CONCAT('E', LPAD(n.next_no, 3, '0')), 'Deepak Shetty', 'deepak@ajpower.test', 'Management'
+  FROM (SELECT COALESCE(MAX(CAST(SUBSTRING(emp_code, 2) AS UNSIGNED)), 0) + 1 AS next_no
+          FROM users WHERE emp_code REGEXP '^E[0-9]+$') n
+ WHERE NOT EXISTS (SELECT 1 FROM (SELECT email FROM users) u WHERE u.email = 'deepak@ajpower.test');
 
 INSERT INTO users (emp_code, name, email, department)
-SELECT 'E012', 'Meera Iyer', 'meera@ajpower.test', 'Project Manager'
- WHERE NOT EXISTS (SELECT 1 FROM users WHERE email = 'meera@ajpower.test');
+SELECT CONCAT('E', LPAD(n.next_no, 3, '0')), 'Meera Iyer', 'meera@ajpower.test', 'Project Manager'
+  FROM (SELECT COALESCE(MAX(CAST(SUBSTRING(emp_code, 2) AS UNSIGNED)), 0) + 1 AS next_no
+          FROM users WHERE emp_code REGEXP '^E[0-9]+$') n
+ WHERE NOT EXISTS (SELECT 1 FROM (SELECT email FROM users) u WHERE u.email = 'meera@ajpower.test');
