@@ -447,14 +447,16 @@ function Shell({ children }) {
     <div className={`shell ${mini ? 'mini' : ''}`}>
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
-        mini={mini} onToggleMini={toggleMini} dark={dark} onToggleDark={() => setDark((v) => !v)}
-        onPassword={() => setPwOpen(true)} soon={SOON} overseer={access.overseer} />
+        mini={mini} onToggleMini={toggleMini} soon={SOON} overseer={access.overseer} user={user}
+        scopeLabel={access.overseer ? branchName
+          : site ? site.name : store ? store.name
+            : `${allSites.length} ${allSites.length === 1 ? 'site' : 'sites'}`} />
 
       <div className="main">
         <header className="top">
           <div className="crumb">
             <b>{section.label}</b>
-            {screen && !screen.hidden && <><span className="sep">›</span><span>{screen.label}</span></>}
+            {screen && !screen.hidden && <><span className="sep">/</span><span>{screen.label}</span></>}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
