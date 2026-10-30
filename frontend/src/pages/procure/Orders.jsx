@@ -216,13 +216,38 @@ export function OrderDetail() {
             <DataTable minw={560} empty="Nothing received yet." cols={[{ k: 'doc', label: 'GRN', kind: 'code' }, { k: 'date', label: 'Date' }, { k: 'at', label: 'Where' }, { k: 'what', label: 'What came' }, { k: 'by', label: 'By' }]}
               rows={o.grns.slice().reverse().map((g) => ({ doc: g.docNo, date: D(g.date), at: g.place, what: g.what, by: g.by || '—', _key: g.id }))} />
           </Card>
-          <Card title="Approval">{o.pos.map((p) => (
-            <div key={p.id} className="chain" style={{ marginBottom: 10 }}><b style={{ fontSize: 13 }}>{p.docNo}</b>
-              {apvOf(p).map((a) => <div key={a.lv} className="ck-row"><span>{`Level ${a.lv} · ${a.role}`}</span><span className="muted">{`${a.who} · ${a.at}`}</span><Tag tone={a.st[1] === 'good' ? 'done' : a.st[1] === 'bad' ? 'stopped' : a.st[1] === 'info' ? 'info' : 'neutral'}>{a.st[0]}</Tag></div>)}</div>
-          ))}{o.cmp?.trail ? <div className="chain"><b style={{ fontSize: 13 }}>{`${o.cmp.docNo} · rates`}</b>{o.cmp.trail.steps.map((s) => <div key={s.level} className="ck-row"><span>{`Level ${s.level} · ${s.role}`}</span><span className="muted">{s.by || s.who.join(' or ')}</span><Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'WAITING' ? 'info' : s.state === 'RETURNED' ? 'stopped' : 'neutral'}>{s.state === 'APPROVED' ? 'Signed' : s.state === 'WAITING' ? 'Waiting' : s.state === 'RETURNED' ? 'Sent back' : 'Later'}</Tag></div>)}</div> : null}</Card>
+          <Card title="Approval">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {o.cmp?.trail ? <ChainRows title={`${o.cmp.docNo} · the rates`} trail={o.cmp.trail} /> : null}
+              {o.pos.map((p) => <ChainRows key={p.id} title={`${p.docNo} · ${p.place}`} trail={p.approval} />)}
+            </div>
+          </Card>
         </div>
       </div>
       {paper ? <PoPaper o={o} onClose={() => setPaper(false)} /> : null}
+    </>
+  );
+}
+
+/** One document's signatures, the prototype's way (design/prototype: UI.ChainView). */
+function ChainRows({ title, trail }) {
+  if (!trail) return <p className="muted">{`${title} · not sent for approval yet.`}</p>;
+  return (
+    <>
+      <small className="lbl" style={{ marginTop: 4 }}>{title}</small>
+      {trail.steps.map((s) => {
+        const state = s.state === 'APPROVED' ? `Signed${s.at ? ` ${D(s.at)}` : ''}` : s.state === 'RETURNED' ? 'Sent back'
+          : s.state === 'WAITING' ? `Waiting · ${D(trail.waitingSince)}` : trail.status === 'APPROVED' ? 'Signed' : 'After that';
+        return (
+          <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
+            <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || s.who.join(' or ') || 'Nobody active can sign'}</small></span>
+            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'attention' : 'neutral'}>{state}</Tag></div>
+        );
+      })}
+      {(trail.events || []).length ? (
+        <details><summary className="muted" style={{ cursor: 'pointer', fontSize: '13px' }}>{`History · ${trail.events.length} ${trail.events.length === 1 ? 'entry' : 'entries'}`}</summary>
+          <div style={{ marginTop: '8px' }}>{trail.events.map((e, i) => <div key={i} style={{ fontSize: '13px', padding: '4px 0' }}>{`${D(String(e.at).slice(0, 10))} · `}<b>{e.by}</b>{` · ${e.action === 'APPROVED' ? 'Approved' : e.action === 'RETURNED' ? 'Sent back' : 'Sent'}${e.note ? ` — “${e.note}”` : ''}`}</div>)}</div></details>
+      ) : null}
     </>
   );
 }

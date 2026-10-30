@@ -25,6 +25,7 @@ export default function StockEverywhere() {
   const [cat, setCat] = useState('All');
   const [flt, setFlt] = useState(params.get('flt') || 'all');
   const [pick0, setPick] = useState(null);
+  const [limit, setLimit] = useState(150);
   const [view, setView0] = useState(() => { try { return localStorage.getItem(VKEY) || (window.innerWidth < 760 ? 'cards' : 'grid'); } catch { return 'grid'; } });
   const setView = (v) => { setView0(v); try { localStorage.setItem(VKEY, v); } catch { /* only a convenience */ } };
   const head = <PageHead title="Stock everywhere" sub="What every store and site holds right now, and where each item lies. Click an item for how much is where." />;
@@ -69,7 +70,7 @@ export default function StockEverywhere() {
   const grid = () => (
     <div className="hm-card"><div className="hm-wrap"><table className="hm">
       <thead><tr><th scope="col" className="hm-i">Item</th>{cols.map((c) => <th key={c.key} scope="col" className={`hm-h${pick === c.key ? ' on' : ''}`}><span className="hm-k"><i className={KIND[c.kind].cls} />{KIND[c.kind].one}</span><b>{c.short}</b></th>)}<th scope="col" className="hm-t">Everywhere</th></tr></thead>
-      <tbody>{list.map((w) => (
+      <tbody>{list.slice(0, limit).map((w) => (
         <tr key={w.itemId} tabIndex="0" onClick={() => go(w)} onKeyDown={(e) => { if (e.key === 'Enter') go(w); }} aria-label={`${w.name}, ${w.total > 0.0005 ? `${q(w.total, w.uom)} everywhere` : 'nothing anywhere'}. Open where it lies.`}>
           <th scope="row" className="hm-i"><b>{w.name}</b><small>{`${w.code} · ${w.uom}`}{w.st.k === 'short' ? <> · <span className="bad-t">short for open PRNs</span></> : null}</small></th>
           {cols.map((c) => { const v = qAt(w, c.key); const pc = w.total > 0.0005 ? (v / w.total) * 100 : 0; return (
@@ -116,7 +117,8 @@ export default function StockEverywhere() {
         </div>
         <Chips items={[chip('all', 'All'), chip('store', 'In a store'), chip('sites', 'Only at sites'), chip('road', 'On the road'), chip('short', 'Short for open PRNs'), chip('none', 'Nothing anywhere')]} />
         {pickCol ? <div className="sw-pick"><span>{`Only what ${pickCol.kind === 'road' ? 'is on the road' : `${pickCol.name} holds`}`}</span><button type="button" className="btn link" onClick={() => setPick(null)}>Show every place</button></div> : null}
-        {!list.length ? <Card><Empty title="No item matches" /></Card> : view === 'grid' ? grid() : <div className="sw-cards">{list.slice(0, 400).map(card)}</div>}
+        {!list.length ? <Card><Empty title="No item matches" /></Card> : view === 'grid' ? grid() : <div className="sw-cards">{list.slice(0, limit).map(card)}</div>}
+        {list.length > limit ? <div className="gap" style={{ justifyContent: 'center' }}><span className="muted">{`Showing ${limit} of ${list.length} items`}</span><button type="button" className="btn" onClick={() => setLimit(limit + 150)}>Show 150 more</button></div> : null}
       </div>
     </>
   );
