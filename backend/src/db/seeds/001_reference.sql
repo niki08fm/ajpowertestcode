@@ -34,3 +34,4 @@ INSERT INTO clients (branch_id, name, norm_key, sort_key, gstin, address) VALUES
   ((SELECT id FROM branches WHERE code='BLR'), 'Salarpuria Sattva Group',
    'group salarpuria sattva', 'group salarpuria sattva', '29AABCS0000A1Z5', 'Bengaluru')
 ON DUPLICATE KEY UPDATE name = VALUES(name);
+

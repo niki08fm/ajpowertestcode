@@ -10,9 +10,12 @@
  * seeded, not written by tests.
  */
 const TABLES = [
+  'sourcing_reviews',
   // the approval chain first: it points at sites, and at the documents
   // in every list below it
   'approval_chain_events', 'approval_chains',
+  // dispatch instructions point at challan lines, PRNs, POs and GRNs
+  'dc_line_instructions', 'dispatch_instructions',
   // the store, newest first
   'dc_acknowledgement_lines', 'dc_acknowledgements',
   'dc_line_indents', 'dc_line_trs', 'delivery_challan_lines', 'delivery_challans',
@@ -36,7 +39,7 @@ const TABLES = [
   // planning
   'boq_amendment_lines', 'boq_amendments',
   'boq_lines', 'boq_wo_lines', 'boqs',
-  'work_order_lines', 'work_orders',
+  'work_order_drafts', 'work_order_lines', 'work_orders',
   'site_team', 'sites',
 ];
 

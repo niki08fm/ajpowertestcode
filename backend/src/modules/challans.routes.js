@@ -7,6 +7,7 @@ const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
 const { plural } = require('../lib/words');
+const { lockStore, readyFor, fulfil } = require('../lib/dispatch');
 
 /**
  * Delivery challans: store to site.
@@ -77,6 +78,19 @@ router.get('/',
 router.get('/:id', wrap(async (req, res) => {
   const dc = await one(`SELECT * FROM v_dc_status WHERE dc_id = ?`, [req.params.id]);
   if (!dc) throw notFound('No such challan');
+  // what the driver's slip needs beyond the challan itself
+  const slip = await one(
+    `SELECT dc.transport_mode, dc.transporter, dc.driver_phone, dc.lr_no,
+            b.name AS branch_name, f.location AS from_location,
+            t.location AS to_location, t.code AS to_code,
+            hu.name AS head_name, ku.name AS keeper_name
+       FROM delivery_challans dc
+       JOIN branches b ON b.id = dc.branch_id
+       JOIN sites f    ON f.id = dc.from_site_id
+       JOIN sites t    ON t.id = dc.to_site_id
+       LEFT JOIN users hu ON hu.id = t.head_user_id
+       LEFT JOIN users ku ON ku.id = t.keeper_user_id
+      WHERE dc.id = ?`, [dc.dc_id]);
 
   const lines = await many(
     `SELECT l.*,
@@ -122,7 +136,7 @@ router.get('/:id', wrap(async (req, res) => {
       WHERE a.entity = 'DC' AND a.entity_id = ? ORDER BY a.id`, [dc.dc_id]);
 
   res.json({
-    ...dc, lines, acks, prns, events,
+    ...dc, ...slip, lines, acks, prns, events,
     canEdit: EDITABLE.includes(dc.status),
     canDispatch: dc.status === 'DRAFT',
     canAck: ['DISPATCHED', 'PART_ACK'].includes(dc.status),
@@ -157,6 +171,34 @@ const lineShape = z.object({
  * attributed soonest-needed-first across whatever that site is owed.
  */
 async function writeLines(conn, dcId, fromSiteId, toSiteId, lines) {
+  // From a store, only what Procurement released may go, and never
+  // more than is ready (spec §7, rules 3-5). A site sending to another
+  // site against a transfer request works as before.
+  const sender = await one(`SELECT site_type FROM sites WHERE id = ?`, [fromSiteId], conn);
+  const fromStore = sender?.site_type === 'STORE';
+  if (fromStore) {
+    await lockStore(conn, fromSiteId);
+    if (lines.some((l) => !l.indentId && !l.trId)) {
+      throw badRequest('Only what Procurement has released can go to a site: every line needs its PRN');
+    }
+    const asked = new Map();
+    for (const l of lines.filter((x) => x.indentId)) {
+      const k = `${l.indentId}:${l.itemId}`;
+      asked.set(k, round3((asked.get(k) || 0) + Number(l.qty)));
+    }
+    for (const [k, q] of asked) {
+      const [indentId, itemId] = k.split(':').map(Number);
+      const ready = await readyFor(conn, fromSiteId, indentId, itemId);
+      if (q > ready + 0.0005) {
+        const it = await one(
+          `SELECT i.code, i.name, n.doc_no FROM items i JOIN indents n ON n.id = ? WHERE i.id = ?`,
+          [indentId, itemId], conn);
+        throw conflict(
+          `${it.code} — ${it.name}: ${round3(ready)} of ${it.doc_no} is ready to send, `
+          + `so ${q} cannot go.`, { indentId, itemId, available: ready });
+      }
+    }
+  }
   const owed = await many(
     `SELECT f.indent_id, f.item_id, f.to_deliver_qty, i.needed_by, i.indent_date
        FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
@@ -282,6 +324,7 @@ async function writeLines(conn, dcId, fromSiteId, toSiteId, lines) {
           `INSERT INTO dc_line_indents (dc_line_id, indent_id, qty) VALUES (?, ?, ?)
            ON DUPLICATE KEY UPDATE qty = qty + VALUES(qty)`,
           [line.insertId, p.indentId, p.qty], conn);
+        if (fromStore) await fulfil(conn, line.insertId, fromSiteId, p.indentId, l.itemId, p.qty);
       }
     } else if (!l.trs.length) {
       // nobody said: soonest needed first. The site may be owed less
@@ -309,6 +352,10 @@ router.post('/',
     dcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     vehicleNo: z.string().trim().max(32).optional(),
     driver: z.string().trim().max(120).optional(),
+    transportMode: z.enum(['OWN', 'HIRED']).optional(),
+    transporter: z.string().trim().max(120).optional(),
+    driverPhone: z.string().trim().max(20).optional(),
+    lrNo: z.string().trim().max(40).optional(),
     note: z.string().trim().max(400).optional(),
     dispatch: z.boolean().default(false),
     lines: z.array(lineShape).min(1).max(300),
@@ -325,10 +372,12 @@ router.post('/',
       const docNo = await nextDocNo(conn, 'DC', b.dcDate);
       const dc = await run(
         `INSERT INTO delivery_challans (doc_no, branch_id, from_site_id, to_site_id, dc_date,
-                                        status, vehicle_no, driver, note, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                        status, vehicle_no, driver, transport_mode, transporter,
+                                        driver_phone, lr_no, note, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [docNo, from.branch_id, from.id, to.id, b.dcDate, b.dispatch ? 'DISPATCHED' : 'DRAFT',
-         b.vehicleNo || null, b.driver || null, b.note || null, req.user?.id || null], conn);
+         b.vehicleNo || null, b.driver || null, b.transportMode || null, b.transporter || null,
+         b.driverPhone || null, b.lrNo || null, b.note || null, req.user?.id || null], conn);
 
       await writeLines(conn, dc.insertId, from.id, to.id, b.lines);
 
@@ -337,7 +386,7 @@ router.post('/',
         action: b.dispatch ? 'Dispatched' : 'Drafted',
         detail: `${from.name} → ${to.name} · ${plural(b.lines.length, 'line')}`, user: req.user });
       return { id: dc.insertId, docNo };
-    });
+    }, { readCommitted: true });
 
     const v = await one(`SELECT * FROM v_dc_status WHERE dc_id = ?`, [out.id]);
     res.status(201).json({ ...out, state: v.state, sentQty: v.sent_qty, value: v.dc_value });
@@ -472,6 +521,10 @@ router.put('/:id',
     dcDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
     vehicleNo: z.string().trim().max(32).optional(),
     driver: z.string().trim().max(120).optional(),
+    transportMode: z.enum(['OWN', 'HIRED']).optional(),
+    transporter: z.string().trim().max(120).optional(),
+    driverPhone: z.string().trim().max(20).optional(),
+    lrNo: z.string().trim().max(40).optional(),
     note: z.string().trim().max(400).optional(),
     lines: z.array(lineShape).min(1).max(300).optional(),
   })),
@@ -484,15 +537,18 @@ router.put('/:id',
       await run(
         `UPDATE delivery_challans SET dc_date = COALESCE(?, dc_date),
                 vehicle_no = COALESCE(?, vehicle_no), driver = COALESCE(?, driver),
+                transport_mode = COALESCE(?, transport_mode), transporter = COALESCE(?, transporter),
+                driver_phone = COALESCE(?, driver_phone), lr_no = COALESCE(?, lr_no),
                 note = COALESCE(?, note) WHERE id = ?`,
-        [b.dcDate ?? null, b.vehicleNo ?? null, b.driver ?? null, b.note ?? null, dc.id], conn);
+        [b.dcDate ?? null, b.vehicleNo ?? null, b.driver ?? null, b.transportMode ?? null,
+         b.transporter ?? null, b.driverPhone ?? null, b.lrNo ?? null, b.note ?? null, dc.id], conn);
       if (b.lines) {
         await run(`DELETE FROM delivery_challan_lines WHERE dc_id = ?`, [dc.id], conn);
         await writeLines(conn, dc.id, dc.from_site_id, dc.to_site_id, b.lines);
       }
       await log(conn, { entity: 'DC', entityId: dc.id, docNo: dc.doc_no,
         action: 'Edited', user: req.user });
-    });
+    }, { readCommitted: true });
     res.json({ ok: true });
   })
 );

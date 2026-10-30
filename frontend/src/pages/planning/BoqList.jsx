@@ -431,9 +431,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     if (w.items.length) api.del(`/boq/${id}/wo-line/${w.wo_line_id}`).then(reload).catch(() => {});
   };
 
-  // a locked BOQ is closed to preparing, not to taking an item off —
-  // until a PRN stands on it
-  const mayRemove = data.status === 'LOCKED' && canWrite(`/boq/${id}/line/0`);
+  // a locked BOQ is closed: an item comes off it only through an amendment
+  const mayRemove = false;
   const removeItem = async (i) => {
     const ok = await ask({
       title: `Remove ${i.item_name} from line ${i.sno}?`,

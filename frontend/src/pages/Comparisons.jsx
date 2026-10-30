@@ -242,7 +242,11 @@ export function ComparisonDetail() {
 
   const setTerm = async (csId, field, value) => {
     try {
-      await api.patch(`/comparisons/${id}/suppliers/${csId}`, { [field]: Number(value) || 0 });
+      const text = ['deliveryDestination', 'quoteDate', 'validUntil'].includes(field);
+      const nullable = ['deliveryDays', 'deliveryDestination', 'quoteDate', 'validUntil'].includes(field);
+      await api.patch(`/comparisons/${id}/suppliers/${csId}`, {
+        [field]: nullable && value === '' ? null : text ? value : Number(value) || 0,
+      });
       reload();
     } catch (e) { toast(e.message, 'bad'); }
   };
@@ -288,6 +292,10 @@ export function ComparisonDetail() {
     ['', '', '', 'Freight', ...totals.map((t) => t.freight)],
     ['', '', '', 'Landed cost', ...totals.map((t) => t.landed)],
     ['', '', '', 'Credit days', ...totals.map((t) => t.credit_days)],
+    ['', '', '', 'Quoted delivery days after order', ...totals.map((t) => t.delivery_days ?? 'Not provided')],
+    ['', '', '', 'Delivery destination', ...totals.map((t) => t.delivery_destination || 'Not provided')],
+    ['', '', '', 'Quote date', ...totals.map((t) => t.quote_date || '')],
+    ['', '', '', 'Valid until', ...totals.map((t) => t.valid_until || '')],
     [],
     ['Lowest quote', bestQuoted ? bestQuoted.supplier_name : ''],
     ['Lowest landed cost', bestLanded ? bestLanded.supplier_name : ''],
@@ -454,6 +462,7 @@ export function ComparisonDetail() {
                     ['discountPct', 'discount_pct', 'Discount %', (t) => `${t.discount_pct}%`, '100'],
                     ['freight', 'freight', 'Freight & handling', (t) => money(t.freight)],
                     ['creditDays', 'credit_days', 'Credit days', (t) => t.credit_days],
+                    ['deliveryDays', 'delivery_days', 'Quoted delivery days after order', (t) => t.delivery_days == null ? 'Not provided' : `${t.delivery_days} days`, '3650'],
                   ].map(([field, col, label, show, max]) => (
                     <tr key={field}>
                       <th colSpan={4} className="frz frz-end rt" style={{ left: 0 }}>{label}</th>
@@ -462,13 +471,30 @@ export function ComparisonDetail() {
                           {edit ? (
                             <input className="inp rt" type="number" min="0" max={max} step="any" inputMode="decimal"
                               style={{ width: 110 }} aria-label={`${t.supplier_name}'s ${label.toLowerCase()}`}
-                              defaultValue={t[col]}
+                              defaultValue={t[col] ?? ''}
                               onBlur={(e) => setTerm(t.comparison_supplier_id, field, e.target.value)} />
                           ) : <span className="mono">{show(t)}</span>}
                         </th>
                       ))}
                     </tr>
                   ))}
+                  {[
+                    ['deliveryDestination', 'delivery_destination', 'Delivery destination', 'select'],
+                    ['quoteDate', 'quote_date', 'Quote date', 'date'],
+                    ['validUntil', 'valid_until', 'Valid until', 'date'],
+                  ].map(([field, col, label, type]) => <tr key={field}>
+                    <th colSpan={4} className="frz frz-end rt" style={{ left: 0 }}>{label}</th>
+                    {totals.map((t) => <th key={t.comparison_supplier_id} className="rt">
+                      {edit ? type === 'select' ? <select className="inp" value={t[col] || ''}
+                        aria-label={`${t.supplier_name}'s ${label.toLowerCase()}`}
+                        onChange={(e) => setTerm(t.comparison_supplier_id, field, e.target.value)}>
+                        <option value="">Not provided</option><option value="SITE">Direct to site</option><option value="STORE">To store</option>
+                      </select> : <input className="inp" type="date" defaultValue={t[col] || ''}
+                        aria-label={`${t.supplier_name}'s ${label.toLowerCase()}`}
+                        onBlur={(e) => setTerm(t.comparison_supplier_id, field, e.target.value)} />
+                        : t[col] ? type === 'date' ? dmy(t[col]) : t[col] === 'SITE' ? 'Direct to site' : 'To store' : 'Not provided'}
+                    </th>)}
+                  </tr>)}
                   <tr>
                     <th colSpan={4} className="frz frz-end rt" style={{ left: 0, color: 'var(--brand-ink)' }}>Landed cost</th>
                     {totals.map((t) => (

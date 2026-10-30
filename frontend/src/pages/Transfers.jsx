@@ -89,7 +89,7 @@ export function SourceFromSitePage() {
           <>
             <button className="btn" onClick={back}><Icon name="arrowLeft" size={14} />PRNs to fulfil</button>
             <button className="btn pri"
-              disabled={busy || !fromSiteId || !going.length || over.length > 0}
+              disabled={!canWrite('/transfers') || busy || !fromSiteId || !going.length || over.length > 0}
               onClick={save}><Icon name="send" />Send the request</button>
           </>
         } />

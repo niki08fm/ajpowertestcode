@@ -146,7 +146,8 @@ Management and the GM see all three screens read-only, narrowed by the branch pi
 - *ready* = instructed − sent through instructions
 - *on PO* = quantity on submitted or approved POs for it (as today)
 - *sent by other means* = challan quantities for it that are not linked to an instruction (challans from before this change, or transfers)
-- **still to decide** = requested − instructed − on PO − sent by other means (never below 0)
+- **still to decide** = requested − *sent from the store by Procurement* − on PO − sent by other means (never below 0). Instructions raised by a GRN, or carried over, are not subtracted again: they are already counted under "on PO".
+- **being bought** = requested − still to decide − at the store − on the road − received. For new PRNs this is exactly "on a PO, not yet released by a GRN or received at site", and the five words always add up to the requested quantity.
 - **held (per store, item)** = sum of *ready* over that store's instructions
 - **free stock** = shelf − held
 
@@ -155,6 +156,8 @@ Management and the GM see all three screens read-only, narrowed by the branch pi
 No existing table loses a column. No existing rows are changed. No masters are touched.
 
 **`dispatch_instructions`**: `id`, `branch_id`, `store_id` (the store that sends), `site_id`, `indent_id`, `item_id`, `make_id` (from the PRN line), `qty` (> 0), `source` (`PROCUREMENT` or `GRN`), `po_id`, `po_line_id`, `grn_id` (for `GRN` only), `created_by`, `created_at`. Shown to people as `INS-` + id.
+
+`source` has a third value, `CARRIED`: migration `030_carry_over_instructions.sql` runs once and releases whatever had already been received at a store for an approved PRN, but not yet sent, before this change. Without it, the Store could not send that stock.
 
 **`dc_line_instructions`**: `dc_line_id`, `instruction_id`, `qty` (> 0). Which instructions each challan line fulfilled.
 

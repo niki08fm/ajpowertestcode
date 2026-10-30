@@ -1,7 +1,12 @@
 'use strict';
 /**
- * Editing and deleting work order lines, and taking components off the
- * BOQ. Free to do, with no approval, until a PRN stands on the line.
+ * Editing the work order and the BOQ.
+ *
+ * Both are open while the BOQ is being prepared, and open again when
+ * the approvers send it back. While the BOQ is with its approvers, and
+ * after it is locked, neither changes: a locked BOQ changes only through
+ * an amendment. A line a PRN stands on stays. The work order is typed
+ * into a draft the server keeps, which becomes the work order on load.
  *
  * Same database rules as flow.test.js: its own _test database, emptied
  * before it runs.
@@ -25,6 +30,7 @@ const api = (path, opts = {}) =>
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }).then(async (r) => ({ status: r.status, body: await r.json() }));
+const asGm = (path, opts = {}) => api(path, { ...opts, headers: { ...(opts.headers || {}), 'X-User-Id': '5' } });
 
 before(async () => {
   if (!/_test$/.test(env.db.database)) {
@@ -37,116 +43,134 @@ before(async () => {
 });
 after(async () => { if (server) server.close(); await pool.end(); });
 
-describe('work order line edit and delete', () => {
+describe('work order and BOQ: open until locked', () => {
   const S = {};
+  const line = (description, qty, supplyRate, instRate = 0) => ({ description, uom: "No's", qty, supplyRate, instRate });
 
-  test('set up a locked BOQ over three lines', async (t) => {
+  test('the work order is typed into a draft the server keeps', async (t) => {
     if (!live) return t.skip('no database');
     const site = await api('/sites', { method: 'POST', body: {
       name: 'Line Edit Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 5 } });
     assert.equal(site.status, 201);
     S.siteId = site.body.id;
+    const d1 = await api('/work-orders/drafts', { method: 'PUT', body: {
+      siteId: S.siteId, clientWoNo: 'CL/1', lines: [{ description: 'Socket with back box', uom: "No's", qty: '10' }] } });
+    assert.equal(d1.status, 200);
+    const d2 = await api('/work-orders/drafts', { method: 'PUT', body: {
+      siteId: S.siteId, clientWoNo: 'CL/1', lines: [{ description: 'Socket with back box', uom: "No's", qty: '10', supplyRate: '900' },
+        { description: 'Switch', uom: "No's", qty: 'RA' }] } });
+    assert.equal(d2.body.id, d1.body.id, 'one draft per site, saved over');
+    const back = (await api(`/work-orders/drafts/current?siteId=${S.siteId}`)).body;
+    assert.equal(back.lines.length, 2);
+    assert.equal(back.lines[1].qty, 'RA');
+    S.draftId = back.id;
+  });
+
+  test('loading the work order uses up the draft', async (t) => {
+    if (!live) return t.skip('no database');
     const wo = await api('/work-orders', { method: 'POST', body: {
-      siteId: S.siteId, woDate: '2026-09-01',
-      lines: [
-        { description: 'Socket with back box', uom: "No's", qty: 10, supplyRate: 900, instRate: 100 },
-        { description: 'Switch without back box', uom: "No's", qty: 20, supplyRate: 800, instRate: 100 },
-        { description: 'Spare line nobody used', uom: "No's", qty: 5, supplyRate: 50, instRate: 0 },
-      ] } });
+      siteId: S.siteId, woDate: '2026-09-01', draftId: S.draftId,
+      lines: [line('Socket with back box', 10, 900, 100), line('Switch without back box', 20, 800, 100), line('Spare line nobody used', 5, 50)] } });
     assert.equal(wo.status, 201);
     S.woId = wo.body.id;
+    const gone = (await api(`/work-orders/drafts/current?siteId=${S.siteId}`)).body;
+    assert.equal(gone, null);
+  });
+
+  test('while the BOQ is a draft, lines are edited, added and deleted with no approval', async (t) => {
+    if (!live) return t.skip('no database');
     const prep = await api('/boq/prepare', { method: 'POST', body: { workOrderId: S.woId } });
     S.boqId = prep.body.boqId;
     const find = async (q) => (await api(`/items/search?q=${encodeURIComponent(q)}`)).body[0].id;
-    const box = await find('metal box'), plate = await find('front plate');
+    S.box = await find('metal box'); S.plate = await find('front plate');
     const sheet = (await api(`/boq/${S.boqId}`)).body;
-    const [w1, w2, w3] = sheet.woLines;
-    S.w = [w1.wo_line_id, w2.wo_line_id, w3.wo_line_id];
-    await api(`/boq/${S.boqId}/wo-line/${w1.wo_line_id}`, { method: 'PUT', body: {
-      estQty: 12, items: [{ itemId: box, itemQty: 1 }, { itemId: plate, itemQty: 2 }] } });
-    await api(`/boq/${S.boqId}/wo-line/${w2.wo_line_id}`, { method: 'PUT', body: {
-      estQty: 25, items: [{ itemId: plate, itemQty: 1 }] } });
-    await api(`/boq/${S.boqId}/wo-line/${w3.wo_line_id}`, { method: 'PUT', body: {
-      estQty: 5, items: [{ itemId: box, itemQty: 1 }] } });
-    await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
-    const done = await signOff(api, `/boq/${S.boqId}/decide`);
-    assert.equal(done.body.status, 'LOCKED');
-    const back = (await api(`/boq/${S.boqId}`)).body;
-    S.l1a = back.woLines[0].items[0].boq_line_id;
-    S.l1b = back.woLines[0].items[1].boq_line_id;
-  });
+    S.w = sheet.woLines.map((w) => w.wo_line_id);
+    await api(`/boq/${S.boqId}/wo-line/${S.w[0]}`, { method: 'PUT', body: {
+      estQty: 12, items: [{ itemId: S.box, itemQty: 1 }, { itemId: S.plate, itemQty: 2 }] } });
 
-  test('a line is edited with no approval, and the BOQ follows its quantity', async (t) => {
-    if (!live) return t.skip('no database');
-    const r = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: {
-      description: 'Socket with back box (revised)', uom: "No's", qty: 15, supplyRate: 950, instRate: 100 } });
+    const wo0 = (await api(`/work-orders/site/${S.siteId}`)).body;
+    assert.equal(wo0.editable, true);
+    const r = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: line('Socket with back box (revised)', 15, 950, 100) });
     assert.equal(r.status, 200);
-    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
-    assert.equal(wo.lines[0].description, 'Socket with back box (revised)');
-    assert.equal(Number(wo.lines[0].line_total), 15 * 1050);
     const boq = (await api(`/boq/${S.boqId}`)).body;
     const item2 = boq.woLines[0].items.find((i) => Number(i.item_qty) === 2);
     assert.equal(Number(item2.boq_qty), 30, '2 per unit x the new 15');
+
+    const add = await api(`/work-orders/${S.woId}/lines`, { method: 'POST', body: line('Extra earthing pit', 2, 4000, 500) });
+    assert.equal(add.status, 201);
+    assert.equal(add.body.sno, 4);
+    const del = await api(`/work-orders/lines/${add.body.id}`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+    const rate = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: line('No rate at all', 1, 0, 0) });
+    assert.equal(rate.status, 400);
   });
 
-  test('a line needs a rate', async (t) => {
+  test('a component comes off a draft BOQ', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: {
-      description: 'No rate at all', uom: "No's", qty: 1, supplyRate: 0, instRate: 0 } });
-    assert.equal(r.status, 400);
-  });
-
-  test('a PRN on a component keeps that component and its line', async (t) => {
-    if (!live) return t.skip('no database');
-    const d = await api('/indents', { method: 'POST', body: {
-      siteId: S.siteId, indentDate: '2026-09-05', lines: [{ boqLineId: S.l1a, qty: 3 }], send: false } });
-    assert.equal(d.status, 201);
     const sheet = (await api(`/boq/${S.boqId}`)).body;
-    assert.equal(sheet.woLines[0].items[0].prn_count, 1);
-    assert.equal(sheet.woLines[0].items[1].prn_count, 0);
+    const r = await api(`/boq/${S.boqId}/line/${sheet.woLines[0].items[1].boq_line_id}`, { method: 'DELETE' });
+    assert.equal(r.status, 200);
+    await api(`/boq/${S.boqId}/wo-line/${S.w[0]}`, { method: 'PUT', body: {
+      estQty: 15, items: [{ itemId: S.box, itemQty: 1 }, { itemId: S.plate, itemQty: 2 }] } });
+    await api(`/boq/${S.boqId}/wo-line/${S.w[1]}`, { method: 'PUT', body: { estQty: 25, items: [{ itemId: S.plate, itemQty: 1 }] } });
+    await api(`/boq/${S.boqId}/wo-line/${S.w[2]}`, { method: 'PUT', body: { estQty: 5, items: [{ itemId: S.box, itemQty: 1 }] } });
+  });
 
-    const comp = await api(`/boq/${S.boqId}/line/${S.l1a}`, { method: 'DELETE' });
-    assert.equal(comp.status, 409);
-    assert.match(comp.body.error.message, /PRN/);
+  test('while the BOQ is with its approvers, nothing changes', async (t) => {
+    if (!live) return t.skip('no database');
+    const sub = await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
+    assert.equal(sub.status, 200);
+    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
+    assert.equal(wo.editable, false);
+    assert.match(wo.lockedBecause, /approvers/);
+    const e = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: line('Changed while waiting', 15, 950, 100) });
+    assert.equal(e.status, 409);
+    const a = await api(`/work-orders/${S.woId}/lines`, { method: 'POST', body: line('Added while waiting', 1, 10) });
+    assert.equal(a.status, 409);
+    const b = await api(`/boq/${S.boqId}/wo-line/${S.w[1]}`, { method: 'PUT', body: { estQty: 30, items: [{ itemId: S.plate, itemQty: 1 }] } });
+    assert.equal(b.status, 409);
+  });
 
+  test('sent back, both open again', async (t) => {
+    if (!live) return t.skip('no database');
+    const back = await asGm(`/boq/${S.boqId}/decide`, { method: 'POST', body: { action: 'RETURNED', note: 'Split line 2 by floor please' } });
+    assert.equal(back.status, 200);
+    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
+    assert.equal(wo.editable, true);
+    const e = await api(`/work-orders/lines/${S.w[1]}`, { method: 'PUT', body: line('Switch without back box, ground floor', 20, 800, 100) });
+    assert.equal(e.status, 200);
+    const b = await api(`/boq/${S.boqId}/wo-line/${S.w[1]}`, { method: 'PUT', body: { estQty: 22, items: [{ itemId: S.plate, itemQty: 1 }] } });
+    assert.equal(b.status, 200);
+  });
+
+  test('once locked, the work order and the BOQ are closed', async (t) => {
+    if (!live) return t.skip('no database');
+    await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
+    const done = await signOff(api, `/boq/${S.boqId}/decide`);
+    assert.equal(done.body.status, 'LOCKED');
+    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
+    assert.equal(wo.editable, false);
+    assert.match(wo.lockedBecause, /amendment/);
+    const e = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: line('Changed after lock', 15, 950, 100) });
+    assert.equal(e.status, 409);
+    const d = await api(`/work-orders/lines/${S.w[2]}`, { method: 'DELETE' });
+    assert.equal(d.status, 409);
+    const a = await api(`/work-orders/${S.woId}/lines`, { method: 'POST', body: line('Added after lock', 1, 10) });
+    assert.equal(a.status, 409);
+    const sheet = (await api(`/boq/${S.boqId}`)).body;
+    const c = await api(`/boq/${S.boqId}/line/${sheet.woLines[0].items[1].boq_line_id}`, { method: 'DELETE' });
+    assert.equal(c.status, 409);
+    assert.match(c.body.error.message, /amendment/);
+  });
+
+  test('a PRN on a line still shows why it stays', async (t) => {
+    if (!live) return t.skip('no database');
+    const sheet = (await api(`/boq/${S.boqId}`)).body;
+    const d = await api('/indents', { method: 'POST', body: {
+      siteId: S.siteId, indentDate: '2026-09-05', lines: [{ boqLineId: sheet.woLines[0].items[0].boq_line_id, qty: 3 }], send: false } });
+    assert.equal(d.status, 201);
     const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
     assert.equal(wo.lines[0].prnCount, 1);
     assert.match(wo.lines[0].deleteBlocked, /PRN/);
-    const del = await api(`/work-orders/lines/${S.w[0]}`, { method: 'DELETE' });
-    assert.equal(del.status, 409);
-    assert.match(del.body.error.message, /PRN/);
-
-    // and the same line can still be corrected
-    const edit = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: {
-      description: 'Socket with back box (revised)', uom: "No's", qty: 15, supplyRate: 960, instRate: 100 } });
-    assert.equal(edit.status, 200);
-  });
-
-  test('a component with no PRN comes off the locked BOQ', async (t) => {
-    if (!live) return t.skip('no database');
-    const r = await api(`/boq/${S.boqId}/line/${S.l1b}`, { method: 'DELETE' });
-    assert.equal(r.status, 200);
-    const sheet = (await api(`/boq/${S.boqId}`)).body;
-    assert.equal(sheet.woLines[0].items.length, 1);
-  });
-
-  test('a line with no PRN is deleted, and takes its BOQ items with it', async (t) => {
-    if (!live) return t.skip('no database');
-    const r = await api(`/work-orders/lines/${S.w[2]}`, { method: 'DELETE' });
-    assert.equal(r.status, 200);
-    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
-    assert.equal(wo.lines.length, 2);
-    assert.equal(wo.lineCount, 2);
-    const [{ n }] = (await pool.query(
-      `SELECT COUNT(*) AS n FROM boq_wo_lines WHERE wo_line_id = ?`, [S.w[2]]))[0];
-    assert.equal(Number(n), 0);
-  });
-
-  test('the last line of a work order cannot be deleted', async (t) => {
-    if (!live) return t.skip('no database');
-    const r1 = await api(`/work-orders/lines/${S.w[1]}`, { method: 'DELETE' });
-    assert.equal(r1.status, 200);
-    const r2 = await api(`/work-orders/lines/${S.w[0]}`, { method: 'DELETE' });
-    assert.equal(r2.status, 409);   // PRN first, but either way it stays
   });
 });

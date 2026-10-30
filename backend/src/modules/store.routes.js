@@ -150,7 +150,7 @@ router.get('/prns',
     storeId: z.coerce.number().int().positive().optional(),
     siteId: z.coerce.number().int().positive().optional(),
     q: z.string().trim().optional(),
-    show: z.enum(['PENDING', 'ALL']).default('PENDING'),
+    show: z.enum(['READY', 'PENDING', 'ALL']).default('READY'),
     sort: z.enum(['needed', 'oldest', 'site', 'outstanding']).default('needed'),
   }), 'query'),
   wrap(async (req, res) => {
@@ -162,6 +162,7 @@ router.get('/prns',
     // fully fulfilled falls off the list, which is what "until they are
     // fully fulfilled" means
     if (req.query.show === 'PENDING') where.push('p.to_deliver_qty > 0.0005');
+    if (req.query.show === 'READY') where.push('COALESCE(rd.ready_qty, 0) > 0.0005');
     if (req.query.siteId) { where.push('p.site_id = ?'); params.push(req.query.siteId); }
     if (req.query.q) {
       where.push('(p.doc_no LIKE ? OR s.name LIKE ?)');
@@ -186,11 +187,16 @@ router.get('/prns',
               (SELECT COALESCE(SUM(LEAST(f.to_deliver_qty, COALESCE(b.qty, 0))), 0)
                  FROM v_indent_item_flow f
                  LEFT JOIN v_stock_balance b ON b.item_id = f.item_id AND b.site_id = ?
-                WHERE f.indent_id = p.indent_id AND f.to_deliver_qty > 0.0005) AS can_send_qty
+                WHERE f.indent_id = p.indent_id AND f.to_deliver_qty > 0.0005) AS can_send_qty,
+              COALESCE(rd.ready_qty, 0) AS ready_qty, COALESCE(rd.ready_items, 0) AS ready_items
          FROM v_indent_pipeline p
          JOIN sites s ON s.id = p.site_id
+         LEFT JOIN (SELECT indent_id, SUM(ready_qty) AS ready_qty,
+                           COUNT(DISTINCT CASE WHEN ready_qty > 0.0005 THEN item_id END) AS ready_items
+                      FROM v_instruction_status WHERE store_id = ? GROUP BY indent_id) rd
+           ON rd.indent_id = p.indent_id
         WHERE ${where.join(' AND ')}
-        ORDER BY ${order}`, [store.id, ...params]);
+        ORDER BY ${order}`, [store.id, store.id, ...params]);
 
     res.json({
       store,
@@ -201,6 +207,7 @@ router.get('/prns',
         inTransit: rows.reduce((t, r) => t + Number(r.in_transit_qty), 0),
         canSend: rows.reduce((t, r) => t + Number(r.can_send_qty), 0),
         late: rows.filter((r) => Number(r.days_late) > 0).length,
+        ready: rows.reduce((t, r) => t + Number(r.ready_qty), 0),
       },
     });
   })
@@ -249,24 +256,40 @@ router.get('/issue',
         `SELECT p.indent_id, p.doc_no, p.indent_date, p.needed_by, p.site_id,
                 s.name AS site_name, p.status, p.to_deliver_qty
            FROM v_indent_pipeline p JOIN sites s ON s.id = p.site_id
-          WHERE p.site_id = ? AND p.status = 'APPROVED' AND p.to_deliver_qty > 0.0005
-          ORDER BY p.needed_by IS NULL, p.needed_by, p.doc_no`, [req.query.siteId]);
+          WHERE p.site_id = ? AND p.status = 'APPROVED'
+            AND EXISTS (SELECT 1 FROM v_instruction_status v
+                         WHERE v.indent_id = p.indent_id AND v.store_id = ? AND v.ready_qty > 0.0005)
+          ORDER BY p.needed_by IS NULL, p.needed_by, p.doc_no`, [req.query.siteId, store.id]);
     } else {
       throw badRequest('Choose the PRNs to issue against');
     }
-    if (!prns.length) throw badRequest('Nothing is outstanding on those PRNs');
+    if (!prns.length) throw badRequest('Nothing is ready to send on those PRNs');
 
     const site = await one(`SELECT id, name, code FROM sites WHERE id = ?`, [prns[0].site_id]);
 
     const lines = await many(
       `SELECT f.indent_id, i.doc_no, i.needed_by,
               f.item_id, f.make_id, f.item_code, f.item_name, f.uom, f.make_name,
-              f.indented_qty, f.issued_qty, f.in_transit_qty, f.at_site_qty, f.to_deliver_qty
+              f.indented_qty, f.issued_qty, f.in_transit_qty, f.at_site_qty, f.to_deliver_qty,
+              rd.ready_qty
          FROM v_indent_item_flow f
          JOIN indents i ON i.id = f.indent_id
-        WHERE f.indent_id IN (?) AND f.to_deliver_qty > 0.0005
+         JOIN (SELECT indent_id, item_id, SUM(ready_qty) AS ready_qty FROM v_instruction_status
+                WHERE store_id = ? GROUP BY indent_id, item_id) rd
+           ON rd.indent_id = f.indent_id AND rd.item_id = f.item_id
+        WHERE f.indent_id IN (?) AND rd.ready_qty > 0.0005
         ORDER BY f.item_name, i.needed_by IS NULL, i.needed_by, i.doc_no`,
-      [prns.map((p) => p.indent_id)]);
+      [store.id, prns.map((p) => p.indent_id)]);
+    if (!lines.length) throw badRequest('Nothing is ready to send on those PRNs');
+    const sources = await many(
+      `SELECT v.instruction_id, v.indent_id, v.item_id, v.source, v.ready_qty, v.created_at,
+              po.doc_no AS po_no, g.doc_no AS grn_no, u.name AS by_name
+         FROM v_instruction_status v
+         LEFT JOIN purchase_orders po ON po.id = v.po_id
+         LEFT JOIN goods_receipts g   ON g.id = v.grn_id
+         LEFT JOIN users u            ON u.id = v.created_by
+        WHERE v.store_id = ? AND v.indent_id IN (?) AND v.ready_qty > 0.0005
+        ORDER BY v.instruction_id`, [store.id, prns.map((p) => p.indent_id)]);
 
     // the shelf is shared across every row that names the same item
     const stock = await many(
@@ -288,6 +311,11 @@ router.get('/issue',
           inTransitQty: Number(l.in_transit_qty),
           atSiteQty: Number(l.at_site_qty),
           toDeliverQty: Number(l.to_deliver_qty),
+          readyQty: Number(l.ready_qty),
+          sources: sources
+            .filter((s) => s.indent_id === l.indent_id && s.item_id === l.item_id)
+            .map((s) => ({ ref: `INS-${s.instruction_id}`, source: s.source, qty: Number(s.ready_qty),
+              poNo: s.po_no, grnNo: s.grn_no, at: s.created_at, by: s.by_name })),
           storeQty: Number(st.qty || 0),
           rate: Number(st.latest_rate || 0),
         };

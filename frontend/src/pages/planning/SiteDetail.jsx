@@ -218,15 +218,17 @@ export default function SiteDetail() {
 
 /**
  * The work order as the client issued it, folded open on the page:
- * every line, its quantity and rates, and the totals. Planning can
- * correct a line or take it off; a line with a PRN against it stays.
+ * every line, its quantity and rates, and the totals. Planning can add,
+ * correct or take off a line while the BOQ is being prepared or after it
+ * was sent back; once the BOQ goes for approval, and after it is locked,
+ * the work order is read-only (a locked one changes by amendment).
  */
 function WorkOrderLines({ siteId, onChanged }) {
   const { data: wo, error, loading, reload } = useApi(`/work-orders/site/${siteId}`, [siteId]);
   const toast = useToast();
   const ask = useDialog();
   const [editing, setEditing] = useState(null);
-  const mayEdit = canWrite('/work-orders/lines/0');
+  const mayEdit = canWrite('/work-orders/lines/0') && !!wo?.editable;
 
   const saved = () => { setEditing(null); reload(); onChanged?.(); };
   const remove = async (l) => {
@@ -248,8 +250,16 @@ function WorkOrderLines({ siteId, onChanged }) {
       <header>
         <h3>Work order {wo ? (wo.clientWoNo || wo.docNo) : ''}</h3>
         <div className="sp" />
-        <p>{mayEdit ? 'Edit or delete a line here. A line with a PRN against it cannot be deleted.' : "The client's document."}</p>
+        <p>{mayEdit ? 'Add, edit or delete a line until the BOQ goes for approval.' : "The client's document."}</p>
+        {mayEdit && wo && (
+          <button className="btn sm" onClick={() => setEditing({ adding: true, sno: (wo.lines.at(-1)?.sno || 0) + 1, description: '', uom: wo.lines.at(-1)?.uom || '', qty: '', supply_rate: '', inst_rate: '' })}>
+            <Icon name="plus" size={14} /> Add a line
+          </button>
+        )}
       </header>
+      {wo && !wo.editable && wo.lockedBecause && canWrite('/work-orders/lines/0') && (
+        <div className="pad" style={{ paddingBottom: 0 }}><div className="banner">{wo.lockedBecause}.</div></div>
+      )}
       {error && <div className="pad"><ErrorNote error={error} /></div>}
       {loading && !wo ? <Loading what="the work order" /> : wo && (
         <div className="tw">
@@ -292,18 +302,21 @@ function WorkOrderLines({ siteId, onChanged }) {
           </div>
         </div>
       )}
-      {editing && <EditWoLine line={editing} onClose={() => setEditing(null)} onSaved={saved} />}
+      {editing && <EditWoLine line={editing} woId={wo?.id} onClose={() => setEditing(null)} onSaved={saved} />}
     </Card>
   );
 }
 
 /** One work order line, corrected in place. Rates are per unit; qty 0 is RA. */
-function EditWoLine({ line, onClose, onSaved }) {
+function EditWoLine({ line, woId, onClose, onSaved }) {
   const toast = useToast();
-  const [f, setF] = useState({
-    description: line.description, uom: line.uom, qty: String(Number(line.qty)),
-    supplyRate: String(Number(line.supply_rate)), instRate: String(Number(line.inst_rate)),
-  });
+  const adding = !!line.adding;
+  const [f, setF] = useState(adding
+    ? { description: '', uom: line.uom || '', qty: '', supplyRate: '', instRate: '' }
+    : {
+      description: line.description, uom: line.uom, qty: String(Number(line.qty)),
+      supplyRate: String(Number(line.supply_rate)), instRate: String(Number(line.inst_rate)),
+    });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const num = (v) => (v.trim() === '' ? NaN : Number(v));
@@ -314,22 +327,29 @@ function EditWoLine({ line, onClose, onSaved }) {
   const save = async () => {
     setBusy(true);
     try {
-      await api.put(`/work-orders/lines/${line.id}`, {
+      const body = {
         description: f.description.trim(), uom: f.uom.trim(), qty: num(f.qty),
         supplyRate: num(f.supplyRate), instRate: num(f.instRate),
-      });
-      toast(`Line ${line.sno} updated`, 'ok');
+      };
+      if (adding) {
+        const r = await api.post(`/work-orders/${woId}/lines`, body);
+        toast(`Line ${r.sno} added`, 'ok');
+      } else {
+        await api.put(`/work-orders/lines/${line.id}`, body);
+        toast(`Line ${line.sno} updated`, 'ok');
+      }
       onSaved();
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
 
   return (
-    <Modal title={`Edit line ${line.sno}`}
-      sub={line.prnCount ? `${plural(line.prnCount, 'PRN')} raised against this line` : 'No PRN raised against this line yet'}
+    <Modal title={adding ? `Add line ${line.sno}` : `Edit line ${line.sno}`}
+      sub={adding ? 'It goes at the end of the work order. Prepare it on the BOQ next.'
+        : line.prnCount ? `${plural(line.prnCount, 'PRN')} raised against this line` : 'No PRN raised against this line yet'}
       onClose={onClose}
       footer={<>
         <button className="btn" onClick={onClose}>Go back</button>
-        <button className="btn pri" disabled={!ready || busy} onClick={save}>{busy ? 'Saving…' : 'Save line'}</button>
+        <button className="btn pri" disabled={!ready || busy} onClick={save}>{busy ? 'Saving…' : adding ? 'Add the line' : 'Save line'}</button>
       </>}>
       <Field label="Description">
         <textarea className="inp" rows={3} value={f.description} onChange={set('description')} />

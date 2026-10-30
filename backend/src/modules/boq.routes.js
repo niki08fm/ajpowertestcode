@@ -187,6 +187,7 @@ router.put('/:id/wo-line/:woLineId',
   wrap(async (req, res) => {
     const boq = await loadBoq(req.params.id);
     if (boq.status === 'LOCKED') throw conflict('This BOQ is locked — change it through an amendment');
+    if (boq.status === 'SUBMITTED') throw conflict('This BOQ is with its approvers — it cannot change until they approve it or send it back');
     const wol = await one(
       `SELECT * FROM work_order_lines WHERE id = ? AND work_order_id = ?`,
       [req.params.woLineId, boq.work_order_id]
@@ -251,7 +252,8 @@ router.put('/:id/wo-line/:woLineId',
 
 router.delete('/:id/wo-line/:woLineId', wrap(async (req, res) => {
   const boq = await loadBoq(req.params.id);
-  if (boq.status === 'LOCKED') throw conflict('This BOQ is locked');
+  if (boq.status === 'LOCKED') throw conflict('This BOQ is locked — change it through an amendment');
+  if (boq.status === 'SUBMITTED') throw conflict('This BOQ is with its approvers — it cannot change until they approve it or send it back');
   const raised = await one(
     `SELECT COUNT(*) AS n FROM indent_lines il
        JOIN boq_lines bl ON bl.id = il.boq_line_id
@@ -263,13 +265,14 @@ router.delete('/:id/wo-line/:woLineId', wrap(async (req, res) => {
 }));
 
 /**
- * Take one component (an item) off a work order line. Free to do, even
- * on a locked BOQ, until the site has raised a PRN against it — a PRN
- * stands on its BOQ line, so that line stays.
+ * Take one component (an item) off a work order line, while the BOQ is
+ * being prepared or after it was sent back. A locked BOQ changes only
+ * through an amendment, and a PRN stands on its BOQ line, so that stays.
  */
 router.delete('/:id/line/:boqLineId', wrap(async (req, res) => {
   const boq = await loadBoq(req.params.id);
-  if (boq.status === 'SUBMITTED') throw conflict('This BOQ is with its approvers — it cannot change until they decide');
+  if (boq.status === 'LOCKED') throw conflict('This BOQ is locked — change it through an amendment');
+  if (boq.status === 'SUBMITTED') throw conflict('This BOQ is with its approvers — it cannot change until they approve it or send it back');
   await tx(async (conn) => {
     const bl = await one(
       `SELECT bl.*, i.name AS item_name FROM boq_lines bl JOIN items i ON i.id = bl.item_id

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { api, money, qtyRa, isRaText, today, ApiError, withBranch, plural } from '../../api';
+import { api, money, qtyRa, isRaText, today, ApiError, withBranch, plural, dmy, canWrite } from '../../api';
 import {
   useApi, Card, Field, Banner, Empty, useToast, ClientPicker, Loading,
 } from '../../components/ui';
@@ -11,8 +11,10 @@ import { downloadWoTemplate } from './woTemplate';
 /**
  * Creating a site is two steps because that is how it happens: agree
  * who the project belongs to, then load the work order the client
- * signed. Neither half is useful without the other, so nothing is
- * written until both are done.
+ * signed. A long work order takes days to type, so both steps are kept
+ * as a draft on the server as Planning types (saved on their own a
+ * moment after each change) and the draft becomes the site and its
+ * work order when it is created.
  *
  * A site that was created without its work order (?site=ID) opens
  * straight on step 2, and only the work order is saved.
@@ -64,6 +66,71 @@ export default function NewSite() {
   useEffect(() => {
     if (step === 2 && !lines.length && defaultUom) setLines([blankLine(defaultUom)]);
   }, [step, lines.length, defaultUom]);
+
+  /* ------------------------------------------------ the draft, kept as you type */
+  const mayDraft = canWrite('/work-orders/drafts');
+  const [draft, setDraft] = useState({ id: null, savedAt: null, state: 'idle' });
+  const [offer, setOffer] = useState(null);       // a draft found on opening a new site
+  const doneRef = useRef(false);
+  const lookedRef = useRef(false);
+  const applyDraft = (d) => {
+    setDraft({ id: d.id, savedAt: d.savedAt, state: 'saved' });
+    if (d.project) {
+      const { branch, ...rest } = d.project;
+      setP((x) => ({ ...x, ...rest }));
+      if (branch) setPickedBranch(String(branch));
+    }
+    if (d.clientWoNo) setP((x) => ({ ...x, clientWoNo: d.clientWoNo }));
+    if (d.lines?.length) setLines(d.lines);
+  };
+  useEffect(() => {
+    if (!mayDraft || lookedRef.current || (existingId && loadingExisting)) return;
+    lookedRef.current = true;
+    api.get(`/work-orders/drafts/current${existingId ? `?siteId=${existingId}` : ''}`)
+      .then((d) => { if (!d) return; if (existingId) applyDraft(d); else setOffer(d); })
+      .catch(() => {});
+  }, [mayDraft, existingId, loadingExisting]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typed = lines.some((l) => (l.description || '').trim()) || (!existingId && p.name.trim().length > 0);
+  useEffect(() => {
+    if (!mayDraft || offer || !typed || doneRef.current || existing?.workOrder) return undefined;
+    const t = setTimeout(async () => {
+      if (doneRef.current) return;
+      setDraft((d) => ({ ...d, state: 'saving' }));
+      try {
+        const d = await api.put('/work-orders/drafts', {
+          siteId: existingId || null,
+          clientWoNo: p.clientWoNo || null,
+          project: existingId ? null : { ...p, branch: pickedBranch || null },
+          lines: lines.map((l) => ({
+            description: l.description || '', uom: l.uom || '', qty: String(l.qty ?? ''),
+            supplyRate: String(l.supplyRate ?? ''), instRate: String(l.instRate ?? ''),
+          })),
+        });
+        if (!doneRef.current) setDraft({ id: d.id, savedAt: d.savedAt, state: 'saved' });
+      } catch {
+        setDraft((d) => ({ ...d, state: 'error' }));
+      }
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [lines, p, pickedBranch, offer, typed, mayDraft]); // eslint-disable-line react-hooks/exhaustive-deps
+  const discardDraft = async () => {
+    try { if (offer) await api.del(`/work-orders/drafts/${offer.id}`); } catch { /* it may be gone already */ }
+    setOffer(null);
+  };
+  const savedNote = !mayDraft ? null
+    : draft.state === 'saving' ? 'Saving the draft…'
+      : draft.state === 'error' ? 'Draft not saved — check the connection; it retries on your next change'
+        : draft.savedAt ? `Draft saved ${dmy(draft.savedAt)} ${new Date(draft.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+          : 'Your typing is kept as a draft as you go';
+  const offerBanner = offer && (
+    <div className="banner" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+      <span><b style={{ fontWeight: 600 }}>You have a draft</b> · {offer.project?.name || 'a new site'} · {plural((offer.lines || []).filter((l) => (l.description || '').trim()).length, 'line')} · saved {dmy(offer.savedAt)}</span>
+      <span style={{ display: 'flex', gap: 8 }}>
+        <button className="btn sm" onClick={discardDraft}>Start fresh</button>
+        <button className="btn sm pri" onClick={() => { applyDraft(offer); setOffer(null); if ((offer.lines || []).some((l) => (l.description || '').trim())) setStep(2); }}>Continue the draft</button>
+      </span>
+    </div>
+  );
 
   const set = (k) => (e) => setP((x) => ({ ...x, [k]: e.target.value }));
   // people are offered by the job they do: site logins run a site, the
@@ -134,6 +201,7 @@ export default function NewSite() {
     if (bad) return toast(`"${bad.description.slice(0, 40)}" needs a quantity (or RA) and a rate`, 'bad');
 
     setBusy(true);
+    doneRef.current = true;
     try {
       const site = existing || await api.post('/sites', {
         name: p.name.trim(), branchId, clientId: Number(p.clientId),
@@ -144,7 +212,7 @@ export default function NewSite() {
         team: p.team,
       });
       await api.post('/work-orders', {
-        siteId: site.id, clientWoNo: p.clientWoNo || undefined,
+        siteId: site.id, clientWoNo: p.clientWoNo || undefined, draftId: draft.id || undefined,
         woDate: (existing ? today() : p.startDate) || today(),
         lines: clean.map((l) => ({
           description: l.description.trim(), uom: l.uom,
@@ -157,6 +225,7 @@ export default function NewSite() {
       nav(`/sites/${site.id}`);
     } catch (e) {
       toast(e instanceof ApiError ? e.message : 'Could not save', 'bad');
+      doneRef.current = false;
       setBusy(false);
     }
   };
@@ -166,7 +235,7 @@ export default function NewSite() {
     return (
       <div className="page-body" style={{ paddingTop: 26 }}>
         <Empty title={`${existing.name} already has its work order`}>
-          It changes only through an amendment, from the BOQ.
+          Correct its lines from the site page until its BOQ is approved; after that it changes only through an amendment.
         </Empty>
       </div>
     );
@@ -177,9 +246,10 @@ export default function NewSite() {
     return (
       <>
         <PageHead back={{ to: '/sites', label: 'Sites' }} title="New site"
-          sub="Who the project belongs to, then the work order it runs on. Nothing is saved until both steps are done." />
+          sub="Who the project belongs to, then the work order it runs on. Everything you type is kept as a draft until the site is created." />
         <div className="page-body">
           <Steps step={1} />
+          {offerBanner}
           <section className="grid2">
             <Card className="pad" >
               <div className="row2">
@@ -315,10 +385,11 @@ export default function NewSite() {
     <>
       <PageHead back={existing ? { to: `/sites/${existing.id}`, label: existing.name } : { to: '/sites', label: 'Sites' }}
         title={existing ? 'Load the work order' : 'New site'}
-        sub={existing ? 'The client\'s work order for this site. It is locked once loaded; it changes only through an amendment.'
-          : 'Who the project belongs to, then the work order it runs on. Nothing is saved until both steps are done.'} />
+        sub={existing ? 'The client\'s work order for this site. It can be corrected until its BOQ is approved; after that it changes only through an amendment.'
+          : 'Who the project belongs to, then the work order it runs on. Everything you type is kept as a draft until the site is created.'} />
       <div className="page-body">
         {!existing && <Steps step={2} />}
+        {offerBanner}
         <div className="banner" style={{ justifyContent: 'space-between' }}>
           <span><b style={{ fontWeight: 600 }}>{who.split(' · ')[0]}</b> · {who.split(' · ').slice(1).join(' · ')}</span>
           {!existing && <button className="btn sm" style={{ background: 'var(--card)', borderColor: 'var(--line)' }} onClick={() => setStep(1)}>Edit the project</button>}
@@ -444,8 +515,9 @@ export default function NewSite() {
             </table>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, padding: '14px 20px', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13, color: 'var(--muted)' }}>
-              {plural(lines.filter((l) => l.description.trim()).length, 'line')} · supply {money(totals.supply)} · installation {money(totals.inst)}
+            <span style={{ fontSize: 13, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span>{plural(lines.filter((l) => l.description.trim()).length, 'line')} · supply {money(totals.supply)} · installation {money(totals.inst)}</span>
+              {savedNote && <span role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--red, #b42318)' : 'var(--muted)' }}>{savedNote}</span>}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span className="code" style={{ fontSize: 18, fontWeight: 600 }}>{money(totals.supply + totals.inst)}</span>

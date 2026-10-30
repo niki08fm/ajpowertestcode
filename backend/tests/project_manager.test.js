@@ -45,7 +45,7 @@ before(async () => {
   server = app.listen(0);
   base = `http://127.0.0.1:${server.address().port}/api`;
   await resetTransactional(pool);
-  const [[meera]] = await pool.query(`SELECT id FROM users WHERE email = 'meera@ajpower.test'`);
+  const [[meera]] = await pool.query(`SELECT id FROM users WHERE email = 'projectmanager@ajpower.test'`);
   PM = Number(meera.id);
 });
 after(async () => { if (server) server.close(); await pool.end(); });

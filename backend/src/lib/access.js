@@ -75,6 +75,8 @@ const WRITES = [
   [/^\/transfers\/\d+\/decide$/, [ROLES.SITE, ROLES.PM]],
   [/^\/transfers\/site\/\d+\/reorder$/, [ROLES.SITE, ROLES.PM]],
   [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE, ROLES.PM]],
+  // Choosing another source for an approved PRN belongs to Procurement.
+  [/^\/transfers$/, [ROLES.PROCUREMENT]],
   [/^\/(indents|consumption|expenses)(\/|$)/, [ROLES.SITE, ROLES.PM]],
 
   // store — and the sending site writes the challan for a transfer
