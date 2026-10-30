@@ -1,228 +1,332 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
-import { api, money, moneyShort, qty, qtyRa, dmy, plural, canWrite } from '../../api';
+import { api, money, qtyRa, canWrite } from '../../api';
 import {
-  useApi, Card, Loading, ErrorNote, Banner, Meter, Code, Status, Modal, Field, useToast, useDialog,
+  useApi, Card as OldCard, Loading, ErrorNote, Code, Modal, Field, useToast, useDialog,
 } from '../../components/ui';
+import { Btn, Card, Banner, Chips, Empty } from '../../components/proto';
+import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
 import { BoqHistory, AmendSheet } from './BoqAmend';
-import { describe, prepareBoq, readPins, writePins } from './board';
+import { prepareBoq } from './board';
+import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 
-const policyWords = (p) => (!p ? '—' : !p.overAllow ? 'Not allowed (hard stop)'
-  : Number(p.overPct) ? `Allowed, up to ${Number(p.overPct)}%` : 'Allowed, no ceiling');
+const STAGE = {
+  NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
+  DRAFT: ['BOQ being prepared', 'attention'], RETURNED: ['BOQ sent back', 'stopped'],
+  SUBMITTED: ['BOQ with approval', 'info'], LOCKED: ['Material moving', 'done'], AMEND: ['BOQ amendment due', 'stopped'],
+};
+const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
 /**
- * One site read end to end: who runs it, the work order it runs on,
- * the BOQ that prepares it, and what the site has asked for against it.
+ * One site (design/prototype: Site). Where it stands as a tag, the
+ * buttons for its documents, the material flow from the BOQ estimate to
+ * the bill (or, before the BOQ is approved, the four setting-up steps
+ * and what to do next), the PRNs, amendments, BOQ change log and
+ * activity log one click away, and the site's details.
  */
 export default function SiteDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
-  const { user, board } = useApp();
-  const { data: site, error, loading, reload } = useApi(`/sites/${id}`, [id]);
-  const { data: prog, reload: reloadProg } = useApi(`/progress/site/${id}`, [id]);
-  const [woOpen, setWoOpen] = useState(false);
-  const [sheet, setSheet] = useState(false);
-  const [amend, setAmend] = useState(false);
-  const [history, setHistory] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [pins, setPins] = useState(() => readPins(user.id));
+  const { user } = useApp();
+  const { data: site, error, reload } = useApi(`/sites/${id}`, [id]);
+  const ov = useApi(`/sites/${id}/overview`, [id]);
+  const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet | prn | amend | boqlog | log
+  const [team, setTeam] = useState(false);
+  const plan = user.department === 'Planning';
+  const refresh = () => { reload(); ov.reload(); };
 
-  if (loading && !site) return <Loading />;
-  if (error) return <div className="page-body"><ErrorNote error={error} onRetry={reload} /></div>;
+  if (error || ov.error) return <div className="page-body"><ErrorNote error={error || ov.error} onRetry={refresh} /></div>;
+  if (!site || !ov.data) return <div className="page-body"><Loading what="the site" /></div>;
+  const o = ov.data; const x = site; const b = o.boq; const wo = x.workOrder;
+  const canTeam = plan || (user.department === 'General Manager' && x.gm?.id === user.id);
+  const status = b?.status;
+  const open = (k) => setSheet(k);
+  const prepare = async () => { try { await prepareBoq(x, nav); } catch (e) { toast(e.message, 'bad'); } };
+  const finish = () => (b ? nav(`/boq?open=${b.id}`) : prepare());
+  const m = (v) => (o.seesMoney ? M(v) : '');
+  const total = x.targetCompletion && x.startDate ? Math.max(1, days(x.startDate, x.targetCompletion)) : 0;
+  const today = todayIso();
+  const gone = total ? Math.max(0, Math.min(total, days(x.startDate, today))) : 0;
 
-  const boq = prog?.boq;
-  // the board's copy of the site knows where its BOQ is with the approvers
-  const d = describe(board.sites.find((x) => x.id === site.id) || site);
-  const pinned = pins.includes(site.id);
-  const togglePin = () => {
-    const next = pinned ? pins.filter((x) => x !== site.id) : [...pins, site.id];
-    setPins(next);
-    writePins(user.id, next);
-    toast(pinned ? 'Taken off My desk' : 'Pinned to My desk', 'ok');
-  };
-
-  const primary = d.k === 'NOWO' ? ['Load the work order', () => nav(`/sites/new?site=${site.id}`)]
-    : d.k === 'NOBOQ' ? ['Prepare BOQ', () => prepareBoq(site, nav).catch((e) => toast(e.message, 'bad'))]
-      : ['Open BOQ', () => setSheet(true)];
-  const itemLines = prog?.lines?.length || 0;
+  const stages = [
+    { t: 'BOQ estimate', c: 'var(--c1)', p: 'Locked', raw: true, s: o.seesMoney && o.money.est ? `${m(o.money.est)} of ${m(o.money.contract)} contract` : (b?.docNo || ''), bar: 100 },
+    { t: 'Indented', c: 'var(--c2)', p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
+    { t: 'Received at site', c: 'var(--c3)', p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
+    { t: 'Consumed', c: 'var(--c4)', p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
+    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)} · against what was indented` : 'against what was indented', bar: o.pct.billed },
+  ];
+  const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
+  const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
+  const ap = o.approval; const back = ap?.returned;
+  const steps = [
+    { t: 'Work order', c: 'var(--c1)', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
+      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ' · can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
+      bar: wo ? 100 : o.draft ? 40 : 0, tone: wo ? 'done' : 'now' },
+    { t: 'BOQ prepared', c: 'var(--c2)', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
+      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ' · sent back' : status === 'DRAFT' ? ' · draft' : ''}` : 'items and estimate for each line',
+      bar: wo ? pct(ready, n) : 0, tone: status === 'SUBMITTED' ? 'done' : wo ? 'now' : '' },
+    { t: 'Approval', c: 'var(--c3)', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
+      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} · ${D(back.at)}` : '') : 'GM first, then Management',
+      bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
+    { t: 'Live', c: 'var(--brand)', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
+  ];
+  const next = !wo ? (o.draft ? 'Finish the work order — the draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
+    : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
+      : o.stage === 'DRAFT' ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.`
+        : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
+          : `Nothing for Planning to do — it is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
 
   return (
     <>
-      <PageHead back={{ to: '/sites', label: 'Sites' }} title={site.name}
-        sub={`${site.code} · ${site.client?.name || 'no client'} · ${site.branch.name}`}
-        actions={(
-          <>
-            <button className="btn" onClick={togglePin} title="Pin to My desk"
-              style={pinned ? { color: 'var(--st-attn)' } : undefined}>
-              <Icon name="star" size={15} style={pinned ? { fill: 'currentColor' } : undefined} />
-              {pinned ? 'Pinned' : 'Pin'}
-            </button>
-            {canWrite(`/sites/${site.id}`) && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-            {site.workOrder && (
-              <button className="btn" onClick={() => setWoOpen((v) => !v)} aria-expanded={woOpen}>
-                {woOpen ? 'Hide work order' : 'View work order'}
-              </button>
-            )}
-            {(d.k !== 'NOWO' || canWrite('/work-orders')) && (
-              <button className="btn pri" onClick={primary[1]}>{primary[0]}</button>
-            )}
-          </>
-        )} />
-
+      <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
+        sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`} />
       <div className="page-body">
-        {d.k === 'AMEND' && (
-          <Banner kind="warn"
-            action={canWrite(`/boq/${boq?.id}/amendments`) && (
-              <button className="btn sm" onClick={() => setAmend(true)}>Record the amendment</button>
-            )}>
-            <b>PRNs have gone past the estimate on {plural(site.boq.overLines, 'line')}, {Number(site.boq.worstOverPct).toFixed(1)}% at the worst line.</b>{' '}
-            A variation quantity has to be recorded before the estimate reads true again.
-          </Banner>
+        <div className="gap">
+          <span className={`tag ${STAGE[o.stage][1]}`}>{STAGE[o.stage][0]}</span>
+          <span className="sp" style={{ flex: 1 }} />
+          {wo ? <Btn icon="list" onClick={() => open('wo')}>Work order</Btn> : null}
+          {wo && b ? <Btn icon="grid" onClick={() => open('boq')}>BOQ</Btn> : null}
+          {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order (draft)' : 'Enter the work order'}</Btn> : null}
+          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : 'Finish the BOQ'}</Btn> : null}
+          {plan && live ? <Btn onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
+          {canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}
+        </div>
+
+        {live ? (
+          <div className="flow" role="list" aria-label="Material progress">
+            {stages.map((st, i) => (
+              <div key={i} className="fl" role="listitem">
+                <span className="t"><i style={{ background: st.c }} />{st.t}</span>
+                <span className="p">{st.raw ? <span style={{ fontSize: '22px' }}>{st.p}</span> : <>{st.p}%<small>{st.u}</small></>}</span>
+                <span className="s">{st.s}</span>
+                <span className="bar"><i style={{ width: `${Math.min(100, st.bar)}%`, background: st.c }} /></span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <>
+            <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+              {steps.map((st, i) => (
+                <div key={i} className="fl" role="listitem">
+                  <span className="t"><i style={{ background: st.tone === 'bad' ? 'var(--red)' : st.c }} />{`Step ${i + 1} · ${st.t}`}</span>
+                  <span className="p" style={{ fontSize: '24px', color: st.tone === 'bad' ? 'var(--st-stop)' : '' }}>{st.p}</span>
+                  <span className="s">{st.s}</span>
+                  <span className="bar"><i style={{ width: `${st.bar}%`, background: st.c }} /></span>
+                </div>
+              ))}
+            </div>
+            <Banner tone={o.stage === 'RETURNED' ? 'bad' : 'info'}><b>Next:</b> {next}{back && back.note ? <> <span>“{back.note}”</span></> : null}</Banner>
+          </>
         )}
 
-        {woOpen && site.workOrder && <WorkOrderLines siteId={site.id} onChanged={() => { reload(); reloadProg(); }} />}
+        <div className="gap">
+          {[['prn', 'clip', 'PRNs', o.counts.prns], ['amend', 'list', 'Amendments', o.counts.amendments],
+            ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges], ['log', 'clock', 'Activity log', null]].map(([k, ic, l, c]) => (
+            <Btn key={k} icon={ic} onClick={() => open(k)}>{l}{c != null ? <> <span className="muted mono">{c}</span></> : null}</Btn>
+          ))}
+        </div>
 
-        <section className="cols">
-          <Card className="pad">
-            <h3 style={{ fontSize: 19, marginBottom: 10 }}>The project</h3>
-            <div className="facts">
-              <div><span>Client</span><span>{site.client?.name || '—'}</span></div>
-              <div><span>Project engineer</span><span>{site.head?.name || '—'}<small>Runs the site day to day</small></span></div>
-              <div><span>Project manager</span><span>{site.pm?.name || 'Not named yet'}<small>{site.pm
-                ? 'Oversees the project and approves its PRNs'
-                : 'Until one is named, PRNs go to the GM and then Management'}</small></span></div>
-              <div><span>Site store keeper</span><span>{site.keeper?.name || '—'}<small>Receives deliveries and issues material</small></span></div>
-              <div><span>General manager</span><span>{site.gm?.name || '—'}<small>Signs level 1 on BOQs and bills, and on the project manager's own PRNs</small></span></div>
-              <div>
-                <span>Site team</span>
-                <span>{site.team?.length ? site.team.map((t) => t.name).join(', ') : 'Nobody added'}
-                  <small>Can raise PRNs and expense claims here</small></span>
-              </div>
-              <div><span>Period</span><span>{dmy(site.startDate)} to {site.targetCompletion ? dmy(site.targetCompletion) : 'open'}</span></div>
-              <div><span>Location</span><span>{site.location || '—'}</span></div>
-              <div><span>Billing address</span><span>{site.billingAddress || '—'}<small>Printed on every RA bill</small></span></div>
-            </div>
+        <div>
+          <Card title="Site details">
+            <dl className="dl two">
+              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`their WO ${wo?.clientWoNo || '—'} · ours ${wo?.docNo || '—'}`}</small></dd>
+              <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
+              {x.billingAddress ? <><dt>Billing address</dt><dd>{x.billingAddress}</dd></> : null}
+              <dt>Dates</dt>
+              <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
+                {total ? <>
+                  <span className="bar" style={{ margin: '6px 0 2px' }}><i style={{ width: `${pct(gone, total)}%` }} /></span>
+                  <small>{String(x.startDate).slice(0, 10) > today ? `starts in ${days(today, x.startDate)} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
+                </> : null}
+              </dd>
+              {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{`${n} work-order lines`}</small></dd></> : null}
+              <dt>General manager</dt><dd>{x.gm?.name || '—'}<small>signs level 1</small></dd>
+              <dt>Project manager</dt><dd>{x.pm ? x.pm.name : 'None'}<small>{x.pm ? 'approves site PRNs alone' : 'PRNs go GM then Management'}</small></dd>
+              <dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd>
+              <dt>Store keeper</dt><dd>{x.keeper ? x.keeper.name : 'Not named'}</dd>
+              <dt>Site team</dt>
+              <dd><div className="gap" style={{ gap: '6px' }}>
+                {x.team.length ? x.team.map((u) => <span key={u.id} className="tag info">{u.name}</span>) : <span className="muted">Nobody yet</span>}
+              </div></dd>
+            </dl>
           </Card>
-
-          <Card className="pad">
-            <h3 style={{ fontSize: 19, marginBottom: 14 }}>Work order and BOQ</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-              <div className="stat"><div className="n">{site.workOrder ? moneyShort(site.workOrder.value) : '—'}</div><div className="l">work order value</div></div>
-              <div className="stat"><div className="n">{site.workOrder?.lineCount ?? '—'}</div><div className="l">work order lines</div></div>
-              <div className="stat"><div className="n">{boq ? itemLines : '—'}</div><div className="l">BOQ item lines</div></div>
-              <div className="stat"><div className="n" style={{ fontFamily: 'var(--font-mono)', fontSize: 15, paddingTop: 5 }}>{site.workOrder?.clientWoNo || site.workOrder?.docNo || '—'}</div><div className="l">client WO no.</div></div>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '16px 0 12px', flexWrap: 'wrap' }}>
-              <Status tone={d.tone} label={d.label} hint={d.hint} />
-              <span style={{ fontSize: 13, color: 'var(--muted)' }}>{d.hint}</span>
-            </div>
-            {site.boq && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 14 }}>
-                <Meter value={site.boq.prepared} max={site.boq.ofLines} label="Work order lines prepared" />
-                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {site.boq.prepared} of {site.boq.ofLines} work order lines prepared
-                </span>
-              </div>
-            )}
-            <div className="note-tint"><b>Past the estimate on a PRN:</b> {boq?.status === 'LOCKED' || boq?.status === 'SUBMITTED' ? policyWords(boq.policy) : 'set when the BOQ is sent'}</div>
-          </Card>
-        </section>
-
-        <Card>
-          <header>
-            <div>
-              <h3>Requested on PRNs, against the BOQ</h3>
-              <p>What has been asked for, and how much of it went past the estimate. Quantities only.</p>
-            </div>
-            <div className="sp" />
-            {boq && <button className="btn sm" onClick={() => setHistory(true)}><Icon name="history" size={14} />History</button>}
-          </header>
-          {prog?.lines?.length && boq?.status === 'LOCKED' ? (
-            <>
-              <div className="tw">
-                <table style={{ minWidth: 820 }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: 60 }}>Sl no</th><th>Item</th><th style={{ width: 70 }}>Unit</th>
-                      <th className="rt">BOQ qty</th><th className="rt">Estimate</th>
-                      <th style={{ width: '26%' }}>Requested</th><th className="rt">Variation</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {prog.lines.map((l) => {
-                      const est = Number(l.effective_est) || 0;
-                      const req = Number(l.committed_qty ?? l.approved_qty) || 0;
-                      const over = Number(l.over_qty) > 0;
-                      const top = Math.max(est, req) * 1.05 || 1;
-                      return (
-                        <tr key={l.sno} className={over ? 'over' : ''}>
-                          <td className="mono">{l.sno}</td>
-                          <td>{l.item_name}<small className="code" style={{ fontSize: 10.5 }}>{l.item_code}</small></td>
-                          <td style={{ color: 'var(--muted)' }}>{l.uom}</td>
-                          <td className="rt mono">{qtyRa(l.boq_qty)}</td>
-                          <td className="rt mono">
-                            {qtyRa(est, Number(l.boq_qty) === 0)}
-                            {Number(l.var_qty) > 0 && <small style={{ color: 'var(--brand)' }}>incl. +{qty(l.var_qty)} amended</small>}
-                          </td>
-                          <td>
-                            <div className="overbar">
-                              <span className="trk">
-                                <i className={over ? 'r' : ''} style={{ width: `${(req / top) * 100}%` }} />
-                                <em style={{ left: `${(est / top) * 100}%` }} />
-                              </span>
-                              <span>{qty(req)}</span>
-                            </div>
-                          </td>
-                          <td className="rt mono" style={{ color: over ? 'var(--red)' : 'var(--muted)' }}>
-                            {over ? `▲ ${qty(l.over_qty)} · ${Number(l.over_pct_actual).toFixed(1)}%` : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div style={{ padding: '10px 20px', fontSize: 12, color: 'var(--muted)', borderTop: '1px solid var(--line-2)' }}>
-                Black tick: the estimate. Red: past it.
-              </div>
-            </>
-          ) : (
-            <div className="empty left" style={{ borderTop: '1px solid var(--line-2)' }}>
-              {!site.workOrder ? 'A site runs on its work order. Load it to get started.'
-                : 'Nothing to measure until the BOQ is approved and the site raises PRNs.'}
-            </div>
-          )}
-        </Card>
+        </div>
       </div>
 
-      {sheet && boq && (
-        <BoqSheet boqId={boq.id} onClose={() => { setSheet(false); reload(); reloadProg(); }}
-          onHistory={() => setHistory(true)}
-          onAmend={() => { setSheet(false); setAmend(true); }} />
+      {sheet === 'wo' && (
+        <Modal full title={`Work order · ${x.name}`} sub={`${wo.clientWoNo || wo.docNo} · the client’s lines`} onClose={() => setSheet(null)}>
+          <WorkOrderLines siteId={x.id} onChanged={refresh} />
+        </Modal>
       )}
-      {amend && boq && (
-        <AmendSheet boqId={boq.id} onClose={() => setAmend(false)} onDone={() => { reload(); reloadProg(); }} />
+      {sheet === 'boq' && b && (
+        <BoqSheet boqId={b.id} onClose={() => { setSheet(null); refresh(); }}
+          onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
       )}
-      {history && boq && <BoqHistory boqId={boq.id} onClose={() => setHistory(false)} />}
-      {editing && (
-        <EditSite site={site} onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); reload(); }} />
+      {sheet === 'amendSheet' && b && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
+      {sheet === 'boqlog' && b && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
+      {sheet === 'boqlog' && !b && (
+        <Modal title={`BOQ change log · ${x.name}`} onClose={() => setSheet(null)}><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></Modal>
       )}
+      {sheet === 'prn' && <PrnsSheet site={x} plan={plan} onClose={() => setSheet(null)} />}
+      {sheet === 'amend' && <AmendmentsSheet site={x} boqId={b?.id} onClose={() => setSheet(null)} />}
+      {sheet === 'log' && <ActivitySheet site={x} onClose={() => setSheet(null)} />}
+      {team && <TeamModal site={x} plan={plan} onClose={() => setTeam(false)} onSaved={() => { setTeam(false); refresh(); }} />}
     </>
   );
 }
 
-/**
- * The work order as the client issued it, folded open on the page:
- * every line, its quantity and rates, and the totals. Planning can add,
- * correct or take off a line while the BOQ is being prepared or after it
- * was sent back; once the BOQ goes for approval, and after it is locked,
- * the work order is read-only (a locked one changes by amendment).
- */
+/** Every PRN raised for the site, open ones first; a click opens it. */
+function PrnsSheet({ site, plan, onClose }) {
+  const nav = useNavigate();
+  const r = useApi(`/indents?siteId=${site.id}`, [site.id]);
+  const [f, setF] = useState('open');
+  const all = r.data?.indents || [];
+  const got = (p) => (Number(p.asked_qty) ? Math.round((Number(p.got_qty) / Number(p.asked_qty)) * 100) : 0);
+  const isOpen = (p) => p.status !== 'APPROVED' || got(p) < 100;
+  const kinds = [['open', 'Open', isOpen], ['over', 'Past the estimate', (p) => Number(p.over_lines) > 0], ['all', 'All', () => true]];
+  const pick = kinds.find((k) => k[0] === f)[2];
+  const today = todayIso();
+  const st = (p) => {
+    if (p.status === 'SUBMITTED') return [`With ${p.waiting_on === 'PM' ? p.pm_name || 'the PM' : p.waiting_on === 'GM' ? p.gm_name || 'the GM' : 'Management'}`, 'neutral'];
+    if (p.status === 'RETURNED') return ['Sent back', 'stopped'];
+    const n = got(p);
+    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved · nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
+  };
+  const rows = all.filter(pick).map((p) => ({
+    id: p.doc_no, by: p.raised_by_name, raised: D(p.indent_date || p.created_at), _s_raised: String(p.indent_date || p.created_at).slice(0, 10),
+    need: D(p.needed_by), needSub: p.status === 'APPROVED' && got(p) < 100 && String(p.needed_by).slice(0, 10) < today ? `${days(p.needed_by, today)} days late` : '',
+    _s_need: String(p.needed_by).slice(0, 10),
+    rcv: [got(p), `${num(p.got_qty)} of ${num(p.asked_qty)} received`], st1: st(p), _key: p.id,
+    onClick: () => nav(`/indents/${p.id}`),
+  }));
+  return (
+    <Modal full title={`PRNs · ${site.name}`} onClose={onClose}
+      sub={plan ? 'Where each PRN stands: needed by, and how much has arrived. Click one to open it.' : 'Every PRN raised for this site. Click one to open it.'}>
+      <Chips items={kinds.map(([k, l, fn]) => ({ label: l, n: all.filter(fn).length, on: f === k, go: () => setF(k) }))} />
+      {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the PRNs" /> : (
+        <div className="card">
+          <DataTable minw={640} empty="No PRNs here." rows={rows} cols={[
+            { k: 'id', label: 'PRN', kind: 'code', sub: 'by' }, { k: 'raised', label: 'Raised' },
+            { k: 'need', label: 'Needed by', sub: 'needSub' }, { k: 'rcv', label: 'Received', kind: 'bar' },
+            { k: 'st1', label: 'Status', kind: 'tag' }]} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** Every change to the BOQ after it was approved, before → after. */
+function AmendmentsSheet({ site, boqId, onClose }) {
+  const r = useApi(boqId ? `/boq/${boqId}/amendments` : null, [boqId]);
+  const list = r.data || [];
+  return (
+    <Modal full title={`Amendments · ${site.name}`} sub="Every change to the BOQ after it was approved, before → after" onClose={onClose}>
+      {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty>
+        : r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the amendments" />
+          : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was approved.</Empty></Card>
+            : list.map((a) => (
+              <Card key={a.id} title={a.reason} sub={`${a.by || '—'} · ${D(a.at, true)}`} flush>
+                <DataTable minw={640} rows={a.lines.map((l, i) => ({
+                  line: l.kind === 'WO_LINE' ? `Line ${l.sno} · ${l.description}` : `${l.itemCode} · ${l.itemName}`,
+                  from: l.from != null ? `${num(l.from)} ${l.uom || ''}` : '—', to: l.to != null ? `${num(l.to)} ${l.uom || ''}` : '—',
+                  by: `+${num(l.qty)}`, _key: i,
+                }))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
+              </Card>
+            ))}
+    </Modal>
+  );
+}
+
+/** Everything that happened on this site, newest first. Read-only. */
+function ActivitySheet({ site, onClose }) {
+  const r = useApi(`/sites/${site.id}/log`, [site.id]);
+  const rows = (r.data || []).map((l) => ({
+    at: D(l.at), _s_at: String(l.at), area: [l.area, AREA_TONE[l.area] || 'neutral'], doc: l.doc || '—', what: l.what,
+    note: l.note ? `“${l.note}”` : '', by: l.by || 'System', _key: l.id,
+  }));
+  return (
+    <Modal full title={`Activity log · ${site.name}`} sub="Everything that happened on this site, newest first. Read-only." onClose={onClose}>
+      {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the log" /> : (
+        <div className="card">
+          <DataTable filters={['area']} minw={760} empty="Nothing has happened on this site yet." rows={rows} cols={[
+            { k: 'at', label: 'When' }, { k: 'area', label: 'Area', kind: 'tag' }, { k: 'doc', label: 'Document', kind: 'code' },
+            { k: 'what', label: 'What happened', sub: 'note' }, { k: 'by', label: 'By' }]} />
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+/** Change the team: anyone, by Planning; the reason goes into the site's history. */
+function TeamModal({ site, plan, onClose, onSaved }) {
+  const toast = useToast();
+  const { users } = useApp();
+  const was = {
+    gmUserId: String(site.gm?.id || ''), pmUserId: String(site.pm?.id || ''),
+    headUserId: String(site.head?.id || ''), keeperUserId: String(site.keeper?.id || ''),
+    team: site.team.map((u) => u.id),
+  };
+  const [f, setF] = useState({ ...was, why: '' });
+  const [busy, setBusy] = useState(false);
+  const of = (...d) => users.filter((u) => d.includes(u.department));
+  const siteUsers = of('Site');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const changed = ['gmUserId', 'pmUserId', 'headUserId', 'keeperUserId'].filter((k) => f[k] !== was[k]);
+  const teamChanged = [...f.team].sort().join() !== [...was.team].sort().join();
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body = { reason: f.why.trim() };
+      changed.forEach((k) => { body[k] = Number(f[k]); });
+      if (teamChanged) body.team = f.team;
+      await api.patch(`/sites/${site.id}`, body);
+      toast('The team is changed.', 'ok');
+      onSaved();
+    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
+  };
+  const sel = (k, list, blank) => (
+    <select className="inp" value={f[k]} onChange={set(k)} disabled={k === 'gmUserId' && !plan}>
+      {blank && !was[k] ? <option value="">{blank}</option> : null}
+      {list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+    </select>
+  );
+  return (
+    <Modal title="Change the team" onClose={onClose}
+      sub={plan ? 'Planning can change anyone. The reason goes into the site’s history.' : 'As the GM you can change the engineer, PM, keeper and team. Only Planning can change the GM.'}
+      footer={<>
+        <span className="sp" />
+        <Btn onClick={onClose}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || (!changed.length && !teamChanged) || f.why.trim().length < 4} onClick={save}>Save the change</Btn>
+      </>}>
+      <div className="form">
+        <Field label="General manager" hint={plan ? '' : 'Only Planning can change this'}>{sel('gmUserId', of('General Manager', 'Management'))}</Field>
+        <Field label="Project manager">{sel('pmUserId', of('Project Manager'), 'No PM')}</Field>
+        <Field label="Project engineer">{sel('headUserId', siteUsers, 'Not named')}</Field>
+        <Field label="Site store keeper">{sel('keeperUserId', siteUsers, 'Not named')}</Field>
+      </div>
+      <div style={{ margin: '12px 0' }}>
+        <span className="lbl">Site team</span>
+        <div className="gap" style={{ marginTop: '6px', gap: '6px' }}>
+          {siteUsers.map((u) => {
+            const on = f.team.includes(u.id);
+            return (
+              <button key={u.id} type="button" className="btn toggle" aria-pressed={on ? 'true' : 'false'}
+                onClick={() => setF({ ...f, team: on ? f.team.filter((t) => t !== u.id) : f.team.concat([u.id]) })}>{u.name}</button>
+            );
+          })}
+        </div>
+      </div>
+      <Field label="Why the change (required — it goes into the site’s history)">
+        <textarea className="inp" rows={2} value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} />
+      </Field>
+    </Modal>
+  );
+}
+
 function WorkOrderLines({ siteId, onChanged }) {
   const { data: wo, error, loading, reload } = useApi(`/work-orders/site/${siteId}`, [siteId]);
   const toast = useToast();
@@ -246,7 +350,7 @@ function WorkOrderLines({ siteId, onChanged }) {
   };
 
   return (
-    <Card>
+    <OldCard>
       <header>
         <h3>Work order {wo ? (wo.clientWoNo || wo.docNo) : ''}</h3>
         <div className="sp" />
@@ -303,7 +407,7 @@ function WorkOrderLines({ siteId, onChanged }) {
         </div>
       )}
       {editing && <EditWoLine line={editing} woId={wo?.id} onClose={() => setEditing(null)} onSaved={saved} />}
-    </Card>
+    </OldCard>
   );
 }
 
@@ -378,90 +482,3 @@ function EditWoLine({ line, woId, onClose, onSaved }) {
  * order cannot change here; everything that can is on this form, and
  * a reason is asked for, which goes into the site's audit trail.
  */
-function EditSite({ site, onClose, onSaved }) {
-  const toast = useToast();
-  const { users } = useApp();
-  const was = {
-    headUserId: String(site.head?.id || ''), pmUserId: String(site.pm?.id || ''),
-    keeperUserId: String(site.keeper?.id || ''),
-    targetCompletion: (site.targetCompletion || '').slice(0, 10),
-    location: site.location || '', billingAddress: site.billingAddress || '',
-  };
-  const [f, setF] = useState({ ...was, reason: '' });
-  const [busy, setBusy] = useState(false);
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const LABEL = {
-    headUserId: 'Project engineer', pmUserId: 'Project manager', keeperUserId: 'Site store keeper',
-    targetCompletion: 'Target completion',
-    location: 'Location', billingAddress: 'Billing address',
-  };
-  const diff = Object.keys(LABEL).filter((k) => f[k] !== was[k]);
-  const same = f.headUserId && f.headUserId === f.keeperUserId;
-  const early = f.targetCompletion && site.startDate && f.targetCompletion < String(site.startDate).slice(0, 10);
-  const ready = diff.length && f.reason.trim().length >= 4 && !same && !early && !busy;
-  const onSite = users.filter((u) => u.department === 'Site');
-  const siteUsers = onSite.length ? onSite : users;
-  const pms = users.filter((u) => u.department === 'Project Manager');
-  const changed = (k) => (diff.includes(k) ? { borderColor: 'var(--brand)' } : undefined);
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      const body = { reason: f.reason.trim() };
-      for (const k of diff) {
-        body[k] = k.endsWith('UserId') ? Number(f[k]) : (f[k] || undefined);
-      }
-      await api.patch(`/sites/${site.id}`, body);
-      toast(`${site.name} updated`, 'ok');
-      onSaved();
-    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
-  };
-
-  return (
-    <Modal title={`Edit ${site.name}`} sub={`${site.code} · the client, branch and work order cannot change here`}
-      onClose={onClose}
-      footer={<>
-        <button className="btn" onClick={onClose}>Go back</button>
-        <button className="btn pri" disabled={!ready} onClick={save}>{busy ? 'Saving…' : 'Save changes'}</button>
-      </>}>
-      <div className="row2">
-        <Field label="Project engineer">
-          <select className="inp" value={f.headUserId} onChange={set('headUserId')} style={changed('headUserId')}>
-            {siteUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Project manager">
-          <select className="inp" value={f.pmUserId} onChange={set('pmUserId')} style={changed('pmUserId')}>
-            {/* a site that has one keeps one: it moves to someone else, it is not dropped */}
-            {!was.pmUserId && <option value="">— not named yet —</option>}
-            {pms.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Site store keeper">
-          <select className="inp" value={f.keeperUserId} onChange={set('keeperUserId')} style={changed('keeperUserId')}>
-            {siteUsers.filter((u) => String(u.id) !== f.headUserId || String(u.id) === was.keeperUserId)
-              .map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Target completion" hint={early ? 'Cannot be before the start date' : undefined} bad={early}>
-          <input className="inp" type="date" value={f.targetCompletion} onChange={set('targetCompletion')} style={changed('targetCompletion')} />
-        </Field>
-        <Field label="Location">
-          <input className="inp" value={f.location} onChange={set('location')} style={changed('location')} />
-        </Field>
-      </div>
-      <Field label="Billing address">
-        <input className="inp" value={f.billingAddress} onChange={set('billingAddress')} style={changed('billingAddress')} />
-      </Field>
-      <Field label="Why the change (required, it goes into the site's history)">
-        <textarea className="inp" rows={2} value={f.reason} onChange={set('reason')}
-          placeholder="e.g. Client moved handover by three weeks" />
-      </Field>
-      <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-        {!diff.length ? 'Change a field to save.'
-          : same ? 'The project engineer and the store keeper must be different people.'
-            : `${plural(diff.length, 'change')}: ${diff.map((k) => LABEL[k]).join(', ')}.${f.reason.trim().length < 4 ? ' Add a reason to save.' : ''}`}
-      </div>
-    </Modal>
-  );
-}

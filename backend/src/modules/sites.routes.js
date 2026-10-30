@@ -86,6 +86,101 @@ router.get('/',
   })
 );
 
+/**
+ * The site page (design/prototype: Site): where the site stands, the
+ * material flow from estimate to bill, the BOQ's approval, and how many
+ * PRNs, amendments, BOQ changes and log entries there are. Money only
+ * for the logins that see contract values; everyone else gets shares.
+ */
+const SEES_CONTRACT = [ROLES.MANAGEMENT, ROLES.GM, ROLES.PLANNING, ROLES.BILLING];
+router.get('/:id/overview', wrap(async (req, res) => {
+  const site = await one(
+    `SELECT s.id, wo.id AS wo_id, b.id AS boq_id, b.status AS boq_status, v.state AS boq_state,
+            v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct
+       FROM sites s
+       LEFT JOIN work_orders wo ON wo.site_id = s.id
+       LEFT JOIN boqs b ON b.work_order_id = wo.id
+       LEFT JOIN v_boq_status v ON v.boq_id = b.id
+      WHERE s.id = ? AND s.site_type = 'SITE'`, [req.params.id]);
+  if (!site) throw notFound('No such site');
+  const sid = Number(site.id);
+  const N = (x) => Number(x) || 0;
+  const [money, flow, cons, draft, counts] = await Promise.all([
+    one(`SELECT SUM(original_value) AS contract, SUM(contract_value) AS est,
+                SUM(LEAST(indented_qty, boq_qty) * rate) AS ind, SUM(billed_value) AS billed
+           FROM v_billing_line WHERE site_id = ?`, [sid]),
+    one(`SELECT SUM(f.indented_qty) AS indented, SUM(f.at_site_qty) AS at_site
+           FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
+          WHERE i.site_id = ? AND i.status = 'APPROVED' AND i.kind = 'DEMAND'`, [sid]),
+    one(`SELECT SUM(consumed_qty) AS consumed FROM v_site_consumption WHERE site_id = ?`, [sid]),
+    one(`SELECT id, JSON_LENGTH(lines_json) AS n, updated_at FROM work_order_drafts WHERE site_id = ? ORDER BY id DESC LIMIT 1`, [sid]),
+    one(`SELECT
+           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind = 'DEMAND' AND status <> 'DRAFT') AS prns,
+           (SELECT COUNT(*) FROM boq_amendments WHERE boq_id = ?) AS amendments,
+           (SELECT COUNT(*) FROM audit_log WHERE entity = 'BOQ' AND entity_id = ?) AS boq_changes`,
+    [sid, site.boq_id || 0, site.boq_id || 0]),
+  ]);
+  const approval = site.boq_id ? await require('../lib/approvals').trail('BOQ', site.boq_id, req.user?.id) : null;
+  const stage = !site.wo_id ? 'NOWO' : !site.boq_id ? 'NOBOQ'
+    : site.boq_state === 'AMENDMENT_DUE' ? 'AMEND'
+      : site.boq_status === 'LOCKED' ? 'LOCKED'
+        : site.boq_status === 'SUBMITTED' ? 'SUBMITTED'
+          : approval?.status === 'RETURNED' ? 'RETURNED' : 'DRAFT';
+  // received and consumed follow the PRNs' quantities; their value is the
+  // indented value in the same proportion
+  const ind = N(money?.ind);
+  const rxShare = N(flow?.indented) ? Math.min(1, N(flow.at_site) / N(flow.indented)) : 0;
+  const consShare = N(flow?.at_site) ? Math.min(1, N(cons?.consumed) / N(flow.at_site)) : 0;
+  const rx = ind * rxShare; const consumed = rx * consShare;
+  const sees = SEES_CONTRACT.includes(req.user?.department);
+  const v = (x) => (sees ? Math.round(x * 100) / 100 : null);
+  const returned = approval?.events?.filter((e) => e.action === 'RETURNED').pop() || null;
+  res.json({
+    stage,
+    boq: site.boq_id ? {
+      id: site.boq_id, status: site.boq_status, prepared: N(site.prepared_count), ofLines: N(site.wo_line_count),
+      overLines: N(site.over_line_count), worstOverPct: N(site.worst_over_pct),
+    } : null,
+    approval: approval ? {
+      status: approval.status, level: approval.level, levels: approval.levels, waitingOnNames: approval.waitingOnNames,
+      returned: returned ? { by: returned.by, at: returned.at, note: returned.note } : null,
+    } : null,
+    draft: draft ? { id: draft.id, lines: N(draft.n), at: draft.updated_at } : null,
+    seesMoney: sees,
+    money: { contract: v(N(money?.contract)), est: v(N(money?.est)), ind: v(ind), rx: v(rx), consumed: v(consumed), billed: v(N(money?.billed)) },
+    // shares, for every login
+    pct: {
+      ind: N(money?.est) ? Math.round((ind / N(money.est)) * 100) : 0,
+      rx: Math.round(rxShare * 100),
+      consumed: Math.round(consShare * 100),
+      billed: ind ? Math.round((N(money?.billed) / ind) * 100) : 0,
+    },
+    counts: { prns: N(counts.prns), amendments: N(counts.amendments), boqChanges: N(counts.boq_changes) },
+  });
+}));
+
+/** Everything that happened on a site, newest first, from the audit log. */
+router.get('/:id/log', wrap(async (req, res) => {
+  const sid = Number(req.params.id);
+  const rows = await many(
+    `SELECT a.id, a.entity, a.doc_no, a.action, a.detail, a.created_at, u.name AS by_name
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+      WHERE (a.entity = 'SITE' AND a.entity_id = ?)
+         OR (a.entity IN ('WO', 'WO_DRAFT') AND a.entity_id IN (SELECT id FROM work_orders WHERE site_id = ?))
+         OR (a.entity = 'BOQ' AND a.entity_id IN (SELECT id FROM boqs WHERE site_id = ?))
+         OR (a.entity IN ('INDENT', 'PRN') AND a.entity_id IN (SELECT id FROM indents WHERE site_id = ?))
+         OR (a.entity = 'DC' AND a.entity_id IN (SELECT id FROM delivery_challans WHERE to_site_id = ?))
+         OR (a.entity = 'EXP' AND a.entity_id IN (SELECT id FROM site_expenses WHERE site_id = ?))
+         OR (a.entity = 'RA' AND a.entity_id IN (SELECT id FROM bills WHERE site_id = ?))
+         OR (a.entity = 'TR' AND a.entity_id IN (SELECT id FROM transfer_requests WHERE to_site_id = ? OR from_site_id = ?))
+         OR (a.entity = 'CON' AND a.entity_id IN (SELECT id FROM consumptions WHERE site_id = ?))
+         OR (a.entity = 'RET' AND a.entity_id IN (SELECT id FROM stock_returns WHERE site_id = ?))
+      ORDER BY a.created_at DESC, a.id DESC LIMIT 500`,
+    [sid, sid, sid, sid, sid, sid, sid, sid, sid, sid, sid]);
+  const AREA = { SITE: 'Site', WO: 'Site', WO_DRAFT: 'Site', BOQ: 'BOQ', INDENT: 'PRN', PRN: 'PRN', DC: 'Delivery', EXP: 'Expense', RA: 'Billing', TR: 'Transfer', CON: 'Site', RET: 'Site' };
+  res.json(rows.map((r) => ({ id: r.id, area: AREA[r.entity] || 'Site', doc: r.doc_no, what: r.action, note: r.detail, by: r.by_name, at: r.created_at })));
+}));
+
 router.get('/:id', wrap(async (req, res) => {
   const r = await one(`${SELECT} WHERE s.id = ?`, [req.params.id]);
   if (!r) throw notFound('No such site');

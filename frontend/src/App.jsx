@@ -387,6 +387,8 @@ function Shell({ children }) {
   const screen = screenFor(section, pathname);
   const [theme, setTheme] = useTheme();
   const [navOpen, setNavOpen] = useState(false);
+  const [crumbAt, setCrumb] = useState({ path: '', title: '' });
+  const crumb = crumbAt.path === pathname ? crumbAt.title : '';
   useEffect(() => { setNavOpen(false); }, [pathname]);
 
   const [mini, setMini] = useState(() => {
@@ -441,7 +443,7 @@ function Shell({ children }) {
     : branches.find((b) => b.id === branchSel)?.name || 'All branches';
 
   const inner = {
-    refreshAlerts, alertCount,
+    refreshAlerts, alertCount, setCrumb,
     ...outer,
     branchId,
     branchName,
@@ -494,6 +496,7 @@ function Shell({ children }) {
           <div className="crumb">
             <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
             <span className="sep">/</span><b>{topTitle}</b>
+            {crumb && screen && pathname !== screen.to && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
@@ -572,6 +575,9 @@ function Scope({
  */
 export const PageHead = ({ title, sub, actions, back, pre }) => {
   const nav = useNavigate();
+  const setCrumb = useContext(AppCtx)?.setCrumb;
+  const { pathname } = useLocation();
+  useEffect(() => { if (setCrumb) setCrumb({ path: pathname, title: typeof title === 'string' ? title : '' }); }, [title, pathname, setCrumb]);
   return (
     <div className="page-head">
       <div style={{ minWidth: 0, flex: '1 1 420px' }}>
