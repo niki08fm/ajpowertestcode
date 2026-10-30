@@ -72,8 +72,8 @@ const Bills = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Bil
 const Challans = lazy(() => import('./pages/Challans').then((m) => ({ default: m.Challans })));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
 const Indents = lazy(() => import('./pages/Indents'));
-const SiteTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SiteTransfers })));
-const SentAndReorder = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SentAndReorder })));
+const SiteTransfers = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SendRequests })));
+const SentAndReorder = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SentElsewhere })));
 const SourceFromSitePage = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SourceFromSitePage })));
 const StoreTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.StoreTransfers })));
 const IndentCart = lazy(() => import('./pages/IndentCart'));

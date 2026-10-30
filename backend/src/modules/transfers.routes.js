@@ -258,8 +258,14 @@ router.get('/',
         ORDER BY FIELD(v.state, 'AWAITING', 'TO_SEND', 'PART_SENT', 'IN_TRANSIT',
                        'COMPLETE', 'REJECTED', 'CANCELLED'),
                  v.needed_by IS NULL, v.needed_by, v.request_date DESC`, params);
+    // each request's items, so a list can say what is asked without opening it
+    const lines = rows.length ? await many(
+      `SELECT tr_id, item_name, uom, requested_qty, sent_qty FROM v_tr_line_status
+        WHERE tr_id IN (?) ORDER BY item_name`, [rows.map((r) => r.tr_id)]) : [];
     res.json({
-      rows: rows.map(shape),
+      rows: rows.map((r) => ({ ...shape(r),
+        items: lines.filter((l) => l.tr_id === r.tr_id).map((l) => ({
+          name: l.item_name, uom: l.uom, requestedQty: Number(l.requested_qty), sentQty: Number(l.sent_qty) })) })),
       totals: {
         awaiting: rows.filter((r) => r.state === 'AWAITING').length,
         toSend: rows.filter((r) => ['TO_SEND', 'PART_SENT'].includes(r.state)).length,
