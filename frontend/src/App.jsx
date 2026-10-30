@@ -120,12 +120,12 @@ export const SECTIONS = [
     icon: 'clipboard',
     caption: 'Setup',
     screens: [
-      { to: '/desk/plan', label: 'My desk', icon: 'home', end: true },
+      { to: '/desk/plan', label: 'Home', icon: 'home', end: true },
       { to: '/sites', label: 'Sites', icon: 'building', badge: 'noWo', tone: 'y', badgeSays: 'with no work order' },
       { to: '/boq', label: 'BOQ', icon: 'boq', badge: 'boqToDo', tone: 'y', badgeSays: 'to prepare, fix or amend' },
       { to: '/clients', label: 'Clients', icon: 'people' },
-      { to: '/stores', label: 'Stores', icon: 'warehouse', more: true },
-      { to: '/items', label: 'Item master', icon: 'cube', more: true },
+      { to: '/stores', label: 'Stores', icon: 'warehouse' },
+      { to: '/items', label: 'Item master', icon: 'cube' },
     ],
   },
   {

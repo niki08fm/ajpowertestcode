@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../App';
 import { moneyShort, plural } from '../../api';
 import { useApi, Card, ErrorNote, Loading, Tag } from '../../components/ui';
+import Desk, { CustomizeButton } from '../../components/Desk';
 
 /**
  * Home for Management and the General Manager (design/prototype,
@@ -84,12 +86,26 @@ function MonthBars({ months }) {
   );
 }
 
+/** Live alerts, asked for only when this part is on the home. */
+function AlertsPart({ al, want, nav }) {
+  useEffect(() => { want(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = al.data?.rows || [];
+  return (
+    <MiniList title="Needs attention" sub="Worked out live from the documents" empty="Nothing needs attention."
+      all={() => nav('/alerts')} allLabel={rows.length > 5 ? `See all ${rows.length}` : 'See all'}
+      rows={rows.map((a) => ({ k: a.key, t: a.title, s: a.detail, r: [a.tone === 'stopped' ? 'Act now' : 'Late', a.tone === 'stopped' ? 'bad' : 'warn'], onClick: () => nav(a.link) }))} />
+  );
+}
+
 export default function ManagementHome() {
   const { user, branchId, branchName } = useApp();
   const nav = useNavigate();
   const q = branchId ? `?branchId=${branchId}` : '';
   const ap = useApi(`/approvals${q}`, [branchId]);
   const mg = useApi(`/desk/mgmt${q}`, [branchId]);
+  const [customizing, setCustomizing] = useState(false);
+  const [wantAlerts, setWantAlerts] = useState(false);
+  const al = useApi(wantAlerts ? `/alerts${q}` : null, [branchId, wantAlerts]);
 
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const d = mg.data;
@@ -108,12 +124,16 @@ export default function ManagementHome() {
           <h1>{greet()}, {String(user?.name || '').split(' ')[0]}</h1>
           <p>{today} · {branchId ? `${branchName} branch` : `All ${plural(projects.length, 'project')}`}</p>
         </div>
+        <div className="sp" />
+        <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
       </div>
       <div className="page-body">
         {(mg.error || ap.error) && <ErrorNote error={mg.error || ap.error} onRetry={() => { mg.reload(); ap.reload(); }} />}
         {!d && mg.loading ? <Loading what="your home" /> : d && (
           <>
-            <div className="tiles">
+            <Desk uid={user?.id} home="mgmt" customizing={customizing} onDone={() => setCustomizing(false)} parts={[
+              { key: 'cues', title: 'To do at a glance', render: () => (
+              <div className="tiles">
               <button type="button" className={`tile ${waiting.length ? 'attention' : ''}`} onClick={() => nav('/approvals')}>
                 <span className="l">To sign</span>
                 <span className="v">{waiting.length}</span>
@@ -135,8 +155,8 @@ export default function ManagementHome() {
                 <span className="s">{d.ytd.billed ? `${pct(d.ytd.margin, d.ytd.billed)}% of billed since April` : 'nothing billed since April'}</span>
               </div>
             </div>
-
-            <div className="half">
+              ) },
+              { key: 'mine', title: 'Waiting on you', half: true, render: () => (
               <MiniList title="Waiting on you" sub="Oldest first · opens to read and sign"
                 all={() => nav('/approvals')} allLabel={waiting.length > 5 ? `See all ${waiting.length}` : 'See all'}
                 empty="Nothing is waiting for your signature."
@@ -146,6 +166,8 @@ export default function ManagementHome() {
                   r: r.daysWaiting ? `${r.daysWaiting} ${r.daysWaiting === 1 ? 'day' : 'days'}` : 'today',
                   onClick: () => nav('/approvals'),
                 }))} />
+              ) },
+              { key: 'projects', title: 'Projects, worst first', half: true, render: () => (
               <MiniList title="Projects" sub="Worst first · opens the project"
                 all={() => nav('/sites')} allLabel={`See all ${projects.length}`}
                 empty="No project in view yet."
@@ -154,9 +176,8 @@ export default function ManagementHome() {
                   s: `${p.stage === 'LOCKED' ? `${p.indentedPct}% of the work order indented` : STAGE[p.stage] || p.stage}${p.gm ? ` · GM ${p.gm}` : ''}`,
                   r: HEALTH[p.health], onClick: () => nav(`/sites/${p.id}`),
                 }))} />
-            </div>
-
-            <div className="half">
+              ) },
+              { key: 'month', title: 'Money this month', half: true, render: () => (
               <Card title={`Money this month · ${MONTH_LONG(thisM.month || new Date().toISOString().slice(0, 7))}`}
                 sub="Before labour · material issued plus site expenses"
                 actions={<button type="button" className="btn sm" onClick={() => nav('/reports/pl')}>Profit &amp; loss</button>}>
@@ -170,6 +191,8 @@ export default function ManagementHome() {
                   <MonthBars months={d.monthly} />
                 </div>
               </Card>
+              ) },
+              { key: 'pending', title: 'Pending across the company', half: true, render: () => (
               <Card title="Pending across the company" sub={`${plural(openN, 'document')} open · ${lateN} late`} className="flush">
                 <div className="mg-tl">
                   {pending.filter((x) => x.open).map((x) => (
@@ -183,7 +206,25 @@ export default function ManagementHome() {
                   {!openN && <div className="mlist-empty">Nothing is open.</div>}
                 </div>
               </Card>
-            </div>
+              ) },
+              { key: 'numbers', title: 'Portfolio numbers', extra: true, render: () => (
+                <div className="tiles">
+                  {[['Contract value', projects.reduce((a, p) => a + p.contract, 0), 'on the work orders in view'],
+                    ['Billed till date', projects.reduce((a, p) => a + p.billed, 0), 'raised RA bills'],
+                    ['Billed since April', d.ytd.billed, 'this financial year'],
+                    ['Cost since April', d.ytd.cost, 'before labour'],
+                    ['Live projects', projects.filter((p) => p.stage === 'LOCKED').length, `of ${projects.length} · BOQ approved`]].map(([l, v, sub], k) => (
+                    <div key={l} className="tile"><span className="l">{l}</span><span className="v">{k === 4 ? v : moneyShort(v)}</span><span className="s">{sub}</span></div>
+                  ))}
+                </div>
+              ) },
+              { key: 'attention', title: 'Needs attention', half: true, extra: true, render: () => (
+                <AlertsPart al={al} want={() => setWantAlerts(true)} nav={nav} />
+              ) },
+              { key: 'money', title: 'Billed and cost by month', half: true, extra: true, render: () => (
+                <Card title="Billed and cost by month" sub="Six months · before labour"><div className="mg-pad"><MonthBars months={d.monthly} /></div></Card>
+              ) },
+            ]} />
           </>
         )}
       </div>

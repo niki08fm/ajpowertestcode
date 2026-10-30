@@ -1221,3 +1221,14 @@ button.mi { cursor: pointer; } button.mi:hover { background: var(--sunk); }
 .mg-tr { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(96px, auto) 44px; gap: 12px; align-items: center; padding: 10px 18px; border-top: 1px solid var(--line-2); }
 .mg-tr:first-child { border-top: 0; }
 .mg-tr .n { font-weight: 500; } .mg-tr .o { color: var(--muted); font-size: 12.5px; text-align: right; } .mg-tr b { font-size: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- a Home made of parts, and Customize */
+.desk-parts { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.desk-part { flex: 1 1 100%; min-width: 0; }
+.desk-part.half-part { flex: 1 1 420px; }
+.desk-part > .card + .card { margin-top: 0; }
+.check-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.check-group .lbl { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+label.check { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); cursor: pointer; background: var(--card); }
+label.check.on { border-color: var(--brand); background: var(--brand-soft); }
+label.check input { width: 16px; height: 16px; accent-color: var(--brand); }
