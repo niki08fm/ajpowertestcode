@@ -100,7 +100,8 @@ await step('central store', async () => {
   const req = createRequire(`${process.cwd()}/package.json`);
   const mysql = req('mysql2/promise');
   const db = await mysql.createConnection({ host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
-    user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'ajp_erp_test' });
+    user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'ajp_erp_test', connectTimeout: 10000 });
+  try {
   const storeUser = of('Store')[0];
   const store = await plan.post('/sites/stores', { name: 'Central Store — Hyderabad', branchId: branch.id, keeperUserId: storeUser?.id, location: 'Kukatpally' });
   await db.query('UPDATE sites SET is_central = 1 WHERE id = ?', [store.id]);
@@ -123,6 +124,8 @@ await step('central store', async () => {
   await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id, qty: [120, 12, 6][k] })) }));
   const keeper = await login('store@ajpower.test');
   await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
-  await db.end();
+  } finally { await db.end().catch(() => {}); }
 });
 console.log('demo: done');
+// an open connection must never keep the job waiting
+process.exit(0);
