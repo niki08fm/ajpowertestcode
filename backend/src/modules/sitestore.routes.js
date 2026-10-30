@@ -124,6 +124,8 @@ router.get('/:siteId/stock',
     const rows = await many(
       `SELECT b.site_id, b.item_id, b.item_code, b.item_name, b.uom, b.category_id,
               b.qty, b.last_in, b.last_moved,
+              (SELECT MAX(m.moved_on) FROM stock_movements m
+                WHERE m.site_id = b.site_id AND m.item_id = b.item_id AND m.qty < 0) AS last_out,
               -- still coming: signed out of the store, not yet signed for here
               (SELECT COALESCE(SUM(l.in_transit_qty), 0)
                  FROM v_dc_line_status l
@@ -138,7 +140,7 @@ router.get('/:siteId/stock',
     // not otherwise appear at all
     const incomingOnly = await many(
       `SELECT it.id AS item_id, it.code AS item_code, it.name AS item_name, u.code AS uom,
-              0 AS qty, NULL AS last_in, NULL AS last_moved,
+              0 AS qty, NULL AS last_in, NULL AS last_moved, NULL AS last_out,
               SUM(l.in_transit_qty) AS incoming_qty
          FROM v_dc_line_status l
          JOIN delivery_challans dc ON dc.id = l.dc_id

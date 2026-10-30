@@ -50,7 +50,7 @@ const Grns = lazy(() => import('./pages/Grns').then((m) => ({ default: m.Grns })
 const GrnRegister = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnRegister })));
 const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
 const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteInbox })));
-const SiteStock = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteStock })));
+const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.IssueStock })));
 const ReturnStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.ReturnStock })));
 const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
