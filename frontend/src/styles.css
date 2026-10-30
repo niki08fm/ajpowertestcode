@@ -1091,7 +1091,7 @@ tr.over td { background: var(--rbg); }
   .shell .nav { padding: 16px 10px; }
   .shell .nav-item { justify-content: center; padding: 10px 0; }
   .shell .nav-item .label, .shell .nav-item .badge, .shell .nav-sec .label, .shell .nav-sec .chev,
-  .shell .nav-items, .shell .nav-head .who-we, .shell .nav-dept, .shell .nav-cap, .shell .nav-note, .shell .nav-theme span { display: none; }
+  .shell .nav-items, .shell .nav-head .who-we, .shell .nav-dept, .shell .nav-cap, .shell .nav-note, .shell .nav-theme span, .shell .nav-user { display: none; }
   .shell .nav-head { flex-direction: column; }
   .page-head, .page-body, .doc-head { padding-left: 16px; padding-right: 16px; }
   .top { padding: 10px 16px; gap: 8px; }
