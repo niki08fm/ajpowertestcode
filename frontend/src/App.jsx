@@ -2,7 +2,7 @@ import { lazy, Suspense, createContext, useContext, useCallback, useEffect, useM
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api, setToken, getToken, whenSignedOut, setWrites } from './api';
 import {
-  ToastHost, DialogHost, Loading, ErrorNote, Field, Modal, useToast, Status,
+  ToastHost, DialogHost, Loading, ErrorNote, Field, Modal, useToast, Status, useApi,
 } from './components/ui';
 import { Icon } from './components/icons';
 import Sidebar from './shell/Sidebar';
@@ -185,11 +185,11 @@ export const SECTIONS = [
       { to: '/report-center', icon: 'chart', label: 'Reports', head: true },
       { to: '/store/dispatch', icon: 'truck', label: 'Pack & dispatch', badge: 'dsp', badgeSays: 'PRNs ready to go out' },
       { to: '/store/fulfil', icon: 'clip', label: 'PRNs to fulfil' },
-      { to: '/grns', icon: 'down', label: 'Receive from suppliers', end: true },
+      { to: '/grns', icon: 'down', label: 'Receive from suppliers', end: true, badge: 'grn', badgeSays: 'orders to receive' },
       { to: '/store/requests', icon: 'cart', label: 'Request material' },
       { to: '/stock', icon: 'box', label: 'Stock' },
       { to: '/store/audit', icon: 'check', label: 'Stock audit' },
-      { to: '/store/losses', icon: 'alert', label: 'Damage & missing' },
+      { to: '/store/losses', icon: 'alert', label: 'Damage & missing', badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for approval' },
       { to: '/challans', icon: 'receipt', label: 'Challans' },
       { to: '/items', label: 'Item master', icon: 'book' },
       // reached from other pages, never from the menu (design: MENUS.STORE)
@@ -413,6 +413,8 @@ function Shell({ children }) {
   const section = sectionFor(sections, pathname, state?.dept);
   const [pwOpen, setPwOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
+  // the store's badges: PRNs ready to pack, orders to receive, notes waiting (design: counts for STORE)
+  const storeBoard = useApi(access.role === 'Store' && storeId ? `/storeops/home?storeId=${storeId}` : null, [storeId, pathname]);
 
   // alerts for the people who oversee and for the store: checked every
   // minute and whenever the screen changes, so a fix clears the count
@@ -514,6 +516,9 @@ function Shell({ children }) {
     indentsSentBack: siteRole ? onMySites(desk?.indentsSentBack) : 0,
     expensesSentBack: siteRole ? onMySites(desk?.expensesSentBack) : 0,
     approvals: approvalsWaiting || 0,
+    dsp: (storeBoard.data?.queue || []).filter((o) => o.lines.some((x) => x.ready > 0.0005)).length,
+    grn: (storeBoard.data?.inbound || []).length,
+    lossb: (storeBoard.data?.losses || []).length,
   };
   const viewOnly = access.overseer && !['home', 'approvals', 'admin', 'help'].includes(section.id);
 

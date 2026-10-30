@@ -64,6 +64,9 @@ for (const u of who) {
           if (links.includes('/sites')) links.push('/sites/new');
         }
         // the site screens reached from other pages, and two site reports
+        if (tag === 'd' && links.includes('/store/fulfil')) {
+          links.push('/report-center/storesum', '/report-center/dcbook', '/report-center/damagereg');
+        }
         if (tag === 'd' && links.includes('/site/stock')) {
           links.push('/site/sent', '/site/people', '/site/issue', '/site/returns', '/indents/new', '/report-center/prnpending', '/report-center/stocksum', '/report-center/person');
         }
@@ -83,7 +86,7 @@ for (const u of who) {
             if (row) { await row.click(); await page.waitForTimeout(1500); await shot(`${slug(href)}-boq-open`); await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
           }
           // the add dialogs, as the prototype draws them
-          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim']) {
+          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request']) {
             const b = tag === 'd' && await page.$(`button:has-text("${label}")`);
             if (b) { await b.click(); await shot(`${slug(href) || 'home'}-${slug(label)}`); await page.keyboard.press('Escape'); }
           }
