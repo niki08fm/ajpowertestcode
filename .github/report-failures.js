@@ -21,6 +21,9 @@ for (let i = 0; i < lines.length; i++) {
 const leaf = out.filter((f) => !/subtestsFailed|failureType: 'subtestsFailed'/.test(f.body));
 const pick = (leaf.length ? leaf : out).slice(0, 9);
 for (const f of pick) console.log(`::error title=${esc(f.title)}::${esc(f.body || f.title)}`);
+// one compact list of every failing test and where it lives
+const where = out.map((f) => { const m = f.body.match(/location: '.*\/(tests\/[^']+)'/); return (m ? m[1] : '?') + '  ' + f.title; });
+console.log(`::error title=All failing tests::${esc(where.join('\n').slice(0, 20000))}`);
 const tail = lines.filter((l) => /^# (tests|pass|fail|skipped)/.test(l)).join(' | ');
 const err = !out.length ? lines.filter((l) => /Error|error|Cannot|ECONN|ER_/.test(l)).slice(0, 25).join('\n') : '';
 console.log(`::error title=Summary::${esc((tail || 'no TAP summary') + (err ? '\n' + err : '') + `\n${out.length} failing`)}`);
