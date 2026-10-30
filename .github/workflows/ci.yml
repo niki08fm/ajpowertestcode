@@ -66,3 +66,54 @@ jobs:
       - name: Failing tests as annotations
         if: failure()
         run: node ../.github/report-failures.js test.log
+
+  # Screenshots of every screen, pushed to the ci-shots branch, so the
+  # look of each change can be checked without running the app.
+  preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci
+      DB_NAME_TEST: ajp_erp_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: backend, with the data the flow suites leave behind
+        working-directory: backend
+        run: |
+          npm ci
+          node --test --test-concurrency=1 tests/flow.test.js || true
+          AUTH=on DB_NAME=ajp_erp_test PORT=4000 nohup node src/index.js > ../api.log 2>&1 &
+          sleep 6; curl -s localhost:4000/health
+      - name: frontend
+        working-directory: frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          nohup npx vite preview --port 4173 --strictPort > ../web.log 2>&1 &
+          sleep 4
+      - name: screenshots
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.47.2 >/dev/null && npx playwright install --with-deps chromium >/dev/null
+          cd $GITHUB_WORKSPACE && cp .github/shots.mjs /tmp/pw/ && cd /tmp/pw && node shots.mjs
+      - name: push screenshots to ci-shots
+        run: |
+          cd /tmp/pw/shots && cp $GITHUB_WORKSPACE/api.log . || true
+          git init -q && git checkout -q -b ci-shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "screens at ${GITHUB_SHA::7} (${GITHUB_REF_NAME})"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" ci-shots
