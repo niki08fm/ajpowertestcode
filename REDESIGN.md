@@ -84,3 +84,16 @@ Production rules for every rebuilt screen:
 - Planning, still to do: the BOQ sheet with ranked makes (preference 1, 2,
   3), the work order and BOQ document views with PDF/Excel, New site,
   Clients, Stores and Item master in the prototype's markup.
+- Site ✅ Home; PRNs (list, the PRN page, raise and change with make
+  preference 1 by default); Receive deliveries (challans and direct POs);
+  Site stock with an item's ledger; Expenses with photos of the bill (a claim
+  cannot be sent without one; migration 039); Send to another site (answer,
+  dispatch) and Sent to other sites (reorder what was sent); Issue, Take back
+  and Who holds what for the store keeper, with the printable slip; Progress
+  line by line for the project manager; the site reports in the Report center
+  (Pending PRNs, PRN summary by item, Received at site, Still to receive,
+  Stock summary, Item history, Current stock, Consumption, Person audit) with
+  the prototype's filters and charts. The Site menu is the prototype's.
+- Site, left for the store-keeper stage: a separate keeper menu (Store,
+  Receive deliveries, Send to another site) when the login only keeps a store.
+
