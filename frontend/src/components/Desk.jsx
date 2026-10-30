@@ -23,7 +23,7 @@ const save = (uid, home, v) => {
 export function CustomizeButton({ onClick }) {
   return (
     <button type="button" className="btn" onClick={onClick}>
-      <Icon name="settings" size={15} /> Customize
+      <Icon name="gear" size={15} />Customize
     </button>
   );
 }

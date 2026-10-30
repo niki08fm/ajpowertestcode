@@ -4,6 +4,7 @@ import { useApp, PageHead } from '../../App';
 import { canWrite, withBranch } from '../../api';
 import { useApi, Loading, Status, useToast } from '../../components/ui';
 import Desk, { CustomizeButton } from '../../components/Desk';
+import { Icon } from '../../components/icons';
 import {
   STEPS, stateOf, position, describe, ACT, routeFor, prepareBoq, needsOf, deskOrder, readPins,
 } from './board';
@@ -22,7 +23,7 @@ const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 };
-const today = () => new Date().toLocaleDateString('en-GB', {
+const today = () => new Date().toLocaleDateString('en-IN', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
 const clock = (t) => {
@@ -82,7 +83,7 @@ export default function PlanningDesk() {
                 const c = at(n);
                 return (
                   <div key={label} className="stage">
-                    <span className="eyebrow">{label}</span>
+                    <span className="lbl">{label}</span>
                     <span className={`n ${c ? (n === 4 ? 'done' : 'on') : ''}`}>{c}</span>
                   </div>
                 );
@@ -91,23 +92,23 @@ export default function PlanningDesk() {
             </div>
             {shown.map((r) => <TrackRow key={r.s.id} r={r} onAct={() => act(r)} />)}
             {!shown.length && (
-              <div className="empty left" style={{ padding: '18px 0' }}>
+              <div className="empty" style={{ textAlign: 'left', padding: '18px 0' }}>
                 {rows.length ? 'Every site is ready for PRNs.' : 'No sites in this branch yet.'}
               </div>
             )}
           </div>
         </div>
-        <div className="legend">
-          <span><i className="ln" style={{ background: 'var(--g)' }} />Done</span>
-          <span><span className="pl">now</span>Where it is</span>
-          <span><span className="pl r">!</span>Needs Planning</span>
-          <span><i className="ln" style={{ background: 'var(--line)' }} />Still to come</span>
+        <div className="legend" style={{ padding: '10px 20px 14px' }}>
+          <span><i style={{ background: 'var(--g)' }} />Done</span>
+          <span><i style={{ background: 'var(--brand)' }} />Where it is</span>
+          <span><i style={{ background: 'var(--red)' }} />Needs Planning</span>
+          <span><i style={{ background: 'var(--line)' }} />Still to come</span>
         </div>
       </section>
     ) },
     { key: 'needs', title: 'Needs you', render: () => (
       <div className="card needs">
-        <header><h3>Needs you</h3><div className="sp" /><p>Only what is sent back, overdue or waiting on Planning</p></header>
+        <header className="card-h"><h3>Needs you</h3><span className="sp" /><p>Only what is sent back, overdue or waiting on Planning</p></header>
         {needs.map((n) => (
           <div key={`${n.k}-${n.site.id}`} className="need">
             <i className={n.tone} />
@@ -119,13 +120,13 @@ export default function PlanningDesk() {
           </div>
         ))}
         {!needs.length && (
-          <div className="empty left" style={{ borderTop: '1px solid var(--line-2)' }}>Nothing is waiting on Planning.</div>
+          <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>Nothing is waiting on Planning.</div>
         )}
       </div>
     ) },
     { key: 'amendDue', title: 'Amendments due', render: () => (
       <div className="card needs">
-        <header><h3>Amendments due</h3><div className="sp" /><p>PRNs went past the estimate; the site cannot ask for more on those lines until the BOQ is amended</p></header>
+        <header className="card-h"><h3>Amendments due</h3><span className="sp" /><p>PRNs went past the estimate; the site cannot ask for more on those lines until the BOQ is amended</p></header>
         {amends.map((r) => (
           <div key={r.s.id} className="need">
             <i className="r" />
@@ -134,7 +135,7 @@ export default function PlanningDesk() {
           </div>
         ))}
         {!amends.length && (
-          <div className="empty left" style={{ borderTop: '1px solid var(--line-2)' }}>No BOQ needs an amendment.</div>
+          <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>No BOQ needs an amendment.</div>
         )}
       </div>
     ) },
@@ -155,11 +156,11 @@ export default function PlanningDesk() {
 
   return (
     <>
-      <PageHead pre={`${today()} · ${branchName}`}
+      <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
         title={`${greeting()}, ${user.name.split(' ')[0]}`}
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
-          {canWrite('/sites') && <Link className="btn pri" to="/sites/new">New site</Link>}
+          {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}
         </>} />
       <div className="page-body">
         {!board.loaded ? <Loading what="your sites" />
@@ -214,8 +215,8 @@ function TrackRow({ r, onAct }) {
   return (
     <div className="track-row">
       <span className="who">
-        <Link to={`/sites/${r.s.id}`}>{r.s.name}</Link>
-        <small>{r.s.code} · {r.s.client?.name || 'no client'}</small>
+        <Link className="btn link" style={{ padding: 0, fontWeight: 600, fontSize: '14px' }} to={`/sites/${r.s.id}`}>{r.s.name}</Link>
+        <small>{r.s.workOrder ? (r.s.workOrder.docNo || r.s.workOrder.clientWoNo) : 'no WO'} · {r.s.client?.name || 'no client'}</small>
       </span>
       {STEPS.map((label, n) => {
         const cur = n === idx && kind !== 'done';
@@ -227,7 +228,7 @@ function TrackRow({ r, onAct }) {
             {cur ? (
               <span className={`pill ${kind === 'bad' ? 'r' : ''}`}>
                 {text}
-                {prog != null && <span className="bar"><i style={{ width: `${Math.round(prog * 100)}%` }} /></span>}
+                {prog != null && <span className="pbar"><i style={{ width: `${Math.round(prog * 100)}%` }} /></span>}
               </span>
             ) : n === 4 && kind === 'done' ? (
               <span className="pill" style={{ borderColor: 'var(--g)', color: 'var(--g)', background: 'var(--gbg)' }}>ready</span>

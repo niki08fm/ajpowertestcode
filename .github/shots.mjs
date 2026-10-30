@@ -55,9 +55,19 @@ for (const u of who) {
         await page.waitForTimeout(1500);
         const links = tag === 'm' ? ['/'] : [...new Set(await page.$$eval('nav a[href]', (as) => as.map((a) => a.getAttribute('href')).filter((h) => h && h.startsWith('/'))))];
         if (!links.includes('/')) links.unshift('/');
+        // one site page too (Planning's track links each site)
+        if (tag === 'd') {
+          await page.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {});
+          const one = await page.$$eval('a[href^="/sites/"]', (as) => as.map((a) => a.getAttribute('href')).find((h) => /^\/sites\/\d+$/.test(h))).catch(() => null);
+          if (one) links.push(one);
+        }
         for (const href of links) {
           await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
           await shot(slug(href) || 'home');
+          if (tag === 'm') {
+            const hb = await page.$('.topbtn.hamb');
+            if (hb) { await hb.click(); await shot('menu-open'); }
+          }
           // a Home with Customize: the dialog, and the home with every part on
           const cz = tag === 'd' && await page.$('button:has-text("Customize")');
           if (cz) {

@@ -2,111 +2,77 @@ import { NavLink } from 'react-router-dom';
 import { Icon } from '../components/icons';
 
 /**
- * The sidebar.
+ * The menu rail, in the prototype's markup (design/prototype/app.js):
  *
- * A login that works in one department (Planning, Store, Site…) sees
- * that department's screens as one flat list, the way the console
- * design draws it: the department's name as a caption, the daily
- * screens, then the setup screens under a small caption. Nothing folds.
+ *   nav.nav[.open][.mini]
+ *     div.brand   span.mark "AJ" · span.bt (AJ Power / the login's role) · button.nav-toggle
+ *     div         one per group: div.nav-cap (when the group has a caption) + a.nav-item…
+ *     div.nav-foot  b name + what this login looks after
  *
- * A login that oversees several departments (Management, the GM) sees
- * every department the same way, one after another, each under its
- * caption — nothing folds, as in the redesign. The footer says who is
- * signed in; the password and the theme live in the profile menu.
+ * A department's screens fall into groups the way the prototype draws
+ * them: the screens marked `head` (Home, Report center) first with no
+ * caption, then the department's own screens under its name, then any
+ * screens marked `more` under the department's `caption`.
  *
- * Collapsed, it is an icon rail: a tooltip names each screen and a dot
- * says something there needs you.
+ * On a phone the rail is a drawer: `open` slides it in over a scrim and
+ * choosing a screen closes it.
  */
-
-/** One screen: icon, label, count. */
-function Item({ x, section, active, counts, mini, nested }) {
+function Item({ x, section, active, counts, mini, onPick }) {
   const n = x.badge ? counts[x.badge] || 0 : 0;
-  const tip = mini ? `${x.label}${n ? ` · ${n}` : ''}` : (n ? `${n} ${x.badgeSays || 'waiting'}` : undefined);
+  const on = active?.to === x.to;
   return (
-    <NavLink to={x.to} end={x.end} state={{ dept: section.id }} title={tip}
-      className={({ isActive }) => `nav-item ${isActive || active?.to === x.to ? 'on' : ''}`}
-      aria-current={active?.to === x.to ? 'page' : undefined}>
-      <Icon name={x.icon || section.icon} size={nested ? 16 : 18} />
+    <NavLink to={x.to} end={x.end} state={{ dept: section.id }} onClick={onPick}
+      title={mini ? `${x.label}${n ? ` · ${n}` : ''}` : (n ? `${n} ${x.badgeSays || 'waiting'}` : undefined)}
+      className={({ isActive }) => `nav-item ${isActive || on ? 'on' : ''}`}
+      aria-current={on ? 'page' : undefined}>
+      <Icon name={x.icon || section.icon} size={17} />
       <span className="label">{x.label}</span>
-      {n > 0 && <span className={`badge ${x.tone || ''}`} aria-label={`${n} ${x.badgeSays || 'waiting'}`}>{n}</span>}
-      {n > 0 && <span className={`dot ${x.tone === 'r' ? 'r' : ''}`} aria-hidden="true" />}
+      {n > 0 && <span className={`badge ${x.tone || ''}`}>{n}</span>}
     </NavLink>
   );
 }
 
-/** A department's screens: daily ones, then the rest under its caption. */
-function Screens({ section, active, counts, mini, nested }) {
+/** A section's screens as the prototype's groups: [caption, screens][] */
+export function groupsOf(section, many) {
   const listed = section.screens.filter((x) => !x.hidden);
-  const daily = listed.filter((x) => !x.more);
-  const rest = listed.filter((x) => x.more);
-  const item = (x) => (
-    <Item key={x.to} x={x} section={section} active={active} counts={counts} mini={mini} nested={nested} />
-  );
-  return (
-    <>
-      {daily.map(item)}
-      {rest.length > 0 && (mini
-        ? <div className="nav-rule" />
-        : <div className="nav-cap">{section.caption || 'More'}</div>)}
-      {rest.map(item)}
-    </>
-  );
+  const head = listed.filter((x) => x.head);
+  const own = listed.filter((x) => !x.head && !x.more);
+  const more = listed.filter((x) => !x.head && x.more);
+  return [
+    head.length ? ['', head] : null,
+    own.length ? [section.bare && !many ? '' : section.label, own] : null,
+    more.length ? [section.caption || 'More', more] : null,
+  ].filter(Boolean);
 }
 
 export default function Sidebar({
-  sections, section, screen, counts, mini, onToggleMini, soon = [], overseer, user, scopeLabel,
+  sections, section, screen, counts, mini, onToggleMini, open, onClose, user, roleLabel, scopeLabel,
 }) {
-  // Help is on every login's menu; for a one-department login it moves
-  // to the footer so the list is only the department's own screens
   const work = sections.filter((s) => s.id !== 'help');
-  const help = sections.find((s) => s.id === 'help');
-  const single = work.length === 1;
-
-
+  const many = work.length > 1;
   return (
-    <nav className="nav" aria-label="Departments and screens">
-      <div className="nav-head">
-        <div className="mark" aria-hidden="true">AJ</div>
-        {!mini && (
-          <div className="who-we">
-            <b>AJ Power</b>
-            <span>{user?.department || 'Solutions ERP'}</span>
-          </div>
-        )}
-        <button type="button" className="nav-toggle" onClick={onToggleMini}
-          aria-label={mini ? 'Show the menu' : 'Hide the menu'} title={mini ? 'Show the menu' : 'Hide the menu'}>
-          <Icon name={mini ? 'panelShut' : 'panelOpen'} size={16} />
-        </button>
-      </div>
-
-      {single && <div className="nav-dept">{work[0].label}</div>}
-
-      <div className="nav-scroll">
-        {single ? (
-          <Screens section={work[0]} active={section.id === work[0].id ? screen : null}
-            counts={counts} mini={mini} />
-        ) : (
-          <>
-            {work.map((s) => (
-              <div key={s.id} className="nav-flat">
-                {s.bare ? null : mini ? <div className="nav-rule" /> : <div className="nav-cap">{s.label}</div>}
-                <Screens section={s} active={s.id === section.id ? (screen || s.screens[0]) : null}
-                  counts={counts} mini={mini} />
-              </div>
+    <>
+      {open && <div className="nav-scrim" onClick={onClose} />}
+      <nav className={`nav ${open ? 'open' : ''} ${mini ? 'mini' : ''}`} aria-label="Main">
+        <div className="brand">
+          <span className="mark">AJ</span>
+          <span className="bt"><b>AJ Power</b><span>{roleLabel}</span></span>
+          <button type="button" className="nav-toggle" onClick={onToggleMini}
+            aria-label={mini ? 'Show the menu' : 'Hide the menu'} title={mini ? 'Show the menu' : 'Hide the menu'}>
+            <Icon name={mini ? 'panelShut' : 'panelOpen'} size={16} />
+          </button>
+        </div>
+        {work.flatMap((s) => groupsOf(s, many).map(([cap, list], gi) => (
+          <div key={`${s.id}-${gi}`}>
+            {cap ? <div className="nav-cap">{cap}</div> : null}
+            {list.map((x) => (
+              <Item key={x.to} x={x} section={s} counts={counts} mini={mini} onPick={onClose}
+                active={s.id === section.id ? (screen || s.screens[0]) : null} />
             ))}
-          </>
-        )}
-      </div>
-
-      {help && !mini && (
-        <NavLink to="/help" state={{ dept: 'help' }} className="nav-item" title="How work moves">
-          <Icon name="help" size={18} /><span className="label">How work moves</span>
-        </NavLink>
-      )}
-      <div className="nav-user">
-        <b>{user?.name}</b>
-        {scopeLabel}
-      </div>
-    </nav>
+          </div>
+        )))}
+        <div className="nav-foot"><b>{user?.name}</b>{scopeLabel}</div>
+      </nav>
+    </>
   );
 }

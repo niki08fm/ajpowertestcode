@@ -120,11 +120,10 @@ export default function ManagementHome() {
   return (
     <>
       <div className="page-head">
-        <div>
+        <div style={{ minWidth: 0, flex: '1 1 420px' }}>
           <h1>{greet()}, {String(user?.name || '').split(' ')[0]}</h1>
           <p>{today} · {branchId ? `${branchName} branch` : `All ${plural(projects.length, 'project')}`}</p>
         </div>
-        <div className="sp" />
         <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
       </div>
       <div className="page-body">

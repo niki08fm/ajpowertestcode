@@ -1,0 +1,9 @@
+/* Where the React app needs a rule the prototype's plain markup did not:
+   loaded after proto.css (the prototype's stylesheet, verbatim). */
+a.nav-item { text-decoration: none; }
+.pg { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; outline: none; }
+.skip { position: absolute; left: 8px; top: -60px; z-index: 400; background: var(--card); color: var(--ink); padding: 8px 12px; border-radius: var(--r); box-shadow: var(--sh-float); }
+.skip:focus { top: 8px; }
+.page-head .pre { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+.crumb .status, .crumb .tag { align-self: center; }
+.login { place-items: stretch; padding: 0; }  /* the real sign-in is two columns, not the prototype's login chooser */

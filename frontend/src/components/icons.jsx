@@ -7,6 +7,8 @@
  * on the road. An icon never stands alone as the only label — it sits
  * beside words, and on its own it carries an accessible name.
  */
+import { IC } from './protoIcons';
+
 const P = {
   // departments
   inbox: <><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1Z" /></>,
@@ -75,7 +77,7 @@ const P = {
 };
 
 export function Icon({ name, size = 16, className = '', label, style }) {
-  const body = P[name];
+  const body = IC[name] ? <path d={IC[name]} /> : P[name];
   if (!body) return null;
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor"

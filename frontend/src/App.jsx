@@ -327,16 +327,28 @@ const screenFor = (section, pathname) =>
     .find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`) || (!x.end && pathname.startsWith(x.to)));
 
 /* ------------------------------------------------------------ theme */
+/** Theme as in the prototype: follow the device, light or dark. */
 const useTheme = () => {
-  const [dark, setDark] = useState(() => {
-    try { return localStorage.getItem('ajp.theme') === 'dark'; } catch { return false; }
+  const [theme, setTheme] = useState(() => {
+    try { const t = localStorage.getItem('ajp.theme'); return ['light', 'dark'].includes(t) ? t : 'system'; } catch { return 'system'; }
   });
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    try { localStorage.setItem('ajp.theme', dark ? 'dark' : 'light'); } catch { /* private window */ }
-  }, [dark]);
-  return [dark, setDark];
+    const root = document.documentElement;
+    const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const apply = () => {
+      if (theme === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', theme);
+      root.classList.toggle('dark', theme === 'dark' || (theme === 'system' && !!mq?.matches));
+    };
+    apply();
+    try { localStorage.setItem('ajp.theme', theme); } catch { /* private window */ }
+    mq?.addEventListener?.('change', apply);
+    return () => mq?.removeEventListener?.('change', apply);
+  }, [theme]);
+  return [theme, setTheme];
 };
+
+/** The login's role as the prototype names it: full on the brand, short in the crumb. */
+const ROLE_SHORT = { Management: 'Mgmt', 'General Manager': 'GM', 'Project Manager': 'PM', Procurement: 'Procure' };
 
 /** Where a Planning note on the bell goes. */
 const noteRoute = (n) => (n.k === 'RETURNED' ? `/boq?open=${n.site.boq.id}`
@@ -370,7 +382,9 @@ function Shell({ children }) {
     return () => clearInterval(t);
   }, [refreshAlerts, pathname]);
   const screen = screenFor(section, pathname);
-  const [dark, setDark] = useTheme();
+  const [theme, setTheme] = useTheme();
+  const [navOpen, setNavOpen] = useState(false);
+  useEffect(() => { setNavOpen(false); }, [pathname]);
 
   const [mini, setMini] = useState(() => {
     try { return localStorage.getItem('ajp.nav') === 'mini'; } catch { return false; }
@@ -399,7 +413,7 @@ function Shell({ children }) {
   const planner = access.role === 'Planning';
   const notes = useMemo(() => (planner
     ? needsOf(board.sites, board.boqs).map((n) => ({
-      key: `${n.k}-${n.site.id}`, text: n.title, time: n.age, tone: n.tone, to: noteRoute(n),
+      key: `${n.k}-${n.site.id}`, text: n.title, where: n.site.name, time: n.age, tone: n.tone, to: noteRoute(n),
     }))
     : null), [planner, board.sites, board.boqs]);
 
@@ -454,20 +468,29 @@ function Shell({ children }) {
   };
   const viewOnly = access.overseer && !['home', 'approvals', 'admin', 'help'].includes(section.id);
 
+  const roleLabel = user.department;
+  const projects = board.sites.length || allSites.length;
+  const scopeLabel = site ? site.name : store ? store.name
+    : ['Management', 'Planning', 'Procurement', 'Billing'].includes(user.department) ? `All ${projects} projects`
+      : access.overseer ? branchName
+        : allSites.length ? allSites.map((x) => x.name).join(', ') : 'No project assigned yet';
+  const topTitle = section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
+
   return (
-    <div className={`shell ${mini ? 'mini' : ''}`}>
+    <div className="app">
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
-        mini={mini} onToggleMini={toggleMini} soon={SOON} overseer={access.overseer} user={user}
-        scopeLabel={access.overseer ? branchName
-          : site ? site.name : store ? store.name
-            : `${allSites.length} ${allSites.length === 1 ? 'site' : 'sites'}`} />
+        mini={mini} onToggleMini={toggleMini} open={navOpen} onClose={() => setNavOpen(false)}
+        user={user} roleLabel={roleLabel} scopeLabel={scopeLabel} />
 
       <div className="main">
         <header className="top">
+          <button type="button" className="topbtn hamb" aria-label="Open the menu" onClick={() => setNavOpen(true)}>
+            <Icon name="menu" size={17} />
+          </button>
           <div className="crumb">
-            <b>{section.bare ? user.department : section.label}</b>
-            {screen && !screen.hidden && <><span className="sep">/</span><span>{screen.label}</span></>}
+            <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
+            <span className="sep">/</span><b>{topTitle}</b>
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
@@ -476,11 +499,8 @@ function Shell({ children }) {
           <Scope section={section} site={site} store={store} branches={branches}
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore}
             branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
-          <button type="button" className="searchbtn" onClick={() => setCmdOpen(true)}>
-            <span>Search or jump to…</span><span className="kbd">Ctrl K</span>
-          </button>
           <Bell userId={user.id} alertsLink={alerted} alertCount={alertCount} notes={notes} />
-          <Profile user={user} sections={sections} dark={dark} onToggleDark={() => setDark((v) => !v)}
+          <Profile user={user} roleLabel={roleLabel} theme={theme} setTheme={setTheme}
             onPassword={() => setPwOpen(true)} onSignOut={signOut} />
         </header>
         {pwOpen && <PasswordForm onClose={() => setPwOpen(false)} />}
@@ -489,7 +509,7 @@ function Shell({ children }) {
             sites={board.sites.length ? board.sites : allSites} boqs={board.boqs} />
         )}
 
-        <main className="page" id="main" tabIndex={-1}>
+        <main className="pg" id="main" tabIndex={-1}>
           <AppCtx.Provider value={inner}>
             {!reachable(sections, access, pathname)
               ? <NotYours home={sections[0]?.screens[0]?.to || '/'} />
@@ -517,71 +537,30 @@ function Scope({
   section, site, store, branches, allSites, allStores, setSite, setStore, branchSel, setBranch, overseer,
 }) {
   if (section.scope === 'none') return null;
-  // Management and the GM see every branch, so the picker is on every
-  // screen they have: it narrows what they are shown to one branch
-  const branchPick = (
-    <>
-      <label className="scope-l" htmlFor="scope-branch">Branch</label>
-      <select id="scope-branch" value={branchSel ?? 'ALL'}
-        onChange={(e) => setBranch(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}>
-        <option value="ALL">All branches</option>
-        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-      </select>
-    </>
+  const shown = overseer && branchSel !== 'ALL' ? branches.filter((b) => b.id === branchSel) : branches;
+  const pick = (icon, label, value, onChange, options, maxWidth) => (
+    <label className="topbtn" style={{ padding: '2px 4px 2px 10px' }}>
+      <Icon name={icon} size={17} />
+      <select className="brsel" style={maxWidth ? { maxWidth } : undefined} aria-label={label} value={value} onChange={onChange}>{options}</select>
+    </label>
   );
-  const shownBranches = overseer && branchSel !== 'ALL' ? branches.filter((b) => b.id === branchSel) : branches;
-  if (section.scope === 'person' && overseer) return <div className="scope">{branchPick}</div>;
-  if (section.scope === 'person') {
-    return (
-      <div className="scope" title="Approvals are routed to you by name, from every branch">
-        <span className="scope-l">Showing</span>
-        <span className="scope-fixed">Everything routed to you · all branches</span>
-      </div>
-    );
+  const grouped = (list, branchOf, name) => shown.map((b) => {
+    const here = list.filter((x) => branchOf(x) === b.id);
+    return here.length ? <optgroup key={b.id} label={b.name}>{here.map((x) => <option key={x.id} value={x.id}>{name(x)}</option>)}</optgroup> : null;
+  });
+  const branchPick = pick('building', 'Branch', branchSel ?? 'ALL',
+    (e) => setBranch(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value)),
+    [<option key="ALL" value="ALL">All branches</option>, ...branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)]);
+  if (section.id === 'site' && site) {
+    return (<>{overseer && branchPick}{(overseer || allSites.length > 1) && pick('building', 'Site', site.id,
+      (e) => setSite(Number(e.target.value)), grouped(allSites, (x) => x.branch.id, (x) => x.name), '200px')}</>);
   }
-  if (section.id === 'site') {
-    if (!site) return overseer ? <div className="scope">{branchPick}</div> : null;
-    return (
-      <div className="scope">
-        {overseer && branchPick}
-        <label className="scope-l" htmlFor="scope-site">Site</label>
-        <select id="scope-site" value={site.id} onChange={(e) => setSite(Number(e.target.value))}>
-          {shownBranches.map((b) => {
-            const here = allSites.filter((x) => x.branch.id === b.id);
-            return here.length ? (
-              <optgroup key={b.id} label={b.name}>
-                {here.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-              </optgroup>
-            ) : null;
-          })}
-        </select>
-        <button type="button" className="btn sm ghost" onClick={() => setSite(null)}>All sites</button>
-      </div>
-    );
+  if (section.id === 'store' && store) {
+    return (<>{overseer && branchPick}{(overseer || allStores.length > 1) && pick('store', 'Store', store.id,
+      (e) => setStore(Number(e.target.value)), grouped(allStores, (x) => x.branch_id, (x) => x.name), '220px')}</>);
   }
-  if (section.id === 'store') {
-    if (!store) return overseer ? <div className="scope">{branchPick}</div> : null;
-    return (
-      <div className="scope">
-        {overseer && branchPick}
-        <label className="scope-l" htmlFor="scope-store">Store</label>
-        <select id="scope-store" value={store.id} onChange={(e) => setStore(Number(e.target.value))}>
-          {shownBranches.map((b) => {
-            const here = allStores.filter((x) => x.branch_id === b.id);
-            return here.length ? (
-              <optgroup key={b.id} label={b.name}>
-                {here.map((x) => (
-                  <option key={x.id} value={x.id}>{x.name}{x.is_central ? ' (central)' : ''}</option>
-                ))}
-              </optgroup>
-            ) : null;
-          })}
-        </select>
-        <button type="button" className="btn sm ghost" onClick={() => setStore(null)}>All stores</button>
-      </div>
-    );
-  }
-  return <div className="scope">{branchPick}</div>;
+  if (section.scope === 'person' && !overseer) return null;
+  return branches.length > 1 || overseer ? branchPick : null;
 }
 
 /**
@@ -592,12 +571,11 @@ export const PageHead = ({ title, sub, actions, back, pre }) => {
   const nav = useNavigate();
   return (
     <div className="page-head">
-      <div>
-        {back && <button type="button" className="back" onClick={() => nav(back.to)}>← {back.label}</button>}
+      <div style={{ minWidth: 0, flex: '1 1 420px' }}>
+        {back && <button type="button" className="back" onClick={() => nav(back.to)}>{`← ${back.label || 'Back'}`}</button>}
         {pre && <div className="pre">{pre}</div>}
         <h1>{title}</h1>{sub && <p>{sub}</p>}
       </div>
-      <div className="sp" />
       {actions && <div className="acts">{actions}</div>}
     </div>
   );
