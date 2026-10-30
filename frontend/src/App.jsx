@@ -28,6 +28,7 @@ const Alerts = lazy(() => import('./pages/Alerts'));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
 const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
+const ManagementHome = lazy(() => import('./pages/home/ManagementHome'));
 const Sites = lazy(() => import('./pages/planning/Sites'));
 const NewSite = lazy(() => import('./pages/planning/NewSite'));
 const SiteDetail = lazy(() => import('./pages/planning/SiteDetail'));
@@ -92,6 +93,16 @@ export const useApp = () => useContext(AppCtx);
  * store sending, Issue for handing material to a worker.
  */
 export const SECTIONS = [
+  {
+    // Management's and the GM's Home (the redesign); no caption in the menu
+    id: 'home',
+    label: 'Home',
+    icon: 'home',
+    bare: true,
+    screens: [
+      { to: '/home', icon: 'home', label: 'Home', end: true },
+    ],
+  },
   {
     id: 'approvals',
     label: 'Approvals',
@@ -244,8 +255,8 @@ const OVERSEE = {
   help: 'all',
 };
 const MENU = {
-  Management: { ...OVERSEE, admin: 'all' },
-  'General Manager': OVERSEE,
+  Management: { home: 'all', ...OVERSEE, admin: 'all' },
+  'General Manager': { home: 'all', ...OVERSEE },
   Planning: { plan: 'all', help: 'all' },
   // the site answers transfer requests from its Approvals
   Site: { approvals: 'all', site: 'all', help: 'all' },
@@ -441,7 +452,7 @@ function Shell({ children }) {
     expensesSentBack: siteRole ? onMySites(desk?.expensesSentBack) : 0,
     approvals: approvalsWaiting || 0,
   };
-  const viewOnly = access.overseer && !['approvals', 'admin', 'help'].includes(section.id);
+  const viewOnly = access.overseer && !['home', 'approvals', 'admin', 'help'].includes(section.id);
 
   return (
     <div className={`shell ${mini ? 'mini' : ''}`}>
@@ -455,7 +466,7 @@ function Shell({ children }) {
       <div className="main">
         <header className="top">
           <div className="crumb">
-            <b>{section.label}</b>
+            <b>{section.bare ? user.department : section.label}</b>
             {screen && !screen.hidden && <><span className="sep">/</span><span>{screen.label}</span></>}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
@@ -796,6 +807,7 @@ function Workspace({ user, access, signOut }) {
               <Suspense fallback={<Loading what="the screen" />}>
               <Routes>
                 <Route path="/" element={<Navigate to={home} replace />} />
+                <Route path="/home" element={<ManagementHome />} />
                 {/* Planning's own desk (the console design). It is the
                     Planning login's first screen; anyone else who lands
                     here goes to their own first screen. */}

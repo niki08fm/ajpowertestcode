@@ -67,6 +67,7 @@ async function alertsFor(req) {
           : `Dispatched from ${d.from_name} ${Math.floor(Number(d.hours_out) / 24)} day(s) ago · nothing entered by the site`,
         since: d.dispatched_at,
         link: `/challans/${d.dc_id}`,
+        siteIds: [Number(d.to_site_id)],
         branchId: siteBranch.get(Number(d.to_site_id)) || null,
       });
     }
@@ -93,6 +94,7 @@ async function alertsFor(req) {
         since: r.needed_by,
         link: `/indents/${r.indent_id}`,
         indentId: r.indent_id,
+        siteIds: [Number(r.site_id)],
         branchId: siteBranch.get(Number(r.site_id)) || null,
       });
     }
@@ -120,6 +122,7 @@ async function alertsFor(req) {
         since: r.needed_by,
         link: `/indents/${r.indent_id}`,
         indentId: r.indent_id,
+        siteIds: [Number(r.site_id)],
         branchId: siteBranch.get(Number(r.site_id)) || null,
       });
     }
@@ -159,6 +162,8 @@ async function alertsFor(req) {
           + `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received`,
         since: p.expected_date,
         link: `/purchase-orders/${p.po_id}`,
+        siteIds: String(p.for_sites || '').split(',').filter(Boolean).map(Number)
+          .concat(p.deliver_to_id ? [Number(p.deliver_to_id)] : []),
         branchId: p.branch_id ? Number(p.branch_id) : null,
       });
     }
@@ -186,3 +191,4 @@ router.get('/count', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.alertsFor = alertsFor;

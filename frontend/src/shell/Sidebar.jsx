@@ -89,7 +89,7 @@ export default function Sidebar({
           <>
             {work.map((s) => (
               <div key={s.id} className="nav-flat">
-                {mini ? <div className="nav-rule" /> : <div className="nav-cap">{s.label}</div>}
+                {s.bare ? null : mini ? <div className="nav-rule" /> : <div className="nav-cap">{s.label}</div>}
                 <Screens section={s} active={s.id === section.id ? (screen || s.screens[0]) : null}
                   counts={counts} mini={mini} />
               </div>

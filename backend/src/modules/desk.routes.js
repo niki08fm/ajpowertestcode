@@ -3,7 +3,7 @@ const router = require('express').Router();
 const { z } = require('zod');
 const { many, one } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
-const { badRequest, notFound } = require('../lib/errors');
+const { badRequest, notFound, forbidden } = require('../lib/errors');
 const { plural } = require('../lib/words');
 
 /**
@@ -444,6 +444,117 @@ async function reports(branchId) {
   };
 }
 
+/* ====================================================== Management and GM
+   Home for the people who oversee (design/prototype, Management Home):
+   what needs their signature is read from /approvals; this answers the
+   rest in one call —
+     projects  every project in view, its stage, how much of its work order
+               is indented, and how many alerts stand on it (worst first)
+     money     billed (raised RA bills), cost before labour (material
+               issued plus site expenses, LABOUR left out) and margin,
+               month by month for six months, and since 1 April
+     bill      left to bill: indented, not billed yet (v_billing_line)
+     pending   every open document by type, its oldest and how many late
+   A GM sees only the projects they are GM of. Nothing is stored. */
+const DOCS = [['PRN', 'PRNs'], ['CMP', 'Rate comparisons'], ['PO', 'Purchase orders'], ['DC', 'Challans'],
+  ['BILL', 'RA bills'], ['EXP', 'Expenses'], ['TR', 'Site transfers']];
+async function management(req, branchId) {
+  const scope = req.access?.siteIds || null;              // null: every site
+  const inScope = (id) => !scope || scope.has(Number(id));
+  const sb = branchClause(branchId, 's.branch_id');
+  const { d } = await one(`SELECT DATE_FORMAT(CURDATE(), '%Y-%m-%d') AS d`);
+  const [y, m] = d.split('-').map(Number);
+  const fyStart = `${m >= 4 ? y : y - 1}-04-01`;
+  const months = [];
+  for (let i = MONTHS - 1; i >= 0; i -= 1) months.push(new Date(Date.UTC(y, m - 1 - i, 1)).toISOString().slice(0, 7));
+
+  const sites = (await many(
+    `SELECT s.id, s.code, s.name, s.branch_id, u.name AS gm_name,
+            wo.id AS wo_id, b.status AS boq_status, b.doc_no AS boq_no
+       FROM sites s
+       LEFT JOIN users u ON u.id = s.gm_user_id
+       LEFT JOIN work_orders wo ON wo.site_id = s.id
+       LEFT JOIN boqs b ON b.work_order_id = wo.id
+      WHERE s.site_type = 'SITE' AND s.status = 'ACTIVE'${sb.sql}
+      ORDER BY s.name`, sb.p)).filter((x) => inScope(x.id));
+  const ids = sites.map((x) => Number(x.id));
+  const IN = ids.length ? ids : [0];
+
+  const [lines, cost, rev, alerts] = await Promise.all([
+    many(`SELECT site_id, SUM(contract_value) AS contract, SUM(indented_qty * rate) AS indented,
+                 SUM(billed_value) AS billed, SUM(to_bill_value) AS to_bill
+            FROM v_billing_line WHERE site_id IN (?) GROUP BY site_id`, [IN]),
+    many(`SELECT site_id, DATE_FORMAT(event_date, '%Y-%m') AS m, SUM(amount) AS v
+            FROM v_cost_event WHERE kind <> 'LABOUR' AND site_id IN (?)
+             AND event_date >= LEAST(?, ?) GROUP BY site_id, m`, [IN, fyStart, `${months[0]}-01`]),
+    many(`SELECT b.site_id, DATE_FORMAT(b.bill_date, '%Y-%m') AS m, SUM(l.line_total) AS v
+            FROM bills b JOIN bill_lines l ON l.bill_id = b.id
+           WHERE b.status = 'RAISED' AND b.site_id IN (?) AND b.bill_date >= LEAST(?, ?)
+           GROUP BY b.site_id, m`, [IN, fyStart, `${months[0]}-01`]),
+    require('./alerts.routes').alertsFor(req),
+  ]);
+  const N = (v) => Number(v) || 0;
+  const bySite = new Map(lines.map((r) => [Number(r.site_id), r]));
+  const alertsOn = (id) => alerts.filter((a) => (a.siteIds || []).includes(Number(id)));
+
+  const projects = sites.map((x) => {
+    const l = bySite.get(Number(x.id)) || {};
+    const al = alertsOn(x.id);
+    const stage = !x.wo_id ? 'NOWO' : !x.boq_status ? 'NOBOQ' : x.boq_status;
+    const live = stage === 'LOCKED';
+    const health = !live ? 'setup' : al.some((a) => a.tone === 'stopped' || a.kind === 'PRN_LATE' || a.kind === 'PO_LATE') ? 'late' : al.length ? 'risk' : 'ok';
+    return {
+      id: Number(x.id), code: x.code, name: x.name, branchId: Number(x.branch_id), gm: x.gm_name,
+      stage, boqNo: x.boq_no, health, alerts: al.length,
+      contract: N(l.contract), indentedPct: N(l.contract) ? Math.round((N(l.indented) / N(l.contract)) * 100) : 0,
+      billed: N(l.billed), toBill: N(l.to_bill),
+    };
+  });
+  const rank = { late: 0, risk: 1, ok: 2, setup: 3 };
+  projects.sort((a, b) => rank[a.health] - rank[b.health] || a.name.localeCompare(b.name));
+
+  const monthly = months.map((mo) => ({ month: mo,
+    billed: rev.filter((r) => r.m === mo).reduce((a, r) => a + N(r.v), 0),
+    cost: cost.filter((r) => r.m === mo).reduce((a, r) => a + N(r.v), 0) }));
+  const fy = fyStart.slice(0, 7);
+  const ytd = { billed: rev.filter((r) => r.m >= fy).reduce((a, r) => a + N(r.v), 0),
+    cost: cost.filter((r) => r.m >= fy).reduce((a, r) => a + N(r.v), 0) };
+  ytd.margin = ytd.billed - ytd.cost;
+
+  // every open document, by type
+  const open = await Promise.all([
+    many(`SELECT p.site_id, i.created_at AS since, (p.needed_by IS NOT NULL AND p.needed_by < CURDATE()) AS late
+            FROM v_indent_pipeline p JOIN indents i ON i.id = p.indent_id
+           WHERE p.site_id IN (?) AND (p.status IN ('SUBMITTED', 'RETURNED') OR (p.status = 'APPROVED' AND p.to_deliver_qty > 0))`, [IN]),
+    scope ? [] : many(`SELECT NULL AS site_id, created_at AS since, 0 AS late FROM comparisons WHERE status IN ('DRAFT', 'DECIDED')${branchClause(branchId).sql}`, branchClause(branchId).p),
+    many(`SELECT po.deliver_to_id AS site_id, po.created_at AS since,
+                 (po.status = 'APPROVED' AND po.expected_date < CURDATE()) AS late
+            FROM purchase_orders po LEFT JOIN v_po_status v ON v.po_id = po.id
+           WHERE (po.status IN ('SUBMITTED', 'RETURNED') OR (po.status = 'APPROVED' AND v.pending_qty > 0))${branchClause(branchId, 'po.branch_id').sql}`, branchClause(branchId, 'po.branch_id').p),
+    many(`SELECT to_site_id AS site_id, COALESCE(dispatched_at, created_at) AS since,
+                 (status = 'DISPATCHED' AND dispatched_at <= NOW() - INTERVAL 1 DAY) OR status = 'PART_ACK' AS late
+            FROM delivery_challans WHERE status IN ('DISPATCHED', 'PART_ACK') AND to_site_id IN (?)`, [IN]),
+    many(`SELECT site_id, created_at AS since, 0 AS late FROM bills WHERE status IN ('DRAFT', 'SUBMITTED') AND site_id IN (?)`, [IN]),
+    many(`SELECT site_id, COALESCE(submitted_at, created_at) AS since, 0 AS late FROM site_expenses WHERE status IN ('SUBMITTED', 'RETURNED') AND site_id IN (?)`, [IN]),
+    many(`SELECT to_site_id AS site_id, created_at AS since, (needed_by IS NOT NULL AND needed_by < CURDATE()) AS late
+            FROM transfer_requests WHERE status IN ('SUBMITTED', 'ACCEPTED') AND (to_site_id IN (?) OR from_site_id IN (?))`, [IN, IN]),
+  ]);
+  const today = new Date(`${d}T00:00:00Z`);
+  const pending = DOCS.map(([type, label], i) => {
+    const rows = open[i].filter((r) => r.site_id == null || inScope(r.site_id));
+    const oldest = rows.reduce((a, r) => (r.since && (!a || new Date(r.since) < a) ? new Date(r.since) : a), null);
+    return { type, label, open: rows.length, late: rows.filter((r) => Number(r.late)).length,
+      oldestDays: oldest ? Math.max(0, Math.floor((today - oldest) / 86400000)) : null };
+  });
+
+  return {
+    projects, monthly, ytd, fyStart,
+    leftToBill: projects.reduce((a, p) => a + p.toBill, 0),
+    attention: projects.filter((p) => p.health === 'late' || p.health === 'risk').map((p) => p.name),
+    pending,
+  };
+}
+
 /* ================================================================== router */
 router.get('/:dept',
   validate(z.object({
@@ -465,6 +576,11 @@ router.get('/:dept',
     } else if (d === 'procure') out = await procure(branchId);
     else if (d === 'billing') out = await billing(branchId);
     else if (d === 'reports') out = await reports(branchId);
+    else if (d === 'mgmt') {
+      const role = req.user?.department;
+      if (role && !['Management', 'General Manager'].includes(role)) throw forbidden('Only Management and GMs have this home');
+      out = await management(req, branchId);
+    }
     else throw notFound('No desk for that department');
     res.json({ dept: d, ...out });
   })
