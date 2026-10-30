@@ -870,37 +870,49 @@ export function IndentDetail() {
   const next = prnNext(data);
   const stage = data.pipeline?.stage;
 
+  const today = new Date().toISOString().slice(0, 10);
+  const late = data.status === 'APPROVED' && data.neededBy && String(data.neededBy).slice(0, 10) < today && stage !== 'AT_SITE';
+  const lateDays = late ? Math.round((new Date(`${today}T00:00:00Z`) - new Date(`${String(data.neededBy).slice(0, 10)}T00:00:00Z`)) / 864e5) : 0;
+  const ap = prnApproval(data);
+  const pdf = async () => {
+    try {
+      const { prnPdf } = await import('../lib/docFiles');
+      const { saveFile } = await import('../lib/reportFiles');
+      const res = await saveFile(`${data.docNo.replace('/', '-')} status - ${data.site.name}.pdf`, prnPdf(data, ap.label, late));
+      if (res === 'saved') toast(`${data.docNo} status downloaded.`);
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+
   return (
     <>
-      <DocHead kind="PRN · requirement of materials"
-        back={<Link to="/indents" className="btn sm ghost" style={{ marginLeft: -8 }}><Icon name="arrowLeft" size={14} />PRNs</Link>}
-        docNo={<Code>{data.docNo}</Code>}
-        status={<Status is={prnApproval(data)} lg />}
-        meta={[
-          <><b>{data.site.name}</b></>,
-          <>Against <Code>{data.boqDocNo}</Code></>,
-          <>Raised by <b>{data.raisedBy || '—'}</b> on {dmy(data.indentDate)}</>,
-          data.neededBy && <>Needed by <b>{dmy(data.neededBy)}</b> ({relDays(data.neededBy)})</>,
-        ]}
-        actions={
-          <>
-            {data.canEdit && mine && data.status === 'DRAFT' && (
-              <button className="btn bad" onClick={discard}>Delete draft</button>
-            )}
-            {data.canEdit && mine && <Link className="btn" to={`/indents/${id}/edit`}><Icon name="edit" />Change</Link>}
-            {data.canEdit && mine && (
-              <button className="btn pri" onClick={submit}><Icon name="send" />Send for approval</button>
-            )}
-            {canDecide && (
-              <>
-                <button className="btn" onClick={sendBack}>Send back</button>
-                <button className="btn pri" onClick={approve}><Icon name="check" />Approve PRN</button>
-              </>
-            )}
-          </>
-        } />
+      <PageHead back={{ to: '/indents', label: 'PRNs' }} title={data.docNo}
+        sub={`${data.site.name}${data.neededBy ? ` · needed by ${dmy(data.neededBy)}` : ''}`} />
       <div className="page-body">
-        <NextStep {...next} />
+        <div className="gap">
+          <span className={`tag ${ap.tone || ''}`}>{ap.label}</span>
+          {late ? <span className="tag stopped">{`Late · needed ${dmy(data.neededBy).replace(/ \d{4}$/, '')}`}</span> : null}
+          <span className="sp" style={{ flex: 1 }} />
+          {data.canEdit && mine && data.status === 'DRAFT' && <button type="button" className="btn bad" onClick={discard}>Delete draft</button>}
+          {data.canEdit && mine && <Link className="btn" to={`/indents/${id}/edit`}><Icon name="edit" size={15} />Change</Link>}
+          {data.canEdit && mine && <button type="button" className="btn pri" onClick={submit}><Icon name="send" size={15} />Send for approval</button>}
+          {canDecide && (
+            <>
+              <button type="button" className="btn" onClick={sendBack}>Send back</button>
+              <button type="button" className="btn pri" onClick={approve}><Icon name="check" size={15} />Approve PRN</button>
+            </>
+          )}
+          <button type="button" className="btn" onClick={pdf}><Icon name="down" size={15} />Download PDF</button>
+        </div>
+        <div className={`banner ${next.tone === 'attention' ? 'warn' : next.tone === 'stopped' ? 'bad' : 'info'}`}>
+          <div><b>{next.now}.</b> {next.quote ? <>“{next.quote}” </> : null}{next.then}</div>
+        </div>
+        <div className="kv">
+          <div><span className="lbl">Site</span><b>{data.site.name}</b></div>
+          <div><span className="lbl">Against</span><b>{data.boqDocNo || 'Replacement stock'}</b></div>
+          <div><span className="lbl">Raised by</span><b>{data.raisedBy || '—'}</b><small className="muted">{dmy(data.indentDate).replace(/ \d{4}$/, '')}</small></div>
+          <div><span className="lbl">Needed by</span><b>{data.neededBy ? dmy(data.neededBy) : '—'}</b>
+            {data.neededBy ? <small className="muted">{late ? `${lateDays} ${lateDays === 1 ? 'day' : 'days'} late` : relDays(data.neededBy)}</small> : null}</div>
+        </div>
 
         {data.overLines > 0 && (
           <Banner kind={data.severity === 'bad' ? 'bad' : 'warn'}>
@@ -949,6 +961,24 @@ export function IndentDetail() {
               </table>
             </div>
           </Card>
+        )}
+
+        {data.challans?.length > 0 && (
+          <section className="card">
+            <div className="card-h"><div><h3>Delivery challans for this PRN</h3></div><span className="sp" /></div>
+            <DataTable tools={false} minw={760} rows={data.challans.map((c) => {
+              const ack = c.last_ack ? c.last_ack.split('|') : null;
+              const left = Number(c.in_transit_qty) || 0;
+              return {
+                dc: c.doc_no, lines: `${c.line_count} ${Number(c.line_count) === 1 ? 'line' : 'lines'}`, from: c.from_name, to: c.to_name,
+                sent: dmy(c.dispatched_at || c.dc_date).replace(/ \d{4}$/, ''),
+                st: c.status === 'ACKNOWLEDGED' ? ['Received in full', 'done'] : c.status === 'PART_ACK' ? [`Part received · ${qty(left)} not yet`, 'stopped'] : ['On the way', 'info'],
+                by: ack ? `${ack[0] || '—'} · ${dmy(ack[1]).replace(/ \d{4}$/, '')}` : '—', _key: c.id,
+                onClick: () => nav(`/challans/${c.id}`),
+              };
+            })} cols={[{ k: 'dc', label: 'Challan', kind: 'code', sub: 'lines' }, { k: 'from', label: 'From' }, { k: 'to', label: 'To' },
+              { k: 'sent', label: 'Sent' }, { k: 'st', label: 'State', kind: 'tag' }, { k: 'by', label: 'Last received by' }]} />
+          </section>
         )}
 
         <Card title="History">
