@@ -173,8 +173,9 @@ await step('procurement', async () => {
     }
     return r;
   };
-  if (keys.length > 1) await step('order 1', () => order(keys.slice(0, Math.ceil(keys.length / 2)), true));
-  if (keys.length > 1) await step('order 2', () => order(keys.slice(Math.ceil(keys.length / 2)), false));
+  // one signed and placed, one with Management, and the last item left in the cart
+  if (keys.length > 1) await step('order 1', () => order(keys.slice(0, Math.max(1, Math.floor((keys.length - 1) / 2))), true));
+  if (keys.length > 2) await step('order 2', () => order(keys.slice(Math.max(1, Math.floor((keys.length - 1) / 2)), -1), false));
   const left = await buyer.get(`/procure/prns?branchId=${branch.id}`);
   if (left.todo[0]) links.push(`/procure/prns/${left.todo[0].prn.id}`);
   links.push(`/procure/stock/${items[0].id}`);

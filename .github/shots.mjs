@@ -92,7 +92,7 @@ for (const u of who) {
           }
           // the add dialogs, as the prototype draws them
           for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request', 'Where it lies', 'Add a supplier', 'Close…']) {
-            const b = tag === 'd' && await page.$(`button:has-text("${label}")`);
+            const b = tag === 'd' && await page.$(`button:has-text("${label}"):visible`);
             if (b) { await b.click(); await shot(`${slug(href) || 'home'}-${slug(label)}`); await page.keyboard.press('Escape'); }
           }
           // a Home with Customize: the dialog, and the home with every part on
