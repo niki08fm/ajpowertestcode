@@ -1,4 +1,8 @@
-// The redesign: the agreed prototype's screens (see src/next and REDESIGN.md).
-// The previous screens (App.jsx and pages/) stay in the tree until every
-// department has moved over, then they are removed.
-import './next/boot.js';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles.css';
+import App from './App';
+
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode><App /></React.StrictMode>
+);

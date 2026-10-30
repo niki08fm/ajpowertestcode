@@ -1,56 +1,61 @@
 # The redesign branch
 
-`redesign` carries the new AJ Power ERP: the screens agreed in the
-prototype, running on the real backend and the real database. It is
-merged into `main` once, when every department works end to end.
-`main` keeps getting urgent fixes in the meantime; they are merged into
-`redesign` regularly.
+`redesign` rebuilds the AJ Power ERP screens to the design agreed in the
+prototype, inside this production codebase. It is merged into `main` once,
+when every department works end to end. `main` keeps getting urgent fixes in
+the meantime; they are merged into `redesign` regularly.
 
-## How it is built
+## Stack (unchanged)
 
-The prototype's screens are used as they are, not redrawn:
-`frontend/src/next/` holds its files unchanged (classic scripts that put
-`ERP`, `UI` and `SCR` on `window` and draw with React + htm).
-`next/boot.js` loads them in the prototype's order after `next/globals.js`
-has put React, ReactDOM and htm where they expect them. `main.jsx` just
-imports `boot.js`. The old screens (`App.jsx`, `pages/`) stay in the tree,
-unused, until the merge.
+React 18 + Vite 5 + react-router 6 in `frontend/`, Node + Express 4 + Zod in
+`backend/`, MySQL 8.4 (Aiven in production). Not MongoDB: the ERP's figures
+are ledger views over DECIMAL quantities and money, written in transactions
+with an append-only audit log, which is what a relational database is for.
 
-The prototype keeps everything in one state object `S` and works out
-every figure from it in the browser (`logic.js`, `reports.js`, `mgmt.js`
-…). That stays. What changes is where `S` comes from and where a change
-goes:
+## The prototype is the spec, not the code
 
-| | Prototype | Redesign |
-|---|---|---|
-| Reading | `S` from sample data in `data.js`, kept in localStorage | `GET /api/next/state` builds `S` from MySQL for the signed-in login: only their projects and stores, and only the money their role may see |
-| Changing | `ctx.act(fn)` runs an `ERP.*` function on a copy of `S` | `ctx.act` posts the same action to `POST /api/next/act/:name`; the server does it in one `tx()`, audit-logged, through the existing rules, and answers with the fresh `S` |
-| Signing in | a person picker | the existing email + password login and sessions |
+`design/prototype/` is the clickable prototype exactly as it was agreed
+(open `design/prototype/index.html` in a browser; it runs on sample data).
+It is a reference for layout, wording, behaviour and rules. It is not
+shipped: it keeps all data in the browser and works every figure out
+client-side, which is fine for a prototype and wrong for production.
 
-The server never trusts the browser's figures: every action is checked
-again against the database (approval chains, stock on hand, site scope,
-the lock rules).
+Production rules for every rebuilt screen:
 
-## Phases
+- **JSX components and ES modules** in `frontend/src`, lazy-loaded per route
+  through react-router, sharing `components/` (design system) and `api.js`.
+- **The server owns data and rules.** Each screen reads from an API route that
+  returns only what that login may see (site scope, money by role) and writes
+  through a route that re-checks every rule in one `tx()` with an audit-log
+  entry. Figures (stock, P&L, ageing) are worked out in SQL views or on the
+  server, never trusted from the browser.
+- **Database changes are additive migrations** (`backend/src/db/migrations`).
+- **Tests**: a backend test file per department in `backend/tests`, run by CI
+  against MySQL 8.4 on every push; CI also builds the frontend and screenshots
+  every screen for every login (branch `shots-redesign`) to compare with the
+  prototype.
 
-1. **The prototype inside the real frontend**, on its sample data. Same
-   build, same deploy, same look. ✅
-2. **Sign in for real**; `S` comes from `/api/next/state`, read-only.
-   Every screen shows the real projects, documents and stock.
-3. **Actions, department by department**, each on the existing routes
-   and rules, with the database additions the prototype needs:
-   - Planning: sites, work order drafts, BOQ with ranked makes (1, 2, 3 …),
-     amendments
-   - Site: PRNs (make preference 1 by default, changeable within the BOQ's
-     list), receiving, site stock, issue/return, expenses, transfers
-   - Store: pack and dispatch by make, PRNs to fulfil, GRN, stock audit,
-     damage and missing, store requests, challans
-   - Procurement: decide, cart, rate comparison, orders, stock everywhere
-   - Billing: RA bills with no cap; lines past the indent are flagged
-   - Management: approvals, tracker, financials with site-by-site P&L,
-     material, consolidated reports
-   - Report center
-4. **Merge into `main`**, remove the old screens, update the docs.
+## Order of work
 
-Every push runs the backend tests (MySQL 8.4), the frontend build, and a
-screenshot of every screen for every login (branch `shots-redesign`).
+1. **Design system and shell**: the prototype's tokens, type (Inter), cards,
+   tiles, chips, tables, banners and modals as React components; the sidebar,
+   top bar, breadcrumb, branch picker, bell and profile; menus by role as in
+   the prototype; a Home per role.
+2. **Planning**: sites, new site with work-order draft autosave, the project
+   page (overview, PRNs, deliveries, bills, BOQ progress, documents with work
+   order and BOQ PDF/Excel), BOQ with ranked makes (preference 1, 2, 3 …),
+   amendments.
+3. **Site and site store keeper**: PRNs (make preference 1 by default,
+   changeable within the BOQ's list), receive, site stock, issue and take
+   back, expenses, send to another site.
+4. **Central store**: pack and dispatch by make (another BOQ make only with
+   the PM's or GM's OK), PRNs to fulfil, receive from suppliers, stock, stock
+   audit, damage and missing, request material, challans.
+5. **Procurement**: PRNs to decide, cart, compare quotes and order, orders,
+   stock everywhere.
+6. **Billing**: projects, raise RA bill with no cap (lines past the indent are
+   flagged for the approvers), RA bills.
+7. **Management and GM**: approvals, tracker (pending and history),
+   financials with site-by-site P&L, material, departments, consolidated
+   reports.
+8. **Report center**, then merge into `main` and remove the old screens.
