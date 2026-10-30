@@ -58,6 +58,16 @@ for (const u of who) {
         for (const href of links) {
           await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
           await shot(slug(href) || 'home');
+          // a Home with Customize: the dialog, and the home with every part on
+          const cz = tag === 'd' && await page.$('button:has-text("Customize")');
+          if (cz) {
+            await cz.click();
+            await shot((slug(href) || 'home') + '-customize');
+            for (const box of await page.$$('label.check input:not(:checked)')) await box.click();
+            await page.click('button:has-text("Done")').catch(() => {});
+            await shot((slug(href) || 'home') + '-all-parts');
+            await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ajp.home.')).forEach((k) => localStorage.removeItem(k)));
+          }
         }
       }
     } catch (e) { report.push(`${u}-${tag}: ${e.message}`); }
