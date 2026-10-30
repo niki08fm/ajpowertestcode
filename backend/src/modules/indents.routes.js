@@ -479,7 +479,20 @@ router.get('/:id', wrap(async (req, res) => {
        JOIN v_po_status v            ON v.po_id = po.id
       WHERE pli.indent_id = ? ORDER BY po.po_date, po.id`, [ind.id]);
 
+  // the challans that carried any of it, with who last signed for each
+  const challans = await many(
+    `SELECT dc.id, dc.doc_no, dc.dc_date, dc.dispatched_at, dc.status, f.name AS from_name, t.name AS to_name,
+            (SELECT COUNT(*) FROM delivery_challan_lines l2 WHERE l2.dc_id = dc.id) AS line_count,
+            (SELECT COALESCE(SUM(v.in_transit_qty), 0) FROM v_dc_line_status v WHERE v.dc_id = dc.id) AS in_transit_qty,
+            (SELECT CONCAT(u.name, '|', DATE_FORMAT(a.created_at, '%Y-%m-%d')) FROM dc_acknowledgements a
+               LEFT JOIN users u ON u.id = a.acked_by WHERE a.dc_id = dc.id ORDER BY a.id DESC LIMIT 1) AS last_ack
+       FROM delivery_challans dc
+       JOIN sites f ON f.id = dc.from_site_id JOIN sites t ON t.id = dc.to_site_id
+      WHERE dc.status <> 'CANCELLED' AND dc.id IN (
+        SELECT l.dc_id FROM delivery_challan_lines l JOIN dc_line_indents dli ON dli.dc_line_id = l.id WHERE dli.indent_id = ?)
+      ORDER BY dc.dc_date, dc.id`, [ind.id]).catch(() => []);
   res.json({
+    challans,
     id: ind.id, docNo: ind.doc_no, status: ind.status,
     rolledUp: ind.status === 'APPROVED',
     rollup,
