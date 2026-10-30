@@ -10,6 +10,7 @@ import {
   Status, useDialog,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
+import DataTable from '../../components/DataTable';
 
 /** A BOQ row's state, one word: the same words the Sites screen uses. */
 const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
@@ -79,104 +80,67 @@ export function BoqList() {
   const all = (data?.boqs || []).map((b) => ({ b, w: boqWords(b) }));
   const rows = all.filter((r) => !filter || r.w.k === filter);
 
+  const ST = { DRAFT: ['Draft', 'kind'], RETURNED: ['Sent back', 'bad'], SUBMITTED: ['With approval', 'info'], LOCKED: ['Approved', 'ok'], AMEND: ['Amendment due', 'bad'] };
+  const chipKeys = ['SUBMITTED', 'LOCKED', 'AMEND', 'DRAFT', 'RETURNED'].filter((k) => all.some((r) => r.w.k === k));
+  const tableRows = rows.map(({ b, w }) => ({
+    _key: b.id,
+    no: b.doc_no,
+    site: b.site_name, br: b.branch_name,
+    st: w.k === 'AMEND' ? [`Amendment due · ${b.over_line_count} ${Number(b.over_line_count) === 1 ? 'item' : 'items'}`, 'bad'] : ST[w.k],
+    stSub: w.k === 'SUBMITTED' ? w.hint : w.k === 'RETURNED' ? (b.returned_note ? `“${b.returned_note}”` : w.hint) : '',
+    ready: [b.wo_line_count ? Math.round((b.prepared_count / b.wo_line_count) * 100) : 0, `${b.prepared_count} of ${b.wo_line_count}`],
+    past: w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when sent'
+      : b.over_allow ? (Number(b.over_pct) ? `Warn, up to ${Number(b.over_pct)}% over the estimate` : 'Warn, no ceiling') : 'Hard stop at the estimate',
+    last: b.last_change ? new Date(b.last_change).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—',
+    _s_last: b.last_change,
+    onClick: () => (w.k === 'AMEND' && canWrite(`/boq/${b.id}/amendments`) ? setAmendId(b.id) : setOpenId(b.id)),
+  }));
+
   return (
     <>
-      <PageHead title="BOQ"
-        sub="The work order is the client's: their scope, their quantity, their rate. The BOQ is ours: what each of those lines is made of. A site cannot raise a PRN until its BOQ is approved and locked." />
+      <PageHead back={{ to: '/', label: 'Home' }} title="BOQs"
+        sub="Estimates for each project and where each one is in approval." />
       <div className="page-body">
         {board.error && <ErrorNote error={board.error} onRetry={reload} />}
         {loading && !data && !board.error ? <Loading what="BOQs" /> : (
           <>
             {waiting.length > 0 && (
-              <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet.">
-                <div className="tw">
-                  <table>
-                    <tbody>
-                      {waiting.map((w) => (
-                        <tr key={w.work_order_id}>
-                          <td>{w.site_name}</td>
-                          <td><Code>{w.client_wo_no || w.doc_no}</Code></td>
-                          <td className="rt mono">{plural(w.line_count, 'line')}</td>
-                          <td className="rt" style={{ width: 150 }}>
-                            {canWrite('/boq/prepare') && (
-                              <button className="btn sm pri" onClick={() => start(w.work_order_id)}>Prepare BOQ</button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              <Card title="Work orders waiting for a BOQ" sub="No PRN can be raised against these yet." className="flush">
+                <div className="mlist">
+                  {waiting.map((w) => (
+                    <div key={w.work_order_id} className="mi">
+                      <span className="m"><b>{w.site_name} · <Code>{w.client_wo_no || w.doc_no}</Code></b>
+                        <small>{plural(w.line_count || 0, 'work-order line')}{w.client_name ? ` · ${w.client_name}` : ''}</small></span>
+                      <span className="r">
+                        {canWrite('/boq/prepare')
+                          ? <button className="btn sm pri" onClick={() => start(w.work_order_id)}>Prepare</button>
+                          : <span className="tag warn">Prepare</span>}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </Card>
             )}
 
-            <div className="fchips" role="group" aria-label="Show BOQs by state">
-              {CHIPS.map(([label, k]) => (
-                <button key={label} type="button" className="fchip" aria-pressed={filter === k}
-                  onClick={() => setFilter(k)}>
-                  <span>{label}</span>
-                  <span className="n">{k ? all.filter((r) => r.w.k === k).length : all.length}</span>
+            <div className="chiprow" role="group" aria-label="Show BOQs by state">
+              {[[null, 'All', all.length]].concat(chipKeys.map((k) => [k, ST[k][0], all.filter((r) => r.w.k === k).length])).map(([k, label, n]) => (
+                <button key={label} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+                  {label}<span className="n">{n}</span>
                 </button>
               ))}
             </div>
 
-            <Card>
-              <div className="tw">
-                <table style={{ minWidth: 900 }}>
-                  <thead>
-                    <tr>
-                      <th>BOQ</th><th>Site</th><th className="rt">Lines</th>
-                      <th>Prepared</th><th>Past the estimate</th><th>Status</th>
-                      <th style={{ width: 200 }} />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map(({ b, w }) => {
-                      const mine = canWrite('/boq/prepare') && ['AMEND', 'DRAFT', 'RETURNED'].includes(w.k);
-                      const open = () => (w.k === 'AMEND' && canWrite(`/boq/${b.id}/amendments`)
-                        ? setAmendId(b.id) : setOpenId(b.id));
-                      return (
-                        <tr key={b.id} className="click" tabIndex={0} onClick={() => setOpenId(b.id)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') setOpenId(b.id); }}>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <Code as="b">{b.doc_no}</Code>
-                            <small>against <Code>{b.client_wo_no || b.wo_doc_no}</Code></small>
-                          </td>
-                          <td style={{ maxWidth: 260 }}>{b.site_name}</td>
-                          <td className="rt mono">{b.line_count}</td>
-                          <td style={{ minWidth: 150 }}>
-                            <Meter value={b.prepared_count} max={b.wo_line_count} label="Work order lines prepared" />
-                            <small>{b.prepared_count} of {b.wo_line_count} work order lines</small>
-                          </td>
-                          <td style={{ fontSize: 13, color: 'var(--muted)' }}>
-                            {w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when sent' : policyWords(b.over_allow, b.over_pct)}
-                          </td>
-                          <td>
-                            <Status tone={w.tone} label={w.label} hint={w.hint} />
-                            <small>{w.hint}</small>
-                          </td>
-                          <td className="rt" onClick={(e) => e.stopPropagation()}>
-                            <span style={{ display: 'inline-flex', gap: 6 }}>
-                              <button className="btn sm" title="Edits, approvals and amendments"
-                                onClick={() => setHistoryId(b.id)}>History</button>
-                              <button className={`btn sm ${mine ? 'pri' : ''}`} onClick={open}>{mine ? OPEN[w.k] : 'Open'}</button>
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {!rows.length && (
-                      <tr><td colSpan={7}>
-                        {all.length ? <Empty title="No BOQ in this state." /> : (
-                          <Empty title="No BOQ prepared yet">
-                            Load a work order on a site under Sites, then prepare its BOQ here.
-                          </Empty>
-                        )}
-                      </td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            <Card className="flush">
+              <DataTable minw={860} rows={tableRows}
+                empty={all.length ? 'No BOQ in this state.' : 'No BOQ prepared yet. Load a work order on a site, then prepare its BOQ here.'}
+                cols={[
+                  { k: 'no', label: 'BOQ', kind: 'code' },
+                  { k: 'site', label: 'Site', sub: 'br' },
+                  { k: 'st', label: 'State', kind: 'tag', sub: 'stSub' },
+                  { k: 'ready', label: 'Lines ready', kind: 'bar' },
+                  { k: 'past', label: 'Past the estimate' },
+                  { k: 'last', label: 'Last change' },
+                ]} />
             </Card>
           </>
         )}

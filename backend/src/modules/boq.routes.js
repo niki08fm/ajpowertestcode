@@ -54,6 +54,8 @@ router.get('/',
   const rowsPromise = many(
     `SELECT b.id, b.doc_no, b.status, b.over_allow, b.over_pct, b.created_at, b.amended_on,
             s.id AS site_id, s.name AS site_name, wo.doc_no AS wo_doc_no, wo.client_wo_no,
+            br.name AS branch_name,
+            GREATEST(b.created_at, COALESCE(b.amended_on, b.created_at), COALESCE(ac.waiting_since, b.created_at)) AS last_change,
             v.state, v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct,
             (SELECT COUNT(*) FROM boq_lines bl WHERE bl.boq_id = b.id) AS line_count,
             -- where it is with its approvers, and why it came back if it
@@ -70,6 +72,7 @@ router.get('/',
        FROM boqs b
        JOIN sites s ON s.id = b.site_id
        JOIN work_orders wo ON wo.id = b.work_order_id
+       LEFT JOIN branches br ON br.id = b.branch_id
        LEFT JOIN v_boq_status v ON v.boq_id = b.id
        LEFT JOIN approval_chains ac ON ac.doc_type = 'BOQ' AND ac.doc_id = b.id
        LEFT JOIN users gu ON gu.id = s.gm_user_id
@@ -79,9 +82,10 @@ router.get('/',
   // work orders with no BOQ yet: nothing can be indented against these
   const waitingPromise = many(
     `SELECT wo.id AS work_order_id, wo.doc_no, wo.client_wo_no,
-            s.id AS site_id, s.name AS site_name, v.line_count, v.wo_value
+            s.id AS site_id, s.name AS site_name, v.line_count, v.wo_value, c.name AS client_name
        FROM work_orders wo
        JOIN sites s ON s.id = wo.site_id
+       LEFT JOIN clients c ON c.id = s.client_id
        LEFT JOIN v_work_order_value v ON v.work_order_id = wo.id
        LEFT JOIN boqs b ON b.work_order_id = wo.id
       WHERE b.id IS NULL ${bId ? 'AND wo.branch_id = ?' : ''} ORDER BY s.name`,

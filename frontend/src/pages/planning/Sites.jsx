@@ -1,144 +1,88 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import {
-  Card, Empty, Loading, Meter, Status, useToast,
-} from '../../components/ui';
-import { moneyShort, dmy, canWrite } from '../../api';
-import { describe, routeFor, prepareBoq } from './board';
+import { Card, Loading } from '../../components/ui';
+import DataTable from '../../components/DataTable';
+import { dmy, canWrite } from '../../api';
+import { Icon } from '../../components/icons';
+import { describe } from './board';
 
-/** The chips over the list: every state a site's BOQ can be in. */
-const FILTERS = [
-  ['All', null], ['No work order', 'NOWO'], ['BOQ not prepared', 'NOBOQ'], ['Draft', 'DRAFT'],
-  ['Sent back', 'RETURNED'], ['Awaiting approval', 'SUBMITTED'], ['Amendment due', 'AMEND'], ['Locked', 'LOCKED'],
-];
-
-/** The one thing to do on a site, and whether it is Planning's to do. */
-const ACTION = {
-  NOWO: ['Load work order', true], NOBOQ: ['Prepare BOQ', true], DRAFT: ['Continue', true],
-  RETURNED: ['Fix and resend', true], AMEND: ['Record amendment', true],
-  SUBMITTED: ['Open BOQ', false], LOCKED: ['Open BOQ', false],
+/**
+ * Sites (design/prototype): every project with where it stands, how much
+ * of its BOQ is prepared, who answers for it and who is at site. Chips
+ * over the list narrow it by stage; the table searches, sorts, groups and
+ * copies. A row opens the site.
+ */
+export const STAGE = {
+  NOWO: ['Site created · no work order', 'kind'],
+  NOBOQ: ['Work order in · no BOQ', 'warn'],
+  DRAFT: ['BOQ being prepared', 'warn'],
+  RETURNED: ['BOQ sent back', 'bad'],
+  SUBMITTED: ['BOQ with approval', 'info'],
+  LOCKED: ['Material moving', 'ok'],
+  AMEND: ['BOQ amendment due', 'bad'],
 };
+const ORDER = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'SUBMITTED', 'LOCKED', 'AMEND'];
+const short = (d) => (d ? dmy(d).replace(/ \d{4}$/, '') : '—');
 
 export default function Sites() {
   const { board } = useApp();
   const nav = useNavigate();
-  const toast = useToast();
   const [params] = useSearchParams();
   const client = params.get('client');
-  const [filter, setFilter] = useState(null);
-  // the board already knows each site's BOQ and where it is with its
-  // approvers, so the list reads it rather than fetching its own
-  const data = board.loaded ? board.sites : null;
-  const loading = !board.loaded;
+  const [filter, setFilter] = useState('all');
 
-  const all = (data || [])
+  const all = (board.loaded ? board.sites : [])
     .filter((s) => !client || String(s.client?.id) === client)
-    .map((s) => ({ s, d: describe(s) }));
-  const rows = all.filter((r) => !filter || r.d.k === filter);
+    .map((s) => ({ s, k: describe(s).k }));
+  const n = {}; all.forEach((r) => { n[r.k] = (n[r.k] || 0) + 1; });
+  const chips = [['all', 'All', all.length]].concat(ORDER.filter((k) => n[k]).map((k) => [k, STAGE[k][0], n[k]]));
+  const list = all.filter((r) => filter === 'all' || r.k === filter);
 
-  // overseers see the list; only Planning gets Planning's verbs
-  const planner = canWrite('/boq/prepare');
-  const act = async (s, k) => {
-    if (!planner) { nav(s.boq ? `/boq?open=${s.boq.id}` : `/sites/${s.id}`); return; }
-    try {
-      if (k === 'NOBOQ') await prepareBoq(s, nav);
-      else if (k === 'LOCKED' || k === 'SUBMITTED') nav(`/boq?open=${s.boq.id}`);
-      else nav(routeFor(s, k));
-    } catch (e) { toast(e.message, 'bad'); }
-  };
+  const rows = list.map(({ s, k }) => {
+    const lines = s.workOrder?.lineCount || 0;
+    const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
+    const team = [s.head ? `engineer ${s.head.name}` : null, s.keeper ? `keeper ${s.keeper.name}` : null].filter(Boolean).join(' · ');
+    return {
+      _key: s.id,
+      n: s.name, c: `${s.client?.name || 'no client'} · ${s.branch?.name || ''}`,
+      st: STAGE[k] || [k, 'kind'],
+      prep: lines ? [Math.round((ready / lines) * 100), `${ready} of ${lines} lines`] : [0, 'no work order yet'],
+      gm: s.gm?.name || '—', pm: s.pm ? `PM ${s.pm.name}` : 'no PM',
+      team: team || 'nobody named yet', teamTone: team ? '' : 'warn',
+      when: `${short(s.startDate)} → ${short(s.targetCompletion)}`, _s_when: s.startDate,
+      onClick: () => nav(`/sites/${s.id}`),
+    };
+  });
 
   return (
     <>
-      <PageHead
-        title="Sites"
-        sub="Every project: its client, its team, and the work order it runs on."
-        actions={canWrite('/sites') && <Link className="btn pri" to="/sites/new">New site</Link>}
-      />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Sites"
+        sub="Every project: its client, its team, and the work order it runs on." />
       <div className="page-body">
-        <div className="fchips" role="group" aria-label="Show sites by BOQ state">
-          {FILTERS.map(([label, k]) => {
-            const n = k ? all.filter((r) => r.d.k === k).length : all.length;
-            // a state nobody is in is left off, unless it is the one chosen
-            if (k && !n && filter !== k) return null;
-            return (
-              <button key={label} type="button" className="fchip" aria-pressed={filter === k}
-                onClick={() => setFilter(k)}>
-                <span>{label}</span><span className="n">{n}</span>
-              </button>
-            );
-          })}
-          {client && <Link className="fchip" to="/sites">One client only · show all</Link>}
+        {canWrite('/sites') && (
+          <div><Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} /> New site</Link></div>
+        )}
+        <div className="chiprow" role="group" aria-label="Show sites by stage">
+          {chips.map(([k, label, c]) => (
+            <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
+              {label}<span className="n">{c}</span>
+            </button>
+          ))}
+          {client && <Link className="chip" to="/sites">One client only · show all</Link>}
         </div>
-
-        {loading && !data ? <Loading what="sites" /> : (
-          <Card>
-            <div className="tw">
-              <table style={{ minWidth: 960 }}>
-                <thead>
-                  <tr>
-                    <th>Site</th><th>Branch</th><th>Project engineer</th><th>Period</th>
-                    <th className="rt">Work order</th><th>BOQ</th><th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map(({ s, d }) => {
-                    const [verb, mine] = planner ? ACTION[d.k] : [s.boq ? 'Open BOQ' : 'View', false];
-                    return (
-                      <tr key={s.id} className="click" onClick={() => nav(`/sites/${s.id}`)}>
-                        <td style={{ maxWidth: 320 }}>
-                          {s.name}
-                          <small className="code" style={{ fontSize: 11 }}>{s.code} · {s.client?.name || 'no client'}</small>
-                        </td>
-                        <td>{s.branch.name}</td>
-                        <td>
-                          {s.head?.name || '—'}
-                          <small>
-                            {s.pm ? `PM: ${s.pm.name} · ` : ''}
-                            {s.keeper ? `store: ${s.keeper.name}` : 'no store keeper'}
-                            {s.teamCount ? ` · +${s.teamCount} on the team` : ''}
-                          </small>
-                        </td>
-                        <td className="mono">
-                          {dmy(s.startDate)}
-                          <small>{s.targetCompletion ? `to ${dmy(s.targetCompletion)}` : 'no end date'}</small>
-                        </td>
-                        <td className="rt mono">
-                          {s.workOrder ? moneyShort(s.workOrder.value) : '—'}
-                          <small>{s.workOrder
-                            ? `${s.workOrder.lineCount} lines · ${s.workOrder.clientWoNo || s.workOrder.docNo}`
-                            : 'not loaded'}</small>
-                        </td>
-                        <td style={{ minWidth: 170 }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                            <Status tone={d.tone} label={d.label} hint={d.hint} />
-                            {d.k === 'DRAFT' && (
-                              <Meter value={s.boq.prepared} max={s.boq.ofLines} label="BOQ lines prepared" />
-                            )}
-                          </div>
-                        </td>
-                        <td className="rt" onClick={(e) => e.stopPropagation()}>
-                          <button type="button" className={`btn sm ${mine ? 'pri' : ''}`}
-                            onClick={() => act(s, d.k)}>{verb}</button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {!loading && !rows.length && (
-                    <tr><td colSpan={7}>
-                      {all.length ? (
-                        <Empty title="No site in this state" />
-                      ) : (
-                        <Empty title="No sites in this branch yet">
-                          A site is where work happens and cost is booked.{' '}
-                          <Link to="/sites/new" className="linkish">Create the first one</Link>.
-                        </Empty>
-                      )}
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+        {!board.loaded ? <Loading what="sites" /> : (
+          <Card className="flush">
+            <DataTable minw={900} rows={rows} empty={all.length ? 'No site in this stage.' : 'No sites yet. Create the first one with New site.'}
+              cols={[
+                { k: 'n', label: 'Site', sub: 'c' },
+                { k: 'st', label: 'Stage', kind: 'tag' },
+                { k: 'prep', label: 'BOQ lines ready', kind: 'bar' },
+                { k: 'gm', label: 'GM', sub: 'pm' },
+                { k: 'team', label: 'At site' },
+                { k: 'when', label: 'Start → finish' },
+              ]} />
+            <div className="card-f">Every project: its client, its team, and the work order it runs on. Click one for its work order, BOQ, amendments and team.</div>
           </Card>
         )}
       </div>
