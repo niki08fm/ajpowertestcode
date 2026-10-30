@@ -62,7 +62,7 @@ jobs:
         run: npm run build 2>&1 | tee build.log; s=${PIPESTATUS[0]}; if [ $s -ne 0 ]; then grep -iE "error|failed|could not" build.log | head -20 | sed 's/^/::error title=build::/'; fi; exit $s
       - name: frontend tests
         shell: bash
-        run: node --test tests/ 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
+        run: node --test tests/*.test.js 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
       - name: Failing tests as annotations
         if: failure()
         run: node ../.github/report-failures.js test.log

@@ -53,9 +53,9 @@ describe('item master: who adds', () => {
 
   test('the logins sign in', async (t) => {
     if (!live) return t.skip('no database');
-    T.planning = await login('suresh@ajpower.test');
-    T.store = await login('imran@ajpower.test');
-    T.site = await login('ravi@ajpower.test');
+    T.planning = await login('planning@ajpower.test');
+    T.store = await login('store@ajpower.test');
+    T.site = await login('site1@ajpower.test');
     S.cat = (await call('/masters/categories', { token: T.planning })).body[0].id;
     S.uom = (await call('/masters/uoms', { token: T.planning })).body[0].id;
   });

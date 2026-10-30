@@ -19,7 +19,11 @@ for (let i = 0; i < lines.length; i++) {
 }
 // keep the deepest (most specific) failures first; parents repeat them
 const leaf = out.filter((f) => !/subtestsFailed|failureType: 'subtestsFailed'/.test(f.body));
-const pick = (leaf.length ? leaf : out).slice(0, 9);
+// the first failure in each file is usually the cause; the rest follow from it
+const fileOf = (f) => { const m = f.body.match(/location: '.*\/(tests\/[^':]+)/); return m ? m[1] : '?'; };
+const firsts = []; const seenF = new Set();
+for (const f of (leaf.length ? leaf : out)) { const k = fileOf(f); if (!seenF.has(k)) { seenF.add(k); firsts.push(f); } }
+const pick = firsts.concat((leaf.length ? leaf : out).filter((f) => !firsts.includes(f))).slice(0, 8);
 for (const f of pick) console.log(`::error title=${esc(f.title)}::${esc(f.body || f.title)}`);
 // one compact list of every failing test and where it lives
 const where = out.map((f) => { const m = f.body.match(/location: '.*\/(tests\/[^']+)'/); return (m ? m[1] : '?') + '  ' + f.title; });
