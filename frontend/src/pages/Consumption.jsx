@@ -71,7 +71,7 @@ function PersonInput({ siteId, value, onChange, label, autoFocus }) {
       hint={value.trim() && !exact && known.length
         ? 'A new name for this site — check the spelling against the list'
         : undefined}>
-      <div className="pick" ref={box}>
+      <div className="opick" ref={box}>
         <input className="inp" style={{ width: 260 }} value={value} autoFocus={autoFocus}
           placeholder="Type a name"
           onChange={(e) => { onChange(e.target.value); setOpen(true); }}
@@ -163,7 +163,7 @@ function ShelfPicker({ path, deps, exclude, onPick, placeholder, empty }) {
   const take = (it) => { onPick(it); setQ(''); setOpen(false); };
 
   return (
-    <div className="pick" ref={box}>
+    <div className="opick" ref={box}>
       <input className="inp" value={q} placeholder={placeholder}
         onChange={(e) => { setQ(e.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)}

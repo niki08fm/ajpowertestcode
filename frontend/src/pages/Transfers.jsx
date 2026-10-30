@@ -132,7 +132,7 @@ export function SourceFromSitePage() {
             <Card title={`${prn.docNo} — still to deliver`}
               sub={fromSiteId ? 'Type what to ask that site for' : 'Choose a site above first'}>
               <div className="tw">
-                <table className="sheet">
+                <table className="osheet">
                   <thead>
                     <tr>
                       <th style={{ width: 110 }}>Item code</th><th>Item</th>
@@ -567,7 +567,7 @@ function SendModal({ tr, onClose, onSent }) {
       </div>
 
       <div className="tw">
-        <table className="sheet">
+        <table className="osheet">
           <thead>
             <tr>
               <th style={{ width: 110 }}>Item code</th><th>Item</th>
@@ -795,7 +795,7 @@ function ReorderModal({ siteId, rows, onClose, onSaved }) {
         onChange={(e) => setNeededBy(e.target.value)} />
 
       <div className="tw">
-        <table className="sheet">
+        <table className="osheet">
           <thead>
             <tr>
               <th style={{ width: 110 }}>Item code</th><th>Item</th>

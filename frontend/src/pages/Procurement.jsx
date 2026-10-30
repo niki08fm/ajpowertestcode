@@ -453,7 +453,7 @@ function NewOrder({ indentIds, comparison, only, onClose, onDone }) {
       <Card title="What to order"
         sub="One line per item across every PRN ticked. What the central store already holds is beside it — sometimes the cheapest way to fill a PRN is not to buy.">
         <div className="tw">
-          <table className="sheet">
+          <table className="osheet">
             <thead>
               <tr>
                 <th style={{ width: 110 }}>Item code</th>
@@ -873,7 +873,7 @@ export function PrnPeek({ id, onClose }) {
               </div>
             ) : boq.loading && !boq.data ? <Loading what="the BOQ" /> : boq.error ? <ErrorNote error={boq.error} /> : (
               <div className="tw">
-                <table className="sheet">
+                <table className="osheet">
                   <thead>
                     <tr>
                       <th style={{ width: 64 }}>Sl no</th><th>Description</th><th style={{ width: 62 }}>Unit</th>

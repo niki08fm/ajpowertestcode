@@ -302,7 +302,7 @@ export function PurchaseOrderDetail() {
           <div>
             <Card title="Items ordered" sub="Ordered, received, and what is still to receive">
               <div className="tw">
-                <table className="sheet">
+                <table className="osheet">
                   <thead>
                     <tr>
                       <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 62 }}>Unit</th>

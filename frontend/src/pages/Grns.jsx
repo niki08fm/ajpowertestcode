@@ -142,7 +142,7 @@ export function ReceiveGrn({ poId, at, atSiteId, onClose, onDone }) {
         </Field>
       </div>
       <div className="tw">
-        <table className="sheet">
+        <table className="osheet">
           <thead>
             <tr>
               <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
@@ -538,7 +538,7 @@ export function GrnDetail() {
             <Card title="Items received"
               sub="Each line against what the purchase order asked for, and what is still to receive">
               <div className="tw">
-                <table className="sheet">
+                <table className="osheet">
                   <thead>
                     <tr>
                       <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 56 }}>Unit</th>

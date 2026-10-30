@@ -638,7 +638,7 @@ export function IssueSheet() {
             </div>
           }>
           <div className="tw">
-            <table className="sheet">
+            <table className="osheet">
               <thead>
                 <tr>
                   <th style={{ width: 110 }}>Item code</th><th style={{ minWidth: 190 }}>Item</th>
@@ -993,7 +993,7 @@ export function DocPeek({ doc, onClose }) {
       </div>
 
       <div className="tw" style={{ maxHeight: 400, overflowY: 'auto' }}>
-        <table className="sheet">
+        <table className="osheet">
           <thead>
             <tr>
               <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 56 }}>Unit</th>

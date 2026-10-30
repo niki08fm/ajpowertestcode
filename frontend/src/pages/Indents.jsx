@@ -367,7 +367,7 @@ export function IndentCart() {
         <Card title="BOQ lines"
           sub={`${site ? `${site.boq_doc_no}. ` : ''}“Already requested” is what earlier PRNs asked for that item on this BOQ, whatever line it was on.`}>
           <div className="tw">
-            <table className="sheet">
+            <table className="osheet">
               <thead>
                 <tr>
                   <th style={{ width: 58 }}>Sl no</th>

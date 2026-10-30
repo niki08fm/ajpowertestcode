@@ -334,7 +334,7 @@ export function ChallanDetail() {
           <div>
             <Card title="Items on this challan" sub="Dispatched, received at site, and what is still on the road">
               <div className="tw">
-                <table className="sheet">
+                <table className="osheet">
                   <thead>
                     <tr>
                       <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
@@ -616,7 +616,7 @@ export function AckModal({ dcId, onClose, onDone }) {
         </Field>
       </div>
       <div className="tw">
-        <table className="sheet">
+        <table className="osheet">
           <thead>
             <tr>
               <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>

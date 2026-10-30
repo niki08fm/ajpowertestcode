@@ -497,7 +497,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           </span>
         )}
       >
-        <div className="stack" style={{ padding: '4px 24px 24px' }}>
+        <div className="vstack" style={{ padding: '4px 24px 24px' }}>
           <Tiles items={[{ label: 'prepared', value: data.prepared }, { label: 'still to prepare', value: data.remaining, tone: data.remaining ? 'attention' : '' },
             { label: 'work order lines', value: data.ofLines }, { label: 'item lines', value: itemLines }]} />
 

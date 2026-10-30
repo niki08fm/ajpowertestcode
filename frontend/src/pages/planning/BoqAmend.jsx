@@ -100,7 +100,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
         </button>
       </>}
     >
-      <div className="stack" style={{ padding: '4px 24px 24px' }}>
+      <div className="vstack" style={{ padding: '4px 24px 24px' }}>
       <Banner kind="info">
         Type the change against the <b>work order line</b> — a plus to add, a minus to cut. Every item
         under it recomputes the way it did when the BOQ was prepared: <b>item qty × the line quantity</b>.
@@ -117,7 +117,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
       <Card title="BOQ (bill of quantities)"
         sub="“Change by” is the only column you type. BOQ qty and the estimate follow from it.">
         <div className="tw">
-          <table className="sheet">
+          <table className="osheet">
             <thead>
               <tr>
                 <th style={{ width: 62 }}>Sl no</th>
@@ -296,7 +296,7 @@ export function BoqHistory({ boqId, onClose }) {
       onClose={onClose}
       footer={<button className="btn" onClick={onClose}>Close</button>}
     >
-      <div className="stack" style={{ padding: '4px 24px 24px' }}>
+      <div className="vstack" style={{ padding: '4px 24px 24px' }}>
       <div className="fchips" role="group" aria-label="Show">
         {tabs.map(([k, label, n]) => (
           <button key={k} type="button" className="fchip sm" aria-pressed={tab === k} onClick={() => setTab(k)}>

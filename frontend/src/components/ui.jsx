@@ -334,7 +334,7 @@ export function ItemPicker({ value, onPick, placeholder = 'Search items by name 
   const choose = (it) => { onPick(it); setQ(it.name); setOpen(false); };
 
   return (
-    <div className="pick" ref={box}>
+    <div className="opick" ref={box}>
       <input
         className="inp" value={q} placeholder={placeholder} autoFocus={autoFocus}
         role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" spellCheck={false}
