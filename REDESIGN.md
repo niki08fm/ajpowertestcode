@@ -111,3 +111,21 @@ Production rules for every rebuilt screen:
   migration 040 (additive).
 - Store, left for Procurement: store requests show "Ordered" and
   "Received" once Procurement buys against them.
+
+- Procurement ✅ Home (to do at a glance, short in the store, needs you;
+  stock check, orders in flight and buying numbers under Customize); PRNs
+  (to decide with the suggestion — free stock first, soonest needed first —
+  line by line from the store, buy, split or ask a site; store requests to
+  the cart or closed with a reason; decided PRNs followed to site with the
+  fill bar); Cart (item by item across PRNs and store requests, change or
+  remove a part, send from the store instead, locked while in an order
+  request); Checkout (compare quotes with Excel out and back, delivery per
+  site, review and send); Orders (every order from the moment it is sent,
+  its steps and locations, status PDF/Excel; one order in full with the PO
+  document); Stock everywhere (places, heat grid or cards, one item's ring);
+  Suppliers (performance, add and edit); Damage & missing in Approvals.
+  Backend: /procure, lib/procure.js, migration 041 (additive).
+- How an order is placed: Management signs the order request's rates twice;
+  the orders then place themselves, one purchase order per delivery
+  address (the prototype draws one order with several addresses), each
+  signed by the GM of the project it serves, then Management.
