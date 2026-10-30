@@ -91,4 +91,38 @@ for (const p of PROJECTS) {
     await step(`Management approves ${p.name}`, () => mg.post(`/boq/${prep.boqId}/decide`, { action: 'APPROVED' }));
   }
 }
+// ------------------------------------------------------------ the central store
+// A store with stock on its shelves, an approved PRN of Kokapet that
+// Procurement told the store to send, and a missing note — so the store's
+// board, PRNs to fulfil, packing, stock and damage & missing all show work.
+await step('central store', async () => {
+  const { createRequire } = await import('node:module');
+  const req = createRequire(`${process.cwd()}/package.json`);
+  const mysql = req('mysql2/promise');
+  const db = await mysql.createConnection({ host: process.env.DB_HOST || '127.0.0.1', port: Number(process.env.DB_PORT || 3306),
+    user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'ajp_erp_test' });
+  const storeUser = of('Store')[0];
+  const store = await plan.post('/sites/stores', { name: 'Central Store — Hyderabad', branchId: branch.id, keeperUserId: storeUser?.id, location: 'Kukatpally' });
+  await db.query('UPDATE sites SET is_central = 1 WHERE id = ?', [store.id]);
+  for (const [i, it] of items.slice(0, 8).entries()) {
+    await db.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on) VALUES (?, ?, ?, ?, 'OPENING', 'OPENING', 'OPENING/26-27', '2026-09-01')`,
+      [store.id, it.id, [400, 60, 24, 18, 120, 30, 12, 50][i], 100]);
+  }
+  const [[kok]] = await db.query(`SELECT s.id, b.id AS boq_id FROM sites s JOIN boqs b ON b.site_id = s.id WHERE s.name = 'Kokapet towers' AND b.status = 'LOCKED'`);
+  const lines = await plan.get(`/indents/boq/${kok.boq_id}/lines`);
+  let site = null;
+  for (const e of ['site1', 'site2']) { site = await step(`login ${e}`, () => login(`${e}@ajpower.test`)); if (!site) continue;
+    const made = await step(`PRN by ${e}`, () => site.post('/indents', { siteId: kok.id, indentDate: new Date().toISOString().slice(0, 10), neededBy: '2026-11-20', send: true,
+      lines: lines.slice(0, 4).map((l, k) => ({ boqLineId: l.boq_line_id, qty: [120, 20, 6, 8][k] })) }));
+    if (made) { site.prn = made.id; break; } }
+  const pm = await step('PM login', () => login('projectmanager@ajpower.test'));
+  for (const who of [pm, gm, mg]) if (who) await step('approve PRN', () => who.post(`/indents/${site.prn}/decide`, { action: 'APPROVED' }));
+  const buyer = await login('procurement@ajpower.test');
+  const flow = await buyer.get(`/indents/${site.prn}`);
+  const ls = (flow.flow || flow.lines || []).slice(0, 3);
+  await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id, qty: [120, 12, 6][k] })) }));
+  const keeper = await login('store@ajpower.test');
+  await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
+  await db.end();
+});
 console.log('demo: done');
