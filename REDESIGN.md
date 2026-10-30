@@ -97,3 +97,17 @@ Production rules for every rebuilt screen:
 - Site, left for the store-keeper stage: a separate keeper menu (Store,
   Receive deliveries, Send to another site) when the login only keeps a store.
 
+- Central store ✅ Home as a live board (going out, coming in, damage &
+  missing, running short); PRNs to fulfil (by PRN or by item) and a PRN as
+  the store sees it; Pack & dispatch site by site with the three-step pack
+  (choose PRNs, pack and tick, say why anything is short with photos, the
+  vehicle); Receive from suppliers with GRNs; Stock as cards or a table
+  (set aside, under review, free) and an item's page with its movement;
+  Stock audit (save for later, differences as one note); Damage & missing
+  (Procurement checks, Management approves, then an ADJUST movement);
+  Request material; Challans with slip, status report and acknowledgement
+  slips; the store reports (opening to closing, item history, GRN book,
+  challans sent, challan status, damage, missing). Backend: /storeops and
+  migration 040 (additive).
+- Store, left for Procurement: store requests show "Ordered" and
+  "Received" once Procurement buys against them.
