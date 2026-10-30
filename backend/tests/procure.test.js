@@ -1,0 +1,238 @@
+'use strict';
+/**
+ * Procurement, the way an online order works (/procure): decide each PRN
+ * line (store, buy, or ask a site), the cart, an order request that goes
+ * for approval with its delivery plan and places its orders when signed,
+ * store requests, and stock everywhere.
+ *
+ * Users are found by department, not by fixed id, so the suite follows
+ * whatever logins the seed holds.
+ */
+process.env.DB_NAME = process.env.DB_NAME_TEST || 'ajp_erp_test';
+process.env.AUTH = 'off';
+
+const { test, before, after, describe } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const app = require('../src/app');
+const { pool } = require('../src/config/db');
+const { setup } = require('../src/db/setup');
+const env = require('../src/config/env');
+const { resetTransactional } = require('./reset');
+
+let server; let base; let live = false;
+const U = {};
+
+const call = (userId) => (p, opts = {}) => fetch(base + p, {
+  ...opts,
+  headers: { 'Content-Type': 'application/json', 'X-User-Id': String(userId) },
+  body: opts.body ? JSON.stringify(opts.body) : undefined,
+}).then(async (r) => ({ status: r.status, body: await r.json() }));
+
+const today = () => new Date().toISOString().slice(0, 10);
+const inDays = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+
+before(async () => {
+  if (!/_test$/.test(env.db.database)) {
+    throw new Error(`Refusing to run against "${env.db.database}" — it is not a test database.`);
+  }
+  try { await setup({ quiet: true }); await pool.query('SELECT 1'); live = true; } catch { return; }
+  server = app.listen(0);
+  base = `http://127.0.0.1:${server.address().port}/api`;
+  await resetTransactional(pool);
+  const [users] = await pool.query(`SELECT id, department FROM users WHERE is_active = 1 ORDER BY id`);
+  const of = (d) => users.filter((u) => u.department === d).map((u) => u.id);
+  [U.plan] = of('Planning');
+  [U.gm] = of('General Manager');
+  [U.mgmt, U.mgmt2 = U.mgmt] = of('Management');
+  [U.site, U.site2 = U.site] = of('Site');
+  [U.store] = of('Store');
+  [U.buyer] = of('Procurement');
+});
+after(async () => { if (server) server.close(); await pool.end(); });
+
+/**
+ * Both signatures. Level 1 is the site's GM, or Management when there is
+ * no GM behind the document (a PO delivered to a central store); level 2
+ * is a Management user who has not signed yet. Try them in that order.
+ */
+async function sign(p) {
+  let last = null;
+  for (const who of [U.gm, U.mgmt, U.mgmt2]) {
+    const r = await call(who)(p, { method: 'POST', body: { action: 'APPROVED' } });
+    if (r.status >= 400) continue;
+    last = r;
+    if (r.body && r.body.done) return r;
+  }
+  assert.ok(last && last.body.done, `could not sign ${p} all the way through`);
+  return last;
+}
+
+/** `n` distinct item ids from the master. */
+async function itemIds(n) {
+  const [rows] = await pool.query(`SELECT id FROM items ORDER BY id LIMIT ?`, [n]);
+  return rows.map((r) => r.id);
+}
+
+/** A Hyderabad site with a locked BOQ: one work order line per item. */
+async function siteWithBoq(name, items, branchId = 1) {
+  const api = call(U.plan);
+  const [[client]] = await pool.query(`SELECT id FROM clients WHERE branch_id = ? ORDER BY id LIMIT 1`, [branchId]);
+  const site = (await api('/sites', { method: 'POST', body: {
+    name, branchId, clientId: client.id, headUserId: U.site, keeperUserId: U.site2, gmUserId: U.gm } })).body;
+  const wo = (await api('/work-orders', { method: 'POST', body: {
+    siteId: site.id, woDate: today(),
+    lines: items.map((it, n) => ({ description: `${name} line ${n + 1}`, uom: "No's", qty: it.qty, supplyRate: 100 })) } })).body;
+  const prep = (await api('/boq/prepare', { method: 'POST', body: { workOrderId: wo.id } })).body;
+  const sheet = (await api(`/boq/${prep.boqId}`)).body;
+  for (const [n, w] of sheet.woLines.entries()) {
+    await api(`/boq/${prep.boqId}/wo-line/${w.wo_line_id}`, { method: 'PUT', body: {
+      estQty: Number(w.qty), items: [{ itemId: items[n].itemId, itemQty: 1 }] } });
+  }
+  await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 100 } });
+  await sign(`/boq/${prep.boqId}/decide`);
+  const lines = (await api(`/indents/boq/${prep.boqId}/lines`)).body;
+  return { id: site.id, lines };
+}
+
+/** An approved PRN. `wants`: [{ itemId, qty }]. */
+async function approvedPrn(site, wants, neededBy = inDays(7)) {
+  const r = await call(U.site)('/indents', { method: 'POST', body: {
+    siteId: site.id, indentDate: today(), neededBy, send: true,
+    lines: wants.map((w) => ({
+      boqLineId: site.lines.find((l) => l.item_id === w.itemId).boq_line_id, qty: w.qty })) } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  await sign(`/indents/${r.body.id}/decide`);
+  return r.body.id;
+}
+
+/** A store in Hyderabad. The first one made is marked central. */
+async function makeStore(name, central = true) {
+  const r = await call(U.plan)('/sites/stores', { method: 'POST', body: {
+    name, branchId: 1, keeperUserId: U.store } });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  if (central) await pool.query('UPDATE sites SET is_central = 1 WHERE id = ?', [r.body.id]);
+  return r.body.id;
+}
+
+/** Put stock on a shelf directly (the opening stock is wiped by the reset). */
+const shelve = (storeId, itemId, qty) => pool.query(
+  `INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_no, moved_on)
+   VALUES (?, ?, ?, 100, 'GRN', 'SEED', ?)`, [storeId, itemId, qty, today()]);
+
+/** One PRN item's row of the flow view. */
+async function flow(indentId, itemId) {
+  const [rows] = await pool.query(
+    `SELECT * FROM v_indent_item_flow WHERE indent_id = ? AND item_id = ?`, [indentId, itemId]);
+  return rows[0];
+}
+const n = (v) => Number(v) || 0;
+const whereItIs = (f) => n(f.to_decide_qty) + n(f.being_bought_qty) + n(f.at_store_qty)
+  + n(f.in_transit_qty) + n(f.at_site_qty);
+
+
+
+const S = {};
+
+describe('procurement', () => {
+  test('the suggestion takes free stock first; deciding sends from the store and fills the cart', async (t) => {
+    if (!live) return t.skip('no database');
+    [S.a, S.b] = await itemIds(2);
+    S.store = await makeStore('Central Store Buy');
+    await shelve(S.store, S.a, 10);
+    S.site = await siteWithBoq('Buy site', [{ itemId: S.a, qty: 100 }, { itemId: S.b, qty: 50 }]);
+    S.prn = await approvedPrn(S.site, [{ itemId: S.a, qty: 30 }, { itemId: S.b, qty: 20 }]);
+    const list = (await call(U.buyer)('/procure/prns')).body;
+    const mine = list.todo.find((x) => x.prn.id === S.prn);
+    assert.ok(mine, 'the PRN is to decide');
+    const a = mine.lines.find((l) => l.itemId === S.a);
+    assert.equal(a.store, 10); assert.equal(a.buy, 20);
+    const one = (await call(U.buyer)(`/procure/prns/${S.prn}`)).body;
+    assert.equal(one.lines.length, 2);
+    const over = await call(U.buyer)(`/procure/prns/${S.prn}/decide`, { method: 'POST', body: { lines: [{ itemId: S.a, buy: 31 }] } });
+    assert.equal(over.status, 409);
+    const notMine = await call(U.store)(`/procure/prns/${S.prn}/decide`, { method: 'POST', body: { lines: [{ itemId: S.a, buy: 1 }] } });
+    assert.equal(notMine.status, 403);
+    const r = await call(U.buyer)(`/procure/prns/${S.prn}/decide`, { method: 'POST', body: { lines: [
+      { itemId: S.a, store: 10, buy: 20 }, { itemId: S.b, buy: 20 }] } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const again = (await call(U.buyer)('/procure/prns')).body;
+    assert.ok(!again.todo.some((x) => x.prn.id === S.prn), 'nothing left to decide');
+    assert.ok(again.prog.some((x) => x.prn.id === S.prn), 'it is on the way');
+    const cart = (await call(U.buyer)('/procure/cart')).body;
+    assert.equal(cart.groups.length, 2);
+    assert.deepEqual(cart.groups.map((g) => g.avail).sort(), [20, 20]);
+  });
+
+  test('the cart can be changed, but not past what the PRN still needs', async (t) => {
+    if (!live) return t.skip('no database');
+    const bad = await call(U.buyer)('/procure/cart/part', { method: 'PUT', body: { indentId: S.prn, itemId: S.b, qty: 25 } });
+    assert.equal(bad.status, 409);
+    assert.equal((await call(U.buyer)('/procure/cart/part', { method: 'PUT', body: { indentId: S.prn, itemId: S.b, qty: 15 } })).status, 200);
+    const prn = (await call(U.buyer)(`/procure/prns/${S.prn}`)).body;
+    assert.equal(prn.lines.find((l) => l.itemId === S.b).toDecide, 5, 'five back with Procurement');
+    assert.equal((await call(U.buyer)('/procure/cart/part', { method: 'PUT', body: { indentId: S.prn, itemId: S.b, qty: 20 } })).status, 200);
+  });
+
+  test('an order request goes for approval; once both have signed, the orders place themselves', async (t) => {
+    if (!live) return t.skip('no database');
+    const s1 = (await call(U.buyer)('/suppliers', { method: 'POST', body: { name: 'Deccan Electricals Buy', termsDays: 45 } })).body;
+    const s2 = (await call(U.buyer)('/suppliers', { method: 'POST', body: { name: 'Sri Balaji Cables Buy', termsDays: 30 } })).body;
+    const cart = (await call(U.buyer)('/procure/cart')).body;
+    const keys = cart.groups.map((g) => g.key);
+    const co = (await call(U.buyer)(`/procure/checkout?keys=${keys.join(',')}`)).body;
+    assert.equal(co.items.length, 2);
+    const body = {
+      items: co.items.map((it) => ({ key: it.key, qty: it.qty })),
+      sups: [{ supplierId: s1.id, rates: Object.fromEntries(keys.map((k) => [k, 100])) }, { supplierId: s2.id, rates: Object.fromEntries(keys.map((k) => [k, 90])) }],
+      chosen: s1.id, direct: { [S.site.id]: true }, gst: {}, notes: 'Deliver before noon',
+    };
+    const why = await call(U.buyer)('/procure/orders', { method: 'POST', body });
+    assert.equal(why.status, 400, 'the dearer supplier needs a reason');
+    const r = await call(U.buyer)('/procure/orders', { method: 'POST', body: { ...body, reason: 'Delivers in two days' } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    S.cmp = r.body.id;
+    const locked = (await call(U.buyer)('/procure/cart')).body;
+    assert.ok(locked.groups.every((g) => g.avail === 0), 'what is in the request is locked in the cart');
+    assert.equal(locked.reqs.length, 1);
+    await sign(`/comparisons/${S.cmp}/decide-approval`);
+    const [pos] = await pool.query(`SELECT id, deliver_to_id, status FROM purchase_orders WHERE comparison_id = ?`, [S.cmp]);
+    assert.equal(pos.length, 1, 'everything was for one site, sent straight there');
+    assert.equal(pos[0].deliver_to_id, S.site.id);
+    assert.equal(pos[0].status, 'SUBMITTED');
+    const empty = (await call(U.buyer)('/procure/cart')).body;
+    assert.equal(empty.groups.length, 0, 'ordered lines leave the cart');
+    const f = await flow(S.prn, S.b);
+    assert.equal(n(f.committed_qty), 20);
+    const orders = (await call(U.buyer)('/procure/orders')).body;
+    const o = orders.find((x) => x.key === `C${S.cmp}`);
+    assert.equal(o.stage, 'order');
+    const d = await call(U.buyer)(`/procure/orders/C${S.cmp}`);
+    assert.equal(d.status, 200);
+  });
+
+  test('a store request goes to the cart, and closing it takes it out again', async (t) => {
+    if (!live) return t.skip('no database');
+    const sr = await call(U.store)('/storeops/requests', { method: 'POST', body: { storeId: S.store, forWhom: 'Buffer stock', lines: [{ itemId: S.a, qty: 12 }] } });
+    assert.equal(sr.status, 201, JSON.stringify(sr.body));
+    assert.equal((await call(U.buyer)(`/procure/store-requests/${sr.body.id}/cart`, { method: 'POST', body: {} })).status, 200);
+    const cart = (await call(U.buyer)('/procure/cart')).body;
+    assert.equal(cart.groups[0].parts[0].srLineId > 0, true);
+    const req = (await call(U.store)(`/storeops/requests?storeId=${S.store}`)).body.rows.find((x) => x.id === sr.body.id);
+    assert.equal(req.st.k, 'cart');
+    assert.equal((await call(U.buyer)(`/procure/store-requests/${sr.body.id}/close`, { method: 'POST', body: { note: 'Enough in hand' } })).status, 200);
+    assert.equal((await call(U.buyer)('/procure/cart')).body.groups.length, 0);
+  });
+
+  test('stock everywhere, the counts and the home answer', async (t) => {
+    if (!live) return t.skip('no database');
+    const st = await call(U.buyer)('/procure/stock');
+    assert.equal(st.status, 200);
+    assert.ok(st.body.places.some((p) => p.id === S.store));
+    const it = await call(U.buyer)(`/procure/stock/${S.a}`);
+    assert.equal(it.status, 200);
+    assert.equal(it.body.places.find((p) => p.id === S.store).q, 10);
+    for (const p of ['/procure/counts', '/procure/home', '/procure/suppliers']) assert.equal((await call(U.buyer)(p)).status, 200, p);
+  });
+});

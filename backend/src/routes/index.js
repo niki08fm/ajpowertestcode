@@ -50,6 +50,7 @@ router.use('/bills',       require('../modules/bills.routes'));
 router.use('/alerts',      require('../modules/alerts.routes'));
 router.use('/reports',     require('../modules/reports.routes'));
 router.use('/storeops',   require('../modules/storeops.routes'));
+router.use('/procure',    require('../modules/procure.routes'));
 router.use('/sitedesk',    require('../modules/sitedesk.routes'));
 
 module.exports = router;

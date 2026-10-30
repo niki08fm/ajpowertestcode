@@ -130,6 +130,59 @@ await step('central store', async () => {
   await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
   } finally { await db.end().catch(() => {}); }
 });
+// ------------------------------------------------------------ procurement
+// The rest of Kokapet's PRN decided on the suggestion (free stock first,
+// the rest to the cart), three suppliers, a store request in the cart, one
+// order request signed by Management (its order placed and signed), and
+// one still with Management — so PRNs, the cart, checkout and orders all show work.
+const links = [];
+await step('procurement', async () => {
+  const buyer = await login('procurement@ajpower.test');
+  const keeper = await login('store@ajpower.test');
+  const mg2 = await step('Management 2 login', () => login('management2@ajpower.test'));
+  const prns = await buyer.get(`/procure/prns?branchId=${branch.id}`);
+  for (const x of prns.todo.slice(0, 1)) await step(`suggest ${x.prn.docNo}`, () => buyer.post('/procure/prns/suggested', { indentId: x.prn.id }));
+  const sups = [];
+  for (const [name, address, termsDays] of [['Deccan Electricals', 'Ranigunj, Secunderabad', 45], ['Sri Balaji Cables', 'Afzalgunj, Hyderabad', 30], ['Hyderabad Switchgear', 'Balanagar, Hyderabad', 30]]) {
+    const had = (await buyer.get('/suppliers')).find?.((x) => x.name === name);
+    sups.push(had || await step(`supplier ${name}`, () => buyer.post('/suppliers', { name, address, termsDays })));
+  }
+  const [[storeRow]] = [[(await keeper.get(`/storeops/requests?branchId=${branch.id}`)).store]];
+  const sr = await step('store request', () => keeper.post('/storeops/requests', { storeId: storeRow.id, forWhom: 'Buffer stock for the November jobs', neededBy: '2026-11-25',
+    lines: items.slice(5, 7).map((it, k) => ({ itemId: it.id, qty: [40, 15][k] })) }));
+  if (sr) await step('store request to cart', () => buyer.post(`/procure/store-requests/${sr.id}/cart`, {}));
+  // a second store request left with Procurement to decide
+  await step('store request 2', () => keeper.post('/storeops/requests', { storeId: storeRow.id, forWhom: 'Spares for the Gachibowli job', neededBy: '2026-11-30',
+    lines: [{ itemId: items[7].id, qty: 10 }] }));
+  const cart = await buyer.get(`/procure/cart?branchId=${branch.id}`);
+  const keys = cart.groups.filter((g) => g.avail > 0).map((g) => g.key);
+  if (keys.length) links.push(`/procure/checkout?keys=${encodeURIComponent(keys.join(','))}`);
+  const order = async (ks, sign) => {
+    const co = await buyer.get(`/procure/checkout?keys=${encodeURIComponent(ks.join(','))}`);
+    const rate = (it, k) => Math.max(10, Math.round((it.last || 100) * [1, 1.04, 0.97][k]));
+    const body = { items: co.items.map((it) => ({ key: it.key, qty: it.qty })), chosen: sups[2]?.id || sups[0].id, reason: 'Lands cheapest and delivers in five days',
+      sups: sups.filter(Boolean).map((s, k) => ({ supplierId: s.id, disc: k === 0 ? 2 : 0, freight: k === 1 ? 1500 : 0, credit: [45, 30, 30][k], days: [5, 7, 5][k], rates: Object.fromEntries(co.items.map((it) => [it.key, rate(it, k)])) })),
+      direct: Object.fromEntries((co.sites || []).slice(0, 1).map((x) => [x.id, true])), gst: {}, notes: 'Deliver between 9 am and 5 pm. Call the store keeper before arrival.' };
+    const r = await buyer.post('/procure/orders', body);
+    if (sign) {
+      for (const who of [mg, mg2]) if (who) await step('sign rates', () => who.post(`/comparisons/${r.id}/decide-approval`, { action: 'APPROVED' }));
+      const all = await buyer.get('/procure/orders');
+      const o = all.find((x) => x.key === `C${r.id}`);
+      for (const p of o?.pos || []) for (const who of [gm, mg, mg2]) if (who) await step(`sign ${p.docNo}`, () => who.post(`/purchase-orders/${p.id}/decide`, { action: 'APPROVED' }));
+      links.push(`/procure/orders/C${r.id}`);
+    }
+    return r;
+  };
+  if (keys.length > 1) await step('order 1', () => order(keys.slice(0, Math.ceil(keys.length / 2)), true));
+  if (keys.length > 1) await step('order 2', () => order(keys.slice(Math.ceil(keys.length / 2)), false));
+  const left = await buyer.get(`/procure/prns?branchId=${branch.id}`);
+  if (left.todo[0]) links.push(`/procure/prns/${left.todo[0].prn.id}`);
+  links.push(`/procure/stock/${items[0].id}`);
+});
+await step('links', async () => {
+  const fs = await import('node:fs');
+  fs.writeFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, JSON.stringify({ procurement: links }));
+});
 console.log('demo: done');
 // an open connection must never keep the job waiting
 process.exit(0);

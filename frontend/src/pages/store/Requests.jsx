@@ -11,6 +11,7 @@ import { useStoreQs, plural, clean } from './common';
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const z = (v) => (v > 0.0005 ? num(v) : '—');
 const srState = (r) => {
+  if (r.st) return r.st;
   if (r.status === 'CLOSED') return { k: 'closed', label: `Closed${r.closeNote ? ` · ${r.closeNote}` : ''}`, tone: 'neutral' };
   const t = (k) => r.lines.reduce((a, l) => a + (l[k] || 0), 0);
   if (t('rcv') > 0.0005 && t('rcv') >= t('qty') - 0.0005) return { k: 'done', label: 'Received in full', tone: 'done' };
@@ -57,7 +58,7 @@ export default function StoreRequests() {
                   <div className="pc-r pc-hd" aria-hidden="true"><span>Item</span><span>Asked</span><span>Ordered</span><span>Received</span></div>
                   {x.lines.map((l) => (
                     <div key={l.itemId} className="pc-r"><span className="fp-i"><Avatar code={l.code} size={32} /><span><b>{l.name}</b><small>{`${l.code} · ${l.uom}`}</small></span></span>
-                      <span data-l="Asked" className="fp-send">{num(l.qty)}</span><span data-l="Ordered">{(l.ord || 0) + (l.rcv || 0) > 0.0005 ? num((l.ord || 0) + (l.rcv || 0)) : '—'}</span>
+                      <span data-l="Asked" className="fp-send">{num(l.qty)}</span><span data-l="Ordered">{(l.ord || 0) + (l.rcv || 0) > 0.0005 ? num((l.ord || 0) + (l.rcv || 0)) : (l.cart || 0) > 0.0005 ? 'in the cart' : '—'}</span>
                       <span data-l="Received" className={(l.rcv || 0) >= l.qty - 0.0005 ? 'good-t' : ''}>{z(l.rcv)}</span></div>
                   ))}
                 </div>

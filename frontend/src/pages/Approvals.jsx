@@ -36,6 +36,7 @@ const TYPES = {
   BILL: { label: 'RA bill', open: () => '/billing/bills' },
   EXPENSE: { label: 'Expense claim', open: () => '/site/expenses' },
   TRANSFER: { label: 'Transfer request', open: () => '/site/transfers' },
+  DAMAGE: { label: 'Damage / missing note', open: (r) => `/store/losses/${r.id}` },
 };
 
 /** What happens after an approval, per document, so the button's consequence is known. */
@@ -74,6 +75,13 @@ const DECISIONS = {
     { action: 'REJECTED', label: 'Reject', note: true, bad: true,
       consequence: 'The claim is closed. None of it counts as cost, and it cannot be sent again.' },
   ],
+  DAMAGE: (r) => [
+    { action: 'APPROVE', label: Number(r.level) === 1 ? 'Checked · send to Management' : 'Approve', pri: true,
+      consequence: Number(r.level) === 1 ? 'You have checked it. It goes to Management to approve; the stock changes only then.'
+        : 'The stock comes off (or goes on) the books now, at the store’s rate for the day.' },
+    { action: 'REFUSE', label: 'Refuse', note: true, bad: true,
+      consequence: 'The note is closed. Nothing changes on the books, and the store sees your reason.' },
+  ],
   TRANSFER: () => [
     { action: 'ACCEPTED', label: 'Accept', pri: true,
       consequence: 'Your site agrees to send this material. You then dispatch it on a delivery challan from “Send to another site”.' },
@@ -91,6 +99,7 @@ const ENDPOINT = {
   BILL: (id) => `/bills/${id}/decide`,
   EXPENSE: (id) => `/expenses/${id}/decide`,
   TRANSFER: (id) => `/transfers/${id}/decide`,
+  DAMAGE: (id, row) => `/storeops/losses/${id}/${Number(row.level) === 1 ? 'check' : 'decide'}`,
 };
 
 /** How long it has sat with you, and when that becomes something to act on. */
@@ -237,9 +246,9 @@ function Decide({ row, decision, onClose, onDone }) {
       const body = decision.action === 'PART'
         ? { action: 'APPROVED', amount: Number(amount), note: note.trim() || undefined }
         : { action: decision.action, note: note.trim() || undefined };
-      const r = await api.post(ENDPOINT[row.type](row.id), body);
+      const r = await api.post(ENDPOINT[row.type](row.id, row), body);
       const DONE = { APPROVED: 'approved', PART: 'part-approved', RETURNED: 'sent back',
-        REJECTED: 'rejected', ACCEPTED: 'accepted' };
+        REJECTED: 'rejected', ACCEPTED: 'accepted', APPROVE: 'approved', REFUSE: 'refused' };
       toast(r?.message || `${row.docNo} ${DONE[decision.action]}`, 'ok');
       onDone();
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }

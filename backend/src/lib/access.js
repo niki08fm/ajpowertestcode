@@ -94,7 +94,7 @@ const WRITES = [
   [/^\/storeops(\/|$)/, [ROLES.STORE]],
 
   // procurement
-  [/^\/(procurement|comparisons|purchase-orders|suppliers)(\/|$)/, [ROLES.PROCUREMENT]],
+  [/^\/(procurement|procure|comparisons|purchase-orders|suppliers)(\/|$)/, [ROLES.PROCUREMENT]],
 
   // billing
   [/^\/bills(\/|$)/, [ROLES.BILLING]],

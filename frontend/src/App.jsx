@@ -37,6 +37,16 @@ const Items = lazy(() => import('./pages/planning/Items'));
 const Clients = lazy(() => import('./pages/planning/Clients'));
 const BoqList = lazy(() => import('./pages/planning/BoqList'));
 const Procurement = lazy(() => import('./pages/Procurement'));
+const ProcHome = lazy(() => import('./pages/procure/ProcHome'));
+const ProcDecide = lazy(() => import('./pages/procure/Decide'));
+const ProcDecidePrn = lazy(() => import('./pages/procure/Decide').then((m) => ({ default: m.DecidePrn })));
+const ProcCart = lazy(() => import('./pages/procure/Cart'));
+const ProcCheckout = lazy(() => import('./pages/procure/Checkout'));
+const ProcOrders = lazy(() => import('./pages/procure/Orders'));
+const ProcOrder = lazy(() => import('./pages/procure/Orders').then((m) => ({ default: m.OrderDetail })));
+const ProcStock = lazy(() => import('./pages/procure/Stock'));
+const ProcSuppliers = lazy(() => import('./pages/procure/Suppliers'));
+const ProcStockItem = lazy(() => import('./pages/procure/Stock').then((m) => ({ default: m.ProcStockItem })));
 const Suppliers = lazy(() => import('./pages/Suppliers'));
 const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrders })));
 const PurchaseOrderDetail = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrderDetail })));
@@ -203,17 +213,27 @@ export const SECTIONS = [
     ],
   },
   {
+    // design/prototype: MENUS.PROC — Home, Approvals, Reports; Buying; Stock and masters
     id: 'procure',
     label: 'Procurement',
+    navCaption: 'Buying',
     icon: 'cart',
-    caption: 'Setup',
+    caption: 'Stock and masters',
     screens: [
-      { to: '/procurement', icon: 'inbox', label: 'Pending PRNs', end: true },
-      { to: '/procurement/to-buy', icon: 'cart', label: 'To buy', end: true },
-      { to: '/comparisons', icon: 'chart', label: 'Rate comparisons' },
-      { to: '/purchase-orders', icon: 'receipt', label: 'Purchase orders' },
-      { to: '/suppliers', icon: 'people', label: 'Suppliers', more: true },
-      { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true },
+      { to: '/procure/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/report-center', icon: 'chart', label: 'Reports', head: true },
+      { to: '/procure/prns', icon: 'clip', label: 'PRNs', badge: 'dec', tone: 'y', badgeSays: 'PRNs and store requests to decide' },
+      { to: '/procure/cart', icon: 'cart', label: 'Cart', end: true, badge: 'cart', badgeSays: 'items to order' },
+      { to: '/procure/orders', icon: 'receipt', label: 'Orders', badge: 'ord', tone: 'y', badgeSays: 'orders that need you' },
+      { to: '/procure/stock', icon: 'box', label: 'Stock', more: true, badge: 'short', tone: 'r', badgeSays: 'items short for open PRNs' },
+      { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true, badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for you to check' },
+      { to: '/suppliers', icon: 'users', label: 'Suppliers', more: true },
+      { to: '/items', label: 'Item master', icon: 'book', more: true },
+      // reached from other pages, never from the menu (design: checkout, cmp, po)
+      { to: '/procure/checkout', label: 'Checkout', hidden: true, up: '/procure/cart' },
+      { to: '/comparisons', label: 'Rate comparisons', hidden: true, up: '/procure/orders' },
+      { to: '/purchase-orders', label: 'Purchase orders', hidden: true, up: '/procure/orders' },
+      { to: '/procurement', label: 'Pending PRNs', hidden: true, up: '/procure/prns' },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -285,7 +305,7 @@ const OVERSEE = {
   // from the register still has somewhere to belong
   store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/movements',
     '/store/transfers'],
-  procure: 'all',
+  procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons', '/purchase-orders'],
   billing: 'all',
   reports: 'all',
   help: 'all',
@@ -330,6 +350,14 @@ export function menuFor(access) {
     // progress line by line is the project manager's (design: MENUS.PM)
     if (access?.role !== 'Project Manager') screens = screens.filter((x) => !x.pm);
     // the project manager's menu is Home, Approvals, Reports, then My site
+    // Procurement signs damage and missing notes and sees its orders' approvals (design: MENUS.PROC)
+    if (access?.role === 'Procurement' && sec.id === 'procure') {
+      const at = screens.findIndex((x) => x.to === '/procure/home') + 1;
+      screens = [...screens.slice(0, at),
+        { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
+        ...screens.slice(at),
+        { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true, up: '/approvals' }];
+    }
     if (access?.role === 'Project Manager' && sec.id === 'site') {
       const at = screens.findIndex((x) => x.to === '/site/home') + 1;
       screens = [...screens.slice(0, at),
@@ -416,6 +444,8 @@ function Shell({ children }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   // the store's badges: PRNs ready to pack, orders to receive, notes waiting (design: counts for STORE)
   const storeBoard = useApi(access.role === 'Store' && storeId ? `/storeops/home?storeId=${storeId}` : null, [storeId, pathname]);
+  // Procurement's badges: PRNs to decide, the cart, orders that need it, items short (design: counts for PROC)
+  const procBoard = useApi(access.role === 'Procurement' ? `/procure/counts${branchSel !== 'ALL' ? `?branchId=${branchSel}` : ''}` : null, [branchSel, pathname]);
 
   // alerts for the people who oversee and for the store: checked every
   // minute and whenever the screen changes, so a fix clears the count
@@ -519,7 +549,11 @@ function Shell({ children }) {
     approvals: approvalsWaiting || 0,
     dsp: (storeBoard.data?.queue || []).filter((o) => o.lines.some((x) => x.ready > 0.0005)).length,
     grn: (storeBoard.data?.inbound || []).length,
-    lossb: (storeBoard.data?.losses || []).length,
+    lossb: access.role === 'Procurement' ? procBoard.data?.lossb || 0 : (storeBoard.data?.losses || []).length,
+    dec: procBoard.data?.dec || 0,
+    cart: procBoard.data?.cart || 0,
+    ord: procBoard.data?.ord || 0,
+    short: procBoard.data?.short || 0,
   };
   const viewOnly = access.overseer && !['home', 'approvals', 'admin', 'help'].includes(section.id);
 
@@ -750,7 +784,7 @@ const remembered = (key) => { try { return localStorage.getItem(key); } catch { 
 function Workspace({ user, access, signOut }) {
   const sections = menuFor(access);
   const home = sections.some((s) => s.id === 'site') ? '/site/home'
-    : access?.role === 'Store' ? '/store/home' : (sections[0]?.screens[0]?.to || '/approvals');
+    : access?.role === 'Store' ? '/store/home' : access?.role === 'Procurement' ? '/procure/home' : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
   // The branch picker: a branch id, or 'ALL'. Remembered. It starts on
   // All branches — trial 1 started on whichever branch sorted first
@@ -921,6 +955,16 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/reports/transactions"
                   element={<Navigate to="/site/transactions" replace />} />
                 <Route path="/reports/audit" element={<Navigate to="/site/audit" replace />} />
+                <Route path="/procure" element={<Navigate to="/procure/home" replace />} />
+                <Route path="/procure/home" element={<ProcHome />} />
+                <Route path="/procure/prns" element={<ProcDecide />} />
+                <Route path="/procure/prns/:id" element={<ProcDecidePrn />} />
+                <Route path="/procure/cart" element={<ProcCart />} />
+                <Route path="/procure/checkout" element={<ProcCheckout />} />
+                <Route path="/procure/orders" element={<ProcOrders />} />
+                <Route path="/procure/orders/:key" element={<ProcOrder />} />
+                <Route path="/procure/stock" element={<ProcStock />} />
+                <Route path="/procure/stock/:itemId" element={<ProcStockItem />} />
                 <Route path="/procurement" element={<Procurement mode="prn" />} />
                 <Route path="/procurement/to-buy" element={<Procurement mode="item" />} />
                 {/* the separate "PRNs to decide" screen was folded into Pending PRNs */}
@@ -929,7 +973,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/comparisons/:id" element={<ComparisonDetail />} />
                 <Route path="/purchase-orders" element={<PurchaseOrders />} />
                 <Route path="/purchase-orders/:id" element={<PurchaseOrderDetail />} />
-                <Route path="/suppliers" element={<Suppliers />} />
+                <Route path="/suppliers" element={access.role === 'Procurement' ? <ProcSuppliers /> : <Suppliers />} />
                 <Route path="/indents" element={<SitePrns />} />
                 <Route path="/site/home" element={<SiteHome />} />
                 <Route path="/indents/new" element={<PrnForm />} />

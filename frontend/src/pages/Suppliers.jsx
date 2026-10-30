@@ -96,7 +96,7 @@ export default function Suppliers() {
   );
 }
 
-function SupplierForm({ id, makes, onClose, onDone }) {
+export function SupplierForm({ id, makes, onClose, onDone }) {
   const toast = useToast();
   const { data, loading } = useApi(id ? `/suppliers/${id}` : null, [id]);
   const [f, setF] = useState(null);

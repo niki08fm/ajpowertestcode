@@ -8,6 +8,7 @@ const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { plural } = require('../lib/words');
+const { placeOrders } = require('../lib/procure');
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
   (value) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
   'Use a valid calendar date');
@@ -431,15 +432,20 @@ router.post('/:id/decide-approval',
       throw badRequest('Say why it is going back');
     }
     let step;
+    let placed = [];
     await tx(async (conn) => {
       step = await chain.decide(conn, { docType: 'COMPARISON', docId: c.id,
         action: req.body.action, userId: req.user?.id, note: req.body.note });
       if (req.body.action === 'RETURNED') {
-        await run(
-          `UPDATE comparisons SET status = 'DRAFT', chosen_supplier_id = NULL,
+        // an order request keeps its quotes and choice, to be fixed and sent again
+        await run(c.plan_json
+          ? `UPDATE comparisons SET status = 'DRAFT' WHERE id = ?`
+          : `UPDATE comparisons SET status = 'DRAFT', chosen_supplier_id = NULL,
                   decided_note = NULL, decided_at = NULL WHERE id = ?`, [c.id], conn);
       } else if (step.done) {
         await run(`UPDATE comparisons SET status = 'APPROVED' WHERE id = ?`, [c.id], conn);
+        // an order request places its orders the moment the rates are signed
+        if (c.plan_json) placed = await placeOrders(conn, c.id, req.user);
       }
       await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no,
         action: req.body.action === 'RETURNED' ? 'Returned to the buyer'
@@ -453,7 +459,8 @@ router.post('/:id/decide-approval',
       message: req.body.action === 'RETURNED'
         ? `${c.doc_no} is back with the buyer to choose again`
         : step.done
-          ? `${c.doc_no} is approved — an order can be raised from it`
+          ? (placed.length ? `${c.doc_no} approved. ${placed.map((p) => p.docNo).join(' and ')} placed and sent to be signed`
+            : `${c.doc_no} is approved — an order can be raised from it`)
           : `${c.doc_no} is approved at level 1 and is now with Management`,
     });
   })

@@ -20,3 +20,5 @@ export const todayIso = () => { const d = new Date(); return `${d.getFullYear()}
 export const days = (a, b) => Math.round((new Date(`${iso(b)}T00:00:00Z`) - new Date(`${iso(a)}T00:00:00Z`)) / 864e5);
 export const pct = (a, b) => (Number(b) ? Math.round((Number(a) / Number(b)) * 100) : 0);
 export const num = (n) => (Math.round((Number(n) || 0) * 1000) / 1000).toLocaleString('en-IN');
+/** ₹84,500 — the whole rupee figure (design/prototype: ERP.inr) */
+export const inr = (n) => `${Number(n) < 0 ? '−₹' : '₹'}${Math.round(Math.abs(Number(n) || 0)).toLocaleString('en-IN')}`;

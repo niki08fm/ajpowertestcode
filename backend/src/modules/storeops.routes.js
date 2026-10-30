@@ -23,6 +23,7 @@ const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { lockStore } = require('../lib/dispatch');
+const { srLines, srState, cartEntry } = require('../lib/procure');
 const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
 
 const N = (v) => Number(v) || 0;
@@ -560,14 +561,16 @@ router.get('/requests', validate(storeQuery, 'query'), wrap(async (req, res) => 
   const reqs = await many(
     `SELECT r.*, u.name AS raised_by_name FROM store_requests r LEFT JOIN users u ON u.id = r.raised_by
       WHERE r.store_id = ? ORDER BY r.id DESC LIMIT 300`, [store.id]);
-  const lines = reqs.length ? await many(
-    `SELECT l.request_id, l.item_id, it.code, it.name, u.code AS uom, l.qty FROM store_request_lines l
-       JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id WHERE l.request_id IN (?) ORDER BY l.id`, [reqs.map((r) => r.id)]) : [];
+  // in the cart, ordered and received, as Procurement moves it along
+  const lines = await srLines(null, reqs.map((r) => r.id));
   res.json({
     store,
-    rows: reqs.map((r) => ({ id: r.id, docNo: r.doc_no, date: iso(r.raised_on), need: iso(r.needed_by), forWhom: r.for_whom, note: r.note,
-      status: r.status, closeNote: r.close_note, by: r.raised_by_name,
-      lines: lines.filter((l) => l.request_id === r.id).map((l) => ({ itemId: l.item_id, code: l.code, name: l.name, uom: l.uom, qty: N(l.qty), ord: 0, rcv: 0 })) })),
+    rows: reqs.map((r) => {
+      const ls = lines.filter((l) => l.requestId === r.id);
+      return { id: r.id, docNo: r.doc_no, date: iso(r.raised_on), need: iso(r.needed_by), forWhom: r.for_whom, note: r.note,
+        status: r.status, closeNote: r.close_note, by: r.raised_by_name, st: srState(r, ls),
+        lines: ls.map((l) => ({ itemId: l.itemId, code: l.code, name: l.name, uom: l.uom, qty: l.qty, cart: l.cart, ord: l.ord, rcv: l.rcv })) };
+    }),
   });
 }));
 
@@ -596,7 +599,12 @@ router.post('/requests/:id/withdraw', validate(z.object({ note: z.string().trim(
   const r = await one(`SELECT * FROM store_requests WHERE id = ?`, [req.params.id]);
   if (!r) throw notFound('No such request');
   if (r.status !== 'OPEN') throw conflict('This request is already closed');
+  const ls = await srLines(null, [r.id]);
+  if (ls.some((l) => l.ord + l.rcv > 0.0005)) throw conflict('Part of it is on an order already. It closes itself when that arrives.');
   await tx(async (conn) => {
+    for (const l of ls) {
+      if (l.cart > 0.0005) await cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, qty: -l.cart, reason: 'CLOSED', user: req.user });
+    }
     await run(`UPDATE store_requests SET status = 'CLOSED', close_note = ? WHERE id = ?`, [req.body.note || 'Withdrawn by the store', r.id], conn);
     await log(conn, { entity: 'SRQ', entityId: r.id, docNo: r.doc_no, action: 'Withdrawn', detail: req.body.note, user: req.user });
   });
@@ -605,3 +613,4 @@ router.post('/requests/:id/withdraw', validate(z.object({ note: z.string().trim(
 
 module.exports = router;
 module.exports.queueOf = queueOf;
+module.exports.stockRows = stockRows;

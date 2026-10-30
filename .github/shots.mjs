@@ -67,6 +67,11 @@ for (const u of who) {
         if (tag === 'd' && links.includes('/store/fulfil')) {
           links.push('/report-center/storesum', '/report-center/dcbook', '/report-center/damagereg');
         }
+        // Procurement's pages reached from other pages (the demo wrote their links)
+        if (tag === 'd' && links.includes('/procure/prns')) {
+          try { const x = JSON.parse(fs.readFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, 'utf8')); links.push(...(x.procurement || [])); } catch { /* no demo */ }
+          links.push('/procure/prns?tab=sr', '/procure/prns?tab=prog', '/report-center');
+        }
         if (tag === 'd' && links.includes('/site/stock')) {
           links.push('/site/sent', '/site/people', '/site/issue', '/site/returns', '/indents/new', '/report-center/prnpending', '/report-center/stocksum', '/report-center/person');
         }
@@ -86,7 +91,7 @@ for (const u of who) {
             if (row) { await row.click(); await page.waitForTimeout(1500); await shot(`${slug(href)}-boq-open`); await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
           }
           // the add dialogs, as the prototype draws them
-          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request']) {
+          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request', 'Where it lies', 'Add a supplier', 'Close…']) {
             const b = tag === 'd' && await page.$(`button:has-text("${label}")`);
             if (b) { await b.click(); await shot(`${slug(href) || 'home'}-${slug(label)}`); await page.keyboard.press('Escape'); }
           }

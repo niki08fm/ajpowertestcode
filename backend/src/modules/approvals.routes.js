@@ -126,8 +126,11 @@ const CHAINED = {
            ac.waiting_since, v.po_value AS amount,
            CONCAT(sp.name, ' · ', ${linesOf('v.line_count')}) AS summary,
            0 AS flags,
-           d.gm_user_id AS approver_id, ac.level, ac.levels, ac.level1_by
+           -- the GM of the project the order serves (the chain's site), which for
+           -- an order to the store bought for one site's PRNs is that site's GM
+           cs.gm_user_id AS approver_id, ac.level, ac.levels, ac.level1_by
       FROM approval_chains ac
+      LEFT JOIN sites cs ON cs.id = ac.site_id
       JOIN purchase_orders po ON po.id = ac.doc_id
       JOIN v_po_status v ON v.po_id = po.id
       JOIN sites d       ON d.id = po.deliver_to_id
@@ -194,7 +197,26 @@ const SINGLE = {
      WHERE r.status = 'SUBMITTED'`,
 };
 
-const QUERIES = { ...CHAINED, ...SINGLE };
+// Damage and missing notes from the store: Procurement checks (level 1),
+// Management approves (level 2), and the same person may not do both.
+const DAMAGE = {
+  DAMAGE: `
+    SELECT 'DAMAGE' AS type, n.id, n.doc_no, n.store_id AS site_id, s.name AS site_name, s.code AS site_code,
+           n.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
+           n.reported_on AS raised_on, NULL AS needed_by,
+           COALESCE(n.checked_at, n.created_at) AS waiting_since, NULL AS amount,
+           (SELECT GROUP_CONCAT(CONCAT(LOWER(l.kind), ' ', TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM FORMAT(l.qty, 3))), ' ', u.code, ' ', it.name) SEPARATOR ', ')
+              FROM stock_loss_lines l JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id WHERE l.note_id = n.id) AS summary,
+           0 AS flags,
+           NULL AS approver_id, n.level, 2 AS levels, n.checked_by AS level1_by
+      FROM stock_loss_notes n
+      JOIN sites s     ON s.id = n.store_id
+      JOIN branches br ON br.id = n.branch_id
+      LEFT JOIN users ru ON ru.id = n.reported_by
+     WHERE n.status = 'PENDING'`,
+};
+
+const QUERIES = { ...CHAINED, ...SINGLE, ...DAMAGE };
 
 /**
  * Is this row routed to this person, at the level it is waiting at?
@@ -208,6 +230,10 @@ const QUERIES = { ...CHAINED, ...SINGLE };
 function mine(row, me) {
   if (!me) return false;
   const level = Number(row.level || 1);
+  if (row.type === 'DAMAGE') {
+    return level === 1 ? me.department === 'Procurement'
+      : me.department === 'Management' && Number(row.level1_by || 0) !== Number(me.id);
+  }
   const firstIsGm = chain.TYPES[row.type] ? chain.TYPES[row.type].firstLevel === 'GM' : true;
 
   // level 1 of a site document is its GM — unless there is no GM
@@ -265,7 +291,7 @@ async function pending(me, type) {
 
 router.get('/',
   validate(z.object({
-    type: z.enum(['PRN', 'EXPENSE', 'PO', 'TRANSFER']).optional(),
+    type: z.enum(['PRN', 'EXPENSE', 'PO', 'TRANSFER', 'DAMAGE']).optional(),
     branchId: z.coerce.number().int().positive().optional(),
   }), 'query'),
   wrap(async (req, res) => {
