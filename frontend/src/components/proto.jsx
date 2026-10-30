@@ -3,7 +3,7 @@
  * components, with the same markup and class names, so a screen built
  * from them looks exactly as it does in the prototype under proto.css.
  */
-import { cloneElement, useState } from 'react';
+import { cloneElement, useEffect, useState } from 'react';
 import { Icon } from './icons';
 
 export const Btn = ({ kind = '', icon, onClick, disabled, title, children, type = 'button' }) => (
@@ -120,5 +120,82 @@ export function MiniList({ title, sub, rows: all, max = 5, total, all: seeAll, e
         </div>
       ) : <Empty title={empty || 'Nothing here'} />}
     </Card>
+  );
+}
+
+/* ------------------------------------------------------- charts (design/prototype: UI.Chart) */
+const nice = (m) => { if (m <= 0) return 1; const e = 10 ** Math.floor(Math.log10(m)); const f = m / e; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * e; };
+const fmtV = (v) => (Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en-IN') : (Math.round(v * 10) / 10).toLocaleString('en-IN'));
+/** groups: [{ label, sub?, values: [] }], series: names. Horizontal bars can be picked to filter. */
+export function Chart({ groups: g0 = [], series = [''], horizontal, max, unit, title, picked, onPick, cls = ['s1', 's2', 's3', 's4'] }) {
+  const fills = cls.map((c) => `var(--c${c.slice(1)})`);
+  const maxV = max || nice(Math.max(0, ...g0.map((g) => Math.max(...g.values))));
+  if (!g0.length) return <Empty title="Nothing to chart yet" />;
+  if (horizontal) {
+    const groups = g0.slice().sort((a, b) => (b.values[0] || 0) - (a.values[0] || 0));
+    return (
+      <div className="hc" role={onPick ? undefined : 'img'} aria-label={onPick ? undefined : `${title}, ${groups.map((g) => `${g.label} ${fmtV(g.values[0])}`).join(', ')}`}>
+        {groups.map((g, i) => {
+          const v = g.values[0] || 0; const on = picked === g.label; const dim = picked && !on;
+          const inner = [
+            <span key="l" className="hc-l" title={g.label + (g.sub ? ` · ${g.sub}` : '')}>{g.label}{g.sub ? <small>{g.sub}</small> : null}</span>,
+            <span key="t" className="hc-t"><i style={{ width: `${Math.max(1, (v / maxV) * 100)}%` }} /></span>,
+            <span key="n" className="hc-n">{fmtV(v)}</span>,
+          ];
+          return onPick
+            ? <button key={i} type="button" className={`hc-r ${on ? 'on ' : ''}${dim ? 'dim' : ''}`} aria-pressed={on ? 'true' : 'false'} title={on ? 'Click again to show all' : `Show only ${g.label}`} onClick={() => onPick(on ? null : g.label)}>{inner}</button>
+            : <div key={i} className="hc-r">{inner}</div>;
+        })}
+        {unit ? <small className="muted">{unit}</small> : null}
+      </div>
+    );
+  }
+  const ns = series.length; const showV = ns <= 4 && g0.length <= 8;
+  return (
+    <div className="vc" role="img" aria-label={`${title}: ${g0.map((g) => `${g.label} ${g.values.map(fmtV).join(' / ')}`).join('; ')}`}>
+      <div className="vc-plot">{g0.map((g, i) => (
+        <div key={i} className="vc-g">
+          <div className="vc-bars">{g.values.map((v, j) => (
+            <span key={j} className="vc-b" style={{ height: `${Math.max(v > 0 ? 1.5 : 0, (v / maxV) * 100)}%`, background: fills[j] }} title={`${series[j]}: ${fmtV(v)}`}>{showV && v > 0 ? <em>{fmtV(v)}</em> : null}</span>
+          ))}</div>
+          <span className="vc-l">{g.label}</span>
+        </div>
+      ))}</div>
+      <div className="vc-f">{ns > 1 ? <Legend items={series.map((s, i) => [cls[i], s])} /> : <span />}<small className="muted">{`${unit ? `${unit} · ` : ''}top of scale ${fmtV(maxV)}`}</small></div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------- report filters (design/prototype: DateRange, PersonPick) */
+const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };
+/** From–to dates with quick picks; used by every report that has a period. */
+export function DateRange({ from = '', to = '', set }) {
+  const t0 = isoDay(new Date());
+  const quick = [['', '', 'Everything'], [`${t0.slice(0, 8)}01`, t0, 'This month'], [addDays(-6), t0, 'Last 7 days'], [addDays(-29), t0, 'Last 30 days']];
+  const on = quick.find((q) => q[0] === from && q[1] === to);
+  return (
+    <span className="drange">
+      <select className={`inp tb-f ${from || to ? 'set' : ''}`} aria-label="Period" value={on ? on[2] : 'custom'}
+        onChange={(e) => { const q = quick.find((x) => x[2] === e.target.value); if (q) set(q[0], q[1]); }}>
+        {quick.map((q) => <option key={q[2]} value={q[2]}>{`Period: ${q[2].toLowerCase()}`}</option>)}
+        {on ? null : <option value="custom">Period: dates below</option>}
+      </select>
+      <label className="dr-d"><span>From</span><input type="date" className="inp" aria-label="From" value={from} max={to || t0} onChange={(e) => set(e.target.value, to)} /></label>
+      <label className="dr-d"><span>To</span><input type="date" className="inp" aria-label="To" value={to} min={from || undefined} max={t0} onChange={(e) => set(from, e.target.value)} /></label>
+    </span>
+  );
+}
+/** Pick one person from those the store has issued to, or everyone. */
+export function PersonPick({ value, list, set }) {
+  const [t, setT] = useState(value || '');
+  useEffect(() => { setT(value || ''); }, [value]);
+  return (
+    <span className="per-f">
+      <input className={`inp tb-f ${value ? 'set' : ''}`} list="rep-people" aria-label="Person" placeholder="Person: everyone" value={t}
+        onChange={(e) => { const v = e.target.value; setT(v); if (!v) set(''); else if (list.includes(v)) set(v); }} />
+      <datalist id="rep-people">{list.map((w) => <option key={w} value={w} />)}</datalist>
+      {value ? <button type="button" className="btn link" onClick={() => set('')}>Everyone</button> : null}
+    </span>
   );
 }

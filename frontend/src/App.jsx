@@ -146,6 +146,7 @@ export const SECTIONS = [
     caption: 'More',
     screens: [
       { to: '/site/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/report-center', icon: 'chart', label: 'Reports', head: true },
       { to: '/site/progress', icon: 'trend', label: 'Progress', pm: true },
       { to: '/indents', icon: 'clip', label: 'PRNs', badge: 'indentsSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/inbox', icon: 'down', label: 'Receive deliveries' },

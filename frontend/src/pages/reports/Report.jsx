@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { useApi, Loading, ErrorNote, useToast, Modal } from '../../components/ui';
-import { Btn, Card, Tiles, Banner, Empty } from '../../components/proto';
+import { Btn, Card, Tiles, Banner, Empty, Chart, DateRange, PersonPick } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { withBranch } from '../../api';
 import { reportPdf, reportXlsx, saveFile } from '../../lib/reportFiles';
@@ -19,20 +19,29 @@ const MONEY_NAME = { contract: 'contract value', billing: 'billing', cost: 'cost
  * columns, kept under a name in this browser and listed under My
  * reports). The rows come from the server, already cut to this login.
  */
+const F0 = { project: 'ALL', from: '', to: '', item: 'ALL', person: '', kind: 'ALL' };
+const D = (x) => { if (!x) return ''; const p = x.split('-'); return `${Number(p[2])} ${MON[Number(p[1]) - 1]} ${p[0]}`; };
+
 export default function ReportPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
-  return <Report key={`${id}:${params.get('v') || ''}`} id={id} v={params.get('v')} />;
+  // a link from another report carries its filters in the address
+  const given = Object.fromEntries(Object.keys(F0).filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
+  return <Report key={`${id}:${params.toString()}`} id={id} v={params.get('v')} given={given} />;
 }
 
-function Report({ id, v }) {
+function Report({ id, v, given }) {
   const { user, branchId } = useApp();
   const nav = useNavigate();
   const toast = useToast();
   const uid = user.id;
   const saved = v ? pref.get('mine', uid).find((m) => m.id === v) : null;
-  const [f, setF] = useState(() => ({ project: 'ALL', ...(saved?.f || {}) }));
-  const path = withBranch(`/reports/${id}${f.project !== 'ALL' ? `?siteId=${f.project}` : ''}`, branchId);
+  const [f, setF0] = useState(() => ({ ...F0, ...(saved?.f || {}), ...given }));
+  const setF = (o) => setF0({ ...f, ...o });
+  const [pick, setPick] = useState(null);
+  const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
+    f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : ''].filter(Boolean).join('&');
+  const path = withBranch(`/reports/${id}${q ? `?${q}` : ''}`, branchId);
   const r = useApi(path, [path]);
   const [dl, setDl] = useState(false);
   const [saving, setSaving] = useState(null);
@@ -61,11 +70,15 @@ function Report({ id, v }) {
   const has = (k) => out.filters.includes(k);
   const site = out.sites.find((s) => String(s.id) === String(f.project));
   const where = site ? site.name : 'All your sites';
-  const fileName = `${out.title}${site ? ` - ${site.name}` : ''}`;
+  const itemName = (out.options?.item || []).find((o) => o[0] === String(f.item))?.[1];
+  const fileName = `${out.title}${site ? ` - ${site.name}` : ''}${f.person ? ` - ${f.person}` : ''}${f.from || f.to ? ` - ${f.from || 'start'} to ${f.to || 'today'}` : ''}`;
+  const nf = (f.project !== 'ALL' ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.item !== 'ALL' ? 1 : 0) + (f.person ? 1 : 0) + (f.kind !== 'ALL' ? 1 : 0);
   const download = async (kind) => {
     setDl(false);
     try {
-      const fl = ['Period: everything'];
+      const fl = [f.person ? `Person: ${f.person}` : '', itemName ? `Item: ${itemName}` : '',
+        out.kinds ? (out.kinds.find((k) => k[0] === f.kind) || out.kinds[0])[1] : '',
+        f.from || f.to ? `Period: ${f.from ? D(f.from) : 'start'} to ${f.to ? D(f.to) : 'today'}` : 'Period: everything'].filter(Boolean);
       const b = kind === 'pdf' ? reportPdf(out.title, where, out, fl) : reportXlsx(out.title, out, where, fl);
       const res = await saveFile(`${fileName.replace(/[\\/:*?"<>|]/g, '-')}${kind === 'pdf' ? '.pdf' : '.xlsx'}`, b);
       if (res === 'saved') toast(`${out.title} downloaded.`);
@@ -99,12 +112,25 @@ function Report({ id, v }) {
             : <span className="muted" style={{ fontSize: '13px' }}>Search, filter, sort or group the rows, then save it as your own report.</span>}
           {has('project') ? (
             <select className={`inp tb-f ${f.project !== 'ALL' ? 'set' : ''}`} value={f.project} aria-label="project"
-              onChange={(e) => setF({ ...f, project: e.target.value })}>
+              onChange={(e) => setF({ project: e.target.value })}>
               <option value="ALL">Project: all yours</option>
               {out.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           ) : null}
-          {f.project !== 'ALL' ? <button type="button" className="btn link" onClick={() => setF({ project: 'ALL' })}>Reset</button> : null}
+          {has('kind') && out.kinds ? (
+            <select className={`inp tb-f ${f.kind !== 'ALL' ? 'set' : ''}`} value={f.kind} aria-label="kind" onChange={(e) => setF({ kind: e.target.value })}>
+              {out.kinds.map((k) => <option key={k[0]} value={k[0]}>{k[1]}</option>)}
+            </select>
+          ) : null}
+          {has('person') ? <PersonPick value={f.person} list={out.options?.person || []} set={(p) => setF({ person: p, item: p ? f.item : 'ALL' })} /> : null}
+          {has('item') ? (
+            <select className={`inp tb-f ${f.item !== 'ALL' ? 'set' : ''}`} value={f.item} aria-label="item" onChange={(e) => setF({ item: e.target.value })}>
+              <option value="ALL">Item: all</option>
+              {(out.options?.item || []).map((o) => <option key={o[0]} value={o[0]}>{o[1]}</option>)}
+            </select>
+          ) : null}
+          {has('dates') || has('period') ? <DateRange from={f.from} to={f.to} set={(a, b) => setF({ from: a, to: b })} /> : null}
+          {nf ? <button type="button" className="btn link" onClick={() => setF0({ ...F0 })}>Reset</button> : null}
           <span className="sp" style={{ flex: 1 }} />
           <span className="dl-wrap">
             <Btn kind="sm" icon="down" onClick={() => setDl(!dl)}>Download</Btn>
@@ -120,8 +146,18 @@ function Report({ id, v }) {
           </Btn>
         </div>
         {out.tiles && out.tiles.length ? <Tiles items={out.tiles} /> : null}
+        {out.chart ? (() => {
+          const hay = out.rows.map((x) => out.cols.map((c) => { const val = x[c.k]; return Array.isArray(val) ? val.join(' ') : val == null ? '' : String(val); }).join(' ').toLowerCase());
+          const pickable = out.chart.horizontal && out.chart.groups.some((g) => hay.some((h) => h.includes(String(g.label).toLowerCase())));
+          return (
+            <Card title={out.chart.title} sub={`${out.chart.unit ? `${out.chart.unit} · ` : ''}${pickable ? 'click a bar to show only those rows below' : ''}`}>
+              <Chart groups={out.chart.groups} series={out.chart.series} horizontal={out.chart.horizontal} max={out.chart.max}
+                unit={out.chart.horizontal ? null : out.chart.unit} title={out.chart.title} picked={pickable ? pick : null} onPick={pickable ? setPick : null} />
+            </Card>
+          );
+        })() : null}
         <Card flush foot={out.foot}>
-          <DataTable key={v || 'std'} cols={out.cols} rows={rows} tools={out.rows.length > 1} visual={out.rows.length > 3}
+          <DataTable key={v || 'std'} cols={out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
             init={saved ? saved.table : undefined} onState={(st) => { tbl.current = st; }}
             minw={Math.max(560, out.cols.length * 110)} empty="Nothing to show for these filters." />
         </Card>

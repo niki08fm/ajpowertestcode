@@ -13,7 +13,4 @@ export const pref = {
   },
 };
 
-export const AREA_IC = {
-  Position: 'chart', 'Cost and margin': 'wallet', Procurement: 'cart', Material: 'list', Billing: 'receipt',
-  PRNs: 'clip', Deliveries: 'truck', 'Challans and GRNs': 'truck', Stock: 'cube', Store: 'store',
-};
+export const AREA_IC = { Position: 'chart', 'Cost and margin': 'wallet', Procurement: 'cart', Material: 'list', Billing: 'receipt', PRNs: 'clip', Deliveries: 'truck', 'Challans and GRNs': 'truck', Stock: 'cube', Store: 'store' };

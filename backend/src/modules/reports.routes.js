@@ -93,7 +93,8 @@ const REPORTS = [
   {
     id: 'portfolio', area: 'Position', title: 'Project status',
     desc: 'Every project: stage, health, material, billing, margin and open issues.',
-    roles: ['MGMT', 'GM', 'PM', 'PLAN', 'BILL'], filters: [],
+    // the site team and the project manager get the site reports instead (design: site-reports.js)
+    roles: ['MGMT', 'GM', 'PLAN', 'BILL'], filters: [],
     async run(req, f) {
       const sites = await sitesFor(req, f);
       const IN = ids(sites);
@@ -251,13 +252,23 @@ const REPORTS = [
     },
   },
 ];
-const AREAS = ['Position', 'Cost and margin', 'Procurement', 'Material', 'Billing'];
+// the site and site-store reports, worked out from the documents in quantities
+for (const r of require('./siteReports').SITE_REPORTS) {
+  REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
+}
+const AREAS = ['PRNs', 'Challans and GRNs', 'Stock', 'Position', 'Material', 'Procurement', 'Cost and margin', 'Billing'];
 
 /* ------------------------------------------------------------ routes */
 const forRole = (role) => REPORTS.filter((r) => r.roles.includes(role));
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const query = z.object({
   branchId: z.coerce.number().int().positive().optional(),
   siteId: z.coerce.number().int().positive().optional(),
+  from: DAY.optional(),
+  to: DAY.optional(),
+  item: z.string().trim().regex(/^(ALL|\d+)$/).optional(),
+  person: z.string().trim().max(160).optional(),
+  kind: z.string().trim().max(20).optional(),
 });
 
 /** Take out what this login may not see, and say what was taken out. */
@@ -288,9 +299,15 @@ router.get('/:id', validate(query, 'query'), wrap(async (req, res) => {
   const role = roleOf(req);
   if (!rep.roles.includes(role)) throw forbidden('This report is not part of your login');
   const out = await rep.run(req, req.query);
-  const sites = rep.filters.includes('project') ? (await sitesFor(req, { branchId: req.query.branchId }))
-    .map((s) => ({ id: Number(s.id), name: s.name })) : [];
-  res.json({ id: rep.id, area: rep.area, title: rep.title, desc: rep.desc, filters: rep.filters, sites, ...shown(out, role) });
+  const inView = await sitesFor(req, { branchId: req.query.branchId });
+  const sites = rep.filters.includes('project') ? inView.map((s) => ({ id: Number(s.id), name: s.name })) : [];
+  // the choices a filter offers, from the sites this login sees
+  const options = {};
+  for (const [k, fn] of Object.entries(rep.options || {})) {
+    options[k] = await fn(req, req.query.siteId ? inView.filter((s) => Number(s.id) === Number(req.query.siteId)) : inView);
+  }
+  res.json({ id: rep.id, area: rep.area, title: rep.title, desc: rep.desc, filters: rep.filters, kinds: rep.kinds || null,
+    options, plain: !!rep.plain, sites, ...shown(out, role) });
 }));
 
 module.exports = router;

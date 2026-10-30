@@ -44,19 +44,20 @@ export default function SiteStock() {
         ) : null}
         <div className="gap">
           <label className={`check ${hide ? 'on' : ''}`}><input type="checkbox" checked={hide} onChange={() => setHide(!hide)} /><span>Hide items with nothing left</span></label>
+          <span style={{ flex: 1 }} /><Btn kind="sm" icon="chart" onClick={() => nav('/report-center/stocksum')}>Stock summary for a period</Btn>
         </div>
         <Card flush foot="Quantities only. Click an item for every movement, dated, with the running balance.">
           <DataTable minw={720} empty="The store holds nothing yet. Material arrives here when a delivery is received." rows={rows}
             cols={[{ k: 'item', label: 'Item', sub: 'code' }, { k: 'u', label: 'Unit' }, { k: 'h', label: 'In stock', al: 'r' }, { k: 'road', label: 'On the road', al: 'r' }, { k: 'li', label: 'Last in' }, { k: 'lo', label: 'Last out' }]} />
         </Card>
       </div>
-      {open ? <Ledger siteId={siteId} item={open} onClose={() => setOpen(null)} /> : null}
+      {open ? <Ledger siteId={siteId} item={open} onClose={() => setOpen(null)} onReport={() => { setOpen(null); nav(`/report-center/ledger?project=${siteId}&item=${open.item_id}`); }} /> : null}
     </>
   );
 }
 
 /** One item's movements here, oldest first, with the running balance. */
-function Ledger({ siteId, item, onClose }) {
+function Ledger({ siteId, item, onClose, onReport }) {
   const r = useApi(`/site-store/${siteId}/stock/${item.item_id}`, [item.item_id]);
   const moves = r.data ? [...r.data.moves].reverse() : [];
   // the list holds the latest 200 moves: start from what was there before the first shown
@@ -71,7 +72,7 @@ function Ledger({ siteId, item, onClose }) {
   const outs = moves.filter((m) => Number(m.qty) < 0).reduce((a, m) => a - Number(m.qty), 0);
   return (
     <Modal wide title={item.item_name} sub={`${item.item_code} · every movement, oldest first`} onClose={onClose}
-      footer={<><span className="sp" /><Btn onClick={onClose}>Close</Btn></>}>
+      footer={<><span className="sp" /><Btn onClick={onClose}>Close</Btn><Btn kind="pri" icon="chart" onClick={onReport}>Open as a report</Btn></>}>
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the movements" /> : (
         <>
           <Tiles items={[{ label: 'In stock now', value: `${num(r.data.balance.qty)} ${item.uom}` }, { label: 'Came in', value: num(ins) }, { label: 'Went out', value: num(outs) }]} />

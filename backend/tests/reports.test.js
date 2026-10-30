@@ -74,6 +74,29 @@ describe('report center', () => {
     assert.ok(r.body.sites.some((s) => s.name === 'Report Test Site'), 'the project filter lists it');
   });
 
+  test('the site team gets the site reports, in quantities, with their filters', async (t) => {
+    if (!live) return t.skip('no database');
+    const SITE = 2;
+    const r = await api('/reports', SITE);
+    assert.equal(r.status, 200);
+    const got = r.body.reports.map((x) => x.id);
+    for (const id of ['prnpending', 'prnitems', 'receipts', 'incoming', 'stocksum', 'ledger', 'stocknow', 'consumption', 'person']) {
+      assert.ok(got.includes(id), id);
+    }
+    assert.ok(!got.includes('portfolio'), 'the project status is not a site report');
+    assert.deepEqual(r.body.areas.slice(0, 3), ['PRNs', 'Challans and GRNs', 'Stock']);
+    for (const id of got) {
+      const one = await api(`/reports/${id}?from=2026-01-01&to=2030-12-31&kind=ALL&item=ALL`, SITE);
+      assert.equal(one.status, 200, id);
+      assert.ok(Array.isArray(one.body.rows), id);
+      assert.ok(!JSON.stringify(one.body.rows).includes('₹'), `${id} carries no money`);
+    }
+    const p = await api('/reports/prnpending', SITE);
+    assert.deepEqual(p.body.kinds.map((k) => k[0]), ['ALL', 'line']);
+    assert.ok(Array.isArray(p.body.options.item));
+    assert.equal(p.body.plain, true);
+  });
+
   test('a report that is not yours, or does not exist', async (t) => {
     if (!live) return t.skip('no database');
     assert.equal((await api('/reports/nope', PLANNING)).status, 404);
