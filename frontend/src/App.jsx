@@ -213,6 +213,7 @@ export const SECTIONS = [
       { to: '/comparisons', icon: 'chart', label: 'Rate comparisons' },
       { to: '/purchase-orders', icon: 'receipt', label: 'Purchase orders' },
       { to: '/suppliers', icon: 'people', label: 'Suppliers', more: true },
+      { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
