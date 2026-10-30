@@ -64,6 +64,9 @@ for (const u of who) {
         }
         for (const href of links) {
           await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
+          // a site or store chooser: pick the first place, as a person would
+          const pickPlace = await page.$('.choose-card');
+          if (pickPlace) { await pickPlace.click(); await page.waitForTimeout(800); }
           await shot(slug(href) || 'home');
           if (tag === 'm') {
             const hb = await page.$('.topbtn.hamb');

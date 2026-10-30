@@ -266,7 +266,8 @@ const MENU = {
   'General Manager': { home: 'all', ...OVERSEE },
   Planning: { plan: 'all', help: 'all' },
   // the site answers transfer requests from its Approvals
-  Site: { approvals: 'all', site: 'all', help: 'all' },
+  // a site answers transfer requests on Send to another site, as in the prototype
+  Site: { site: 'all', help: 'all' },
   // a Site login's screens, on their projects — and the PRNs they sign
   // arrive in the same Approvals
   'Project Manager': { approvals: 'all', site: 'all', help: 'all' },
@@ -569,6 +570,8 @@ function Scope({
     return (<>{overseer && branchPick}{(overseer || allStores.length > 1) && pick('store', 'Store', store.id,
       (e) => setStore(Number(e.target.value)), grouped(allStores, (x) => x.branch_id, (x) => x.name), '220px')}</>);
   }
+  // a site or store login picks its place on the chooser; no branch picker there
+  if ((section.id === 'site' || section.id === 'store') && !overseer) return null;
   if (section.scope === 'person' && !overseer) return null;
   return branches.length > 1 || overseer ? branchPick : null;
 }
