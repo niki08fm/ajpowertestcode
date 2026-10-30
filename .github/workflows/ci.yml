@@ -100,7 +100,7 @@ jobs:
           node --test --test-concurrency=1 tests/flow.test.js || true
           AUTH=on DB_NAME=ajp_erp_test PORT=4000 nohup node src/index.js > ../api.log 2>&1 &
           sleep 6; curl -s localhost:4000/health
-          timeout 300 node ../.github/demo.mjs || true
+          timeout 300 node ../.github/demo.mjs >> ../api.log 2>&1 || true
       - name: frontend
         working-directory: frontend
         run: |
