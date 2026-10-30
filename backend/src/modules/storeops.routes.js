@@ -394,6 +394,7 @@ const decision = z.object({ action: z.enum(['APPROVE', 'REFUSE']), note: z.strin
 router.post('/losses/:id/check', validate(decision), wrap(async (req, res) => {
   const n = await one(`SELECT * FROM stock_loss_notes WHERE id = ?`, [req.params.id]);
   if (!n) throw notFound('No such note');
+  if (req.user?.department !== 'Procurement') throw forbidden('Procurement checks damage and missing notes');
   if (n.status !== 'PENDING' || n.level !== 1) throw conflict('This note is not waiting for Procurement');
   if (req.body.action === 'REFUSE' && !req.body.note) throw badRequest('Say why it is refused');
   await tx(async (conn) => {
@@ -414,6 +415,7 @@ router.post('/losses/:id/check', validate(decision), wrap(async (req, res) => {
 router.post('/losses/:id/decide', validate(decision), wrap(async (req, res) => {
   const n = await one(`SELECT * FROM stock_loss_notes WHERE id = ?`, [req.params.id]);
   if (!n) throw notFound('No such note');
+  if (req.user?.department !== 'Management') throw forbidden('Management approves damage and missing notes');
   if (n.status !== 'PENDING' || n.level !== 2) throw conflict('This note is not waiting for Management');
   if (Number(n.checked_by) === Number(req.user?.id)) throw forbidden('The same person may not check and approve a note');
   if (req.body.action === 'REFUSE' && !req.body.note) throw badRequest('Say why it is refused');
