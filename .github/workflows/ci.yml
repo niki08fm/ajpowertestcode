@@ -1,0 +1,68 @@
+name: CI
+
+# Every push is checked before anyone relies on it: the backend test
+# suites against a real MySQL 8.4 (their own ajp_erp_test database), and
+# a production build of the frontend.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci
+      DB_NAME_TEST: ajp_erp_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: npm test
+        shell: bash
+        run: npm test 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
+      - name: Failing tests as annotations
+        if: failure()
+        run: node ../.github/report-failures.js test.log
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # npm install, as Render and Vercel do: the lockfile is refreshed by it
+      - run: npm install --no-audit --no-fund
+      - name: build
+        shell: bash
+        run: npm run build 2>&1 | tee build.log; s=${PIPESTATUS[0]}; if [ $s -ne 0 ]; then grep -iE "error|failed|could not" build.log | head -20 | sed 's/^/::error title=build::/'; fi; exit $s
+      - name: frontend tests
+        shell: bash
+        run: node --test tests/ 2>&1 | tee test.log; exit ${PIPESTATUS[0]}
+      - name: Failing tests as annotations
+        if: failure()
+        run: node ../.github/report-failures.js test.log
