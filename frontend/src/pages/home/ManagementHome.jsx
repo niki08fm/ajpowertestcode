@@ -75,10 +75,10 @@ function MonthBars({ months }) {
                 </span>
               ))}
             </div>
-            <small>{MONTH(m.month)}</small>
           </div>
         ))}
       </div>
+      <div className="hb-x">{months.map((m) => <small key={m.month}>{MONTH(m.month)}</small>)}</div>
       <figcaption className="hb-leg"><span><i className="b" />Billed</span><span><i className="c" />Cost</span><span className="sp" />₹ lakh</figcaption>
     </figure>
   );

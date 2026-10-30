@@ -1212,8 +1212,9 @@ button.mi { cursor: pointer; } button.mi:hover { background: var(--sunk); }
 .hb-b { position: relative; width: min(28px, 40%); border-radius: 3px 3px 0 0; min-height: 0; }
 .hb-b.b { background: var(--c1, #2a78d6); } .hb-b.c { background: var(--c3, #1baf7a); }
 .hb-b em { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 2px; font-style: normal; font-size: 10.5px; color: var(--ink-2); white-space: nowrap; }
-.hb-g small { margin-top: 6px; font-size: 12px; color: var(--muted); position: relative; top: 22px; height: 0; }
-.hb-leg { display: flex; align-items: center; gap: 14px; margin-top: 22px; font-size: 12.5px; color: var(--muted); }
+.hb-x { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; margin-top: -2px; }
+.hb-x small { text-align: center; font-size: 12px; color: var(--muted); }
+.hb-leg { display: flex; align-items: center; gap: 14px; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
 .hb-leg span { display: inline-flex; align-items: center; gap: 6px; } .hb-leg .sp { flex: 1; }
 .hb-leg i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; } .hb-leg i.b { background: var(--c1, #2a78d6); } .hb-leg i.c { background: var(--c3, #1baf7a); }
 .mg-tl { display: flex; flex-direction: column; }
