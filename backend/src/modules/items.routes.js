@@ -68,6 +68,16 @@ router.get('/',
   })
 );
 
+/**
+ * The whole item master in one answer, for the Item master screen: the
+ * table searches, filters, sorts and groups it in the browser, as in the
+ * prototype. Active items only; compact rows.
+ */
+router.get('/all', wrap(async (_req, res) => {
+  const rows = await many(`${SELECT_ITEM} WHERE i.status = 'ACTIVE' GROUP BY i.id ORDER BY i.code`);
+  res.json(rows.map(shape));
+}));
+
 /** The typeahead the BOQ builder uses. Deliberately small and fast. */
 router.get('/search',
   validate(z.object({ q: z.string().trim().min(2).max(120), limit: z.coerce.number().int().min(1).max(25).default(12) }), 'query'),

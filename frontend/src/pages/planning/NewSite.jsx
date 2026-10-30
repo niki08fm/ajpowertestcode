@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { api, money, qtyRa, isRaText, today, ApiError, withBranch, plural, dmy, canWrite } from '../../api';
-import {
-  useApi, Card, Field, Banner, Empty, useToast, ClientPicker, Loading,
-} from '../../components/ui';
+import { useApi, Empty, useToast, Loading, Modal } from '../../components/ui';
+import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
+import { ClientModal } from './Clients';
 import { Icon } from '../../components/icons';
 import { downloadWoTemplate } from './woTemplate';
 
@@ -19,13 +19,16 @@ import { downloadWoTemplate } from './woTemplate';
  * A site that was created without its work order (?site=ID) opens
  * straight on step 2, and only the work order is saved.
  */
-const Steps = ({ step }) => (
-  <div className="wiz">
-    <div className={`s ${step === 1 ? 'on' : 'done'}`}><b>{step > 1 ? '✓' : '1'}</b><span>The project</span></div>
-    <div className="ln" />
-    <div className={`s ${step === 2 ? 'on' : ''}`}><b>2</b><span>The work order</span></div>
+/** The two steps, as the prototype heads them. */
+const StepHead = ({ at }) => (
+  <div className="steps" style={{ maxWidth: '640px' }}>
+    {[['Site details', 'Who runs it, client, dates'], ['Work order', 'The client’s lines — now or later']].map(([t, sub], i) => {
+      const n = i + 1;
+      return <div key={n} className={`step ${n < at ? 'done' : n === at ? 'now' : ''}`}><b>{`Step ${n} · ${t}`}</b><small>{sub}</small></div>;
+    })}
   </div>
 );
+const UNITS = ['m', 'nos', 'set', 'kg', 'lot', 'sqm', 'cum', 'ls'];
 
 const blankLine = (uom) => ({ description: '', uom, qty: '', supplyRate: '', instRate: '' });
 const lineTotal = (l) => (Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0));
@@ -35,7 +38,13 @@ const isRa = (l) => isRaText(l.qty) || (String(l.qty).trim() !== '' && Number(l.
 const hasQty = (l) => isRa(l) || Number(l.qty) > 0;
 const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-export default function NewSite() {
+/** A new page for each site the form is for, so state never leaks between them. */
+export default function NewSitePage() {
+  const [params] = useSearchParams();
+  return <NewSite key={params.get('site') || 'new'} />;
+}
+
+function NewSite() {
   const { branchId: viewing, branches, users, loadPlaces, allSites } = useApp();
   const [params] = useSearchParams();
   const existingId = Number(params.get('site')) || null;
@@ -47,8 +56,9 @@ export default function NewSite() {
   const toast = useToast();
   const fileRef = useRef(null);
 
-  const { data: clients } = useApi(
+  const { data: clients, reload: reloadClients } = useApi(
     branchId ? withBranch('/masters/clients', branchId) : null, [branchId]);
+  const [newClient, setNewClient] = useState(null);
   const { data: uoms } = useApi('/masters/uoms');
   const defaultUom = uoms?.find((u) => /^no/i.test(u.code))?.code || uoms?.[0]?.code || '';
 
@@ -57,7 +67,7 @@ export default function NewSite() {
   const [p, setP] = useState({
     name: '', clientId: '', headUserId: '', pmUserId: '', keeperUserId: '', gmUserId: '',
     location: '', billingAddress: '', startDate: today(), targetCompletion: '',
-    clientWoNo: '', team: [],
+    clientWoNo: params.get('wo') || '', team: [],
   });
   const [lines, setLines] = useState([]);
   const [imported, setImported] = useState(null);
@@ -161,17 +171,37 @@ export default function NewSite() {
     [step === 2 && lines.some((l) => l.description.trim()), 'The work order lines'],
   ];
 
-  const next = () => {
-    if (p.name.trim().length < 3) return toast('Give the site a name', 'bad');
-    if (dup) return toast(`${dup.name} (${dup.code}) already exists`, 'bad');
-    if (!branchId) return toast('Pick the branch this site belongs to', 'bad');
-    if (!p.clientId) return toast('Pick the client this site belongs to', 'bad');
-    if (!p.headUserId) return toast('Choose the project engineer', 'bad');
-    if (!p.pmUserId) return toast('Choose the project manager', 'bad');
-    if (!p.keeperUserId) return toast('Choose the site store keeper', 'bad');
-    if (!p.gmUserId) return toast('Choose the general manager', 'bad');
-    if (endBad) return toast('Completion cannot be before the start date', 'bad');
-    return setStep(2);
+  const check = () => {
+    if (p.name.trim().length < 3) return 'Give the site a name';
+    if (dup) return `${dup.name} (${dup.code}) already exists`;
+    if (!branchId) return 'Pick the branch this site belongs to';
+    if (!p.clientId) return 'Pick the client this site belongs to';
+    if (!p.headUserId) return 'Choose the project engineer';
+    if (!p.keeperUserId) return 'Choose the site store keeper';
+    if (!p.gmUserId) return 'Choose the general manager';
+    if (endBad) return 'Completion cannot be before the start date';
+    return null;
+  };
+  /** Step 1 creates the site; the work order comes now (step 2) or later. */
+  const create = async (thenWo) => {
+    const why = check(); if (why) return toast(why, 'bad');
+    setBusy(true);
+    try {
+      const site = await api.post('/sites', {
+        name: p.name.trim(), branchId, clientId: Number(p.clientId),
+        headUserId: Number(p.headUserId), ...(p.pmUserId ? { pmUserId: Number(p.pmUserId) } : {}),
+        keeperUserId: Number(p.keeperUserId), gmUserId: Number(p.gmUserId),
+        location: p.location || undefined, billingAddress: p.billingAddress || undefined,
+        startDate: p.startDate || undefined, targetCompletion: p.targetCompletion || undefined,
+        team: p.team,
+      });
+      doneRef.current = true;
+      if (draft.id) api.del(`/work-orders/drafts/${draft.id}`).catch(() => {});
+      loadPlaces?.();
+      toast(`${p.name.trim()} created.${thenWo ? ' Step 2: the work order.' : ' Add the work order whenever it comes — from the site page.'}`, 'ok');
+      nav(thenWo ? `/sites/new?site=${site.id}${p.clientWoNo ? `&wo=${encodeURIComponent(p.clientWoNo)}` : ''}` : `/sites/${site.id}`);
+    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
+    return null;
   };
 
   const readFile = async (file) => {
@@ -241,300 +271,210 @@ export default function NewSite() {
     );
   }
 
-  /* ------------------------------------------------------- step 1 */
-  if (step === 1) {
+  /* ------------------------------------------------------- step 1: the site */
+  if (!existingId) {
+    const opts = (list, label = (u) => u.name) => list.map((u) => [String(u.id), label(u)]);
+    const keepers = siteUsers.filter((u) => String(u.id) !== p.headUserId || String(u.id) === p.keeperUserId);
     return (
       <>
         <PageHead back={{ to: '/sites', label: 'Sites' }} title="New site"
-          sub="Who the project belongs to, then the work order it runs on. Everything you type is kept as a draft until the site is created." />
+          sub="Name the team that runs it. The client’s work order can come now or later." />
         <div className="page-body">
-          <Steps step={1} />
+          <StepHead at={1} />
           {offerBanner}
-          <section className="grid2">
-            <Card className="pad" >
-              <div className="row2">
-                <div className="field" style={{ gridColumn: '1 / -1' }}>
-                  <label>Branch</label>
-                  <div className="fchips">
-                    {(branches || []).map((b) => (
-                      <button key={b.id} type="button" className="fchip" aria-pressed={String(b.id) === pickedBranch}
-                        onClick={() => { setPickedBranch(String(b.id)); setP((x) => ({ ...x, clientId: '' })); }}>
-                        {b.name}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="hint">Decides which clients, GM and store the site can be given.</div>
-                </div>
-                <div style={{ gridColumn: '1 / -1' }}>
-                <Field label="Site name" bad={!!dup}
-                  hint={dup ? `${dup.name} (${dup.code}) already exists. Checked ignoring case and punctuation.`
-                    : 'Checked against every site you already have, ignoring case and punctuation.'}>
-                  <input className={`inp ${dup ? 'bad' : ''}`} value={p.name} onChange={set('name')} autoFocus
-                    placeholder="e.g. Madhapur office fit-out, floors 3–5" />
+          <div className="half" style={{ gridTemplateColumns: 'minmax(0, 2fr) minmax(260px, 1fr)' }}>
+            <Card title="The site">
+              <div className="form">
+                <Field label="Branch" hint="The commercial and tax entity">
+                  <Sel value={pickedBranch} blank={pickedBranch ? undefined : 'Choose the branch'} onChange={(v) => { setPickedBranch(v); setP((x) => ({ ...x, clientId: '' })); }}
+                    options={(branches || []).map((b) => [String(b.id), b.name])} />
                 </Field>
-                </div>
-                <Field label="Client">
-                  {branchId
-                    ? <ClientPicker value={p.clientId} branchId={branchId} width="100%"
-                        onChange={(v) => setP((x) => ({ ...x, clientId: v }))} />
-                    : <select className="inp" disabled><option>Choose the branch first</option></select>}
+                <Field label="Site name" hint={dup ? 'A site with this name already exists' : ''}>
+                  <Inp value={p.name} onChange={(v) => setP((x) => ({ ...x, name: v }))} placeholder="e.g. Nanakramguda block C" />
                 </Field>
-                <Field label="Client work order no.">
-                  <input className="inp code" value={p.clientWoNo} onChange={set('clientWoNo')}
-                    placeholder="e.g. LVH/EL/2026/031" />
-                </Field>
+                <label className="field"><span>Client</span>
+                  <span className="gap" style={{ flexWrap: 'nowrap' }}>
+                    <Sel label="Client" blank={(clients || []).length ? 'Choose the client' : branchId ? 'No client in this branch yet' : 'Choose the branch first'}
+                      value={p.clientId} onChange={(v) => setP((x) => ({ ...x, clientId: v }))} options={opts(clients || [])} />
+                    <Btn kind="sm" icon="plus" title="Add a client" disabled={!branchId}
+                      onClick={() => setNewClient({ name: '', branch: String(branchId), gstin: '', contact: '', phone: '', address: '' })}>New</Btn>
+                  </span>
+                  <small>One client belongs to one branch</small>
+                </label>
+                <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} placeholder="their number" /></Field>
                 <Field label="Project engineer" hint="Runs the site day to day. Site logins only.">
-                  <select className="inp" value={p.headUserId} onChange={set('headUserId')}>
-                    <option value="">— choose —</option>
-                    {siteUsers.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                  <Sel blank="Not yet" value={p.headUserId} onChange={(v) => setP((x) => ({ ...x, headUserId: v }))} options={opts(siteUsers)} />
                 </Field>
-                <Field label="Project manager"
-                  hint={pms.length ? 'Oversees the project, and approves every PRN raised on it by anyone else.'
-                    : 'Nobody has a Project Manager login yet — Management makes one under Users & access.'}
-                  bad={!pms.length}>
-                  <select className="inp" value={p.pmUserId} onChange={set('pmUserId')}>
-                    <option value="">— choose —</option>
-                    {pms.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                <Field label="Project manager" hint="Approves PRNs raised by the site team, alone">
+                  <Sel blank="No PM" value={p.pmUserId} onChange={(v) => setP((x) => ({ ...x, pmUserId: v }))} options={opts(pms)} />
                 </Field>
-                <Field label="Site store keeper" hint="Receives deliveries at the site and is the only one who issues material.">
-                  <select className="inp" value={p.keeperUserId} onChange={set('keeperUserId')}>
-                    <option value="">— choose —</option>
-                    {siteUsers.filter((u) => String(u.id) !== p.headUserId)
-                      .map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                  </select>
+                <Field label="Site store keeper" hint="A store keeper login: receives at the site, issues to workers and takes back">
+                  <Sel blank="Not yet" value={p.keeperUserId} onChange={(v) => setP((x) => ({ ...x, keeperUserId: v }))} options={opts(keepers)} />
                 </Field>
-                <Field label="General manager" hint="Signs level 1 on this site's BOQ and bills — and on a PRN only when the project manager raised it.">
-                  <select className="inp" value={p.gmUserId} onChange={set('gmUserId')}>
-                    <option value="">— choose —</option>
-                    {gms.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.department}</option>)}
-                  </select>
+                <Field label="General manager" hint="Signs level 1 on this site's BOQ, orders and bills">
+                  <Sel blank="Choose the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms)} />
                 </Field>
-                <Field label="Site team" hint="They can raise PRNs and expense claims for this site. They cannot issue material.">
-                  <select className="inp" value="" onChange={(e) => {
-                    const uid = Number(e.target.value);
-                    if (uid) setP((x) => ({ ...x, team: [...x.team, uid] }));
-                  }}>
-                    <option value="">— add a person —</option>
-                    {free.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.department}</option>)}
-                  </select>
-                </Field>
-                <div className="chips" style={{ gridColumn: '1 / -1', marginTop: -6, marginBottom: 12, minHeight: 28 }}>
-                  {p.team.map((uid) => {
-                    const u = users.find((x) => x.id === uid);
-                    return (
-                      <span className="chip" key={uid}>
-                        {u?.name}
-                        <button type="button" title="Remove" aria-label={`Remove ${u?.name}`}
-                          onClick={() => setP((x) => ({ ...x, team: x.team.filter((t) => t !== uid) }))}><Icon name="x" size={13} /></button>
-                      </span>
-                    );
-                  })}
-                </div>
-                <Field label="Site location">
-                  <input className="inp" value={p.location} onChange={set('location')} placeholder="where the work is" />
-                </Field>
-                <Field label="Billing address">
-                  <input className="inp" value={p.billingAddress} onChange={set('billingAddress')} placeholder="printed on every RA bill" />
-                </Field>
-                <Field label="Project start">
-                  <input className="inp" type="date" value={p.startDate} onChange={set('startDate')} />
-                </Field>
-                <Field label="Target completion" hint={endBad ? 'Completion cannot be before the start date' : undefined} bad={endBad}>
-                  <input className={`inp ${endBad ? 'bad' : ''}`} type="date" value={p.targetCompletion} onChange={set('targetCompletion')} />
+                <Field label="Site location"><Inp value={p.location} onChange={(v) => setP((x) => ({ ...x, location: v }))} /></Field>
+                <Field label="Billing address"><Inp value={p.billingAddress} onChange={(v) => setP((x) => ({ ...x, billingAddress: v }))} /></Field>
+                <Field label="Project start"><Inp type="date" value={p.startDate} onChange={(v) => setP((x) => ({ ...x, startDate: v }))} /></Field>
+                <Field label="Target completion" hint={endBad ? 'Completion cannot be before the start date' : ''}>
+                  <Inp type="date" value={p.targetCompletion} onChange={(v) => setP((x) => ({ ...x, targetCompletion: v }))} />
                 </Field>
               </div>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', paddingTop: 14, borderTop: '1px solid var(--line-2)' }}>
-                <button className="btn" onClick={() => nav('/sites')}>Cancel</button>
-                <button className="btn pri" onClick={next}>Add the work order</button>
+              <div style={{ marginTop: '14px' }}>
+                <span className="lbl">Site team</span>
+                <small className="muted" style={{ display: 'block', margin: '4px 0 8px' }}>They can raise PRNs and expense claims for this site. They cannot issue material.</small>
+                <TeamPick people={siteUsers} value={p.team} onChange={(t) => setP((x) => ({ ...x, team: t }))} />
               </div>
+              {savedNote && <small className="muted" role="status" aria-live="polite" style={{ display: 'block', marginTop: 12 }}>{savedNote}</small>}
             </Card>
-
-            <Card className="pad sticky">
-              <h3 style={{ fontSize: 19, marginBottom: 12 }}>What happens next</h3>
-              <p style={{ margin: '0 0 14px', fontSize: 14, lineHeight: 1.6 }}>
-                The work order is the contract. Once it is loaded, every quantity downstream (BOQ, PRN,
-                purchase order, client bill) is measured against it, and it can only change through an
-                amendment.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {checks.map(([ok, t]) => (
-                  <div key={t} style={{ display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr)', gap: 8, fontSize: 13.5 }}>
-                    <span className="code" style={{ color: ok ? 'var(--g)' : 'var(--muted)' }}>{ok ? '✓' : '○'}</span>
-                    <span style={{ color: ok ? 'var(--ink)' : 'var(--muted)' }}>{t}</span>
-                  </div>
+            <Card title="What happens next">
+              <div className="journey">
+                {[['2. Work order', 'Next, or later: type it, or fill the Excel template and upload it. You can stop half way and finish later — it is kept as a draft.', 'now'],
+                  ['3. BOQ', 'Build each line from items, type the estimate, choose the overrun rule.'],
+                  ['4. Approval', 'The GM signs, then a different Management user.'],
+                  ['5. PRNs', 'The site can ask for material against the BOQ.']].map(([l, sub, cls]) => (
+                  <div key={l} className={`jstep ${cls || ''}`}><b>{l}</b><small>{sub}</small></div>
                 ))}
               </div>
             </Card>
-          </section>
+          </div>
+          <div className="gap" style={{ justifyContent: 'flex-end' }}>
+            <Btn onClick={() => nav('/sites')}>Cancel</Btn>
+            <Btn disabled={busy} onClick={() => create(false)}>Create the site · work order later</Btn>
+            <Btn kind="pri" disabled={busy} onClick={() => create(true)}>Create and go to step 2</Btn>
+          </div>
         </div>
+        {newClient ? <ClientModal f={newClient} set={setNewClient} branches={branches} onDone={(c) => { reloadClients(); if (c?.id) setP((x) => ({ ...x, clientId: String(c.id) })); }} /> : null}
       </>
     );
   }
 
-  /* ------------------------------------------------------- step 2 */
+  /* ------------------------------------------------------- step 2: the work order */
   const upd = (i, k, v) => setLines((ls) => ls.map((l, n) => (n === i ? { ...l, [k]: v } : l)));
-  // fit a text box to what is in it
-  const grow = (el) => { if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; } };
-  const who = existing
-    ? `${existing.name} · ${existing.client?.name || 'no client'} · ${existing.branch.name}`
-    : `${p.name} · ${(clients || []).find((c) => c.id === Number(p.clientId))?.name || ''} · ${(branches || []).find((b) => b.id === branchId)?.name || ''}`;
-
+  const filled = lines.filter((l) => l.description.trim()).length;
+  const units = (u) => (!u || UNITS.includes(u) ? UNITS : UNITS.concat([u]));
+  const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
   return (
     <>
-      <PageHead back={existing ? { to: `/sites/${existing.id}`, label: existing.name } : { to: '/sites', label: 'Sites' }}
-        title={existing ? 'Load the work order' : 'New site'}
-        sub={existing ? 'The client\'s work order for this site. It can be corrected until its BOQ is approved; after that it changes only through an amendment.'
-          : 'Who the project belongs to, then the work order it runs on. Everything you type is kept as a draft until the site is created.'} />
+      <PageHead back={{ to: `/sites/${existing.id}`, label: existing.name }} title="Enter the work order"
+        sub={`${existing.name} · the client’s agreement, line by line`} />
       <div className="page-body">
-        {!existing && <Steps step={2} />}
+        <StepHead at={2} />
         {offerBanner}
-        <div className="banner" style={{ justifyContent: 'space-between' }}>
-          <span><b style={{ fontWeight: 600 }}>{who.split(' · ')[0]}</b> · {who.split(' · ').slice(1).join(' · ')}</span>
-          {!existing && <button className="btn sm" style={{ background: 'var(--card)', borderColor: 'var(--line)' }} onClick={() => setStep(1)}>Edit the project</button>}
+        {draft.savedAt && filled ? <Banner tone="info">{`Carrying on from the draft kept on ${dmy(draft.savedAt)} — ${plural(filled, 'line')}.`}</Banner> : null}
+        <Banner tone="warn">Check every line before you save. The work order is the client’s legal agreement: it can be corrected until the BOQ goes for approval, and after that only through an amendment. Not finished? It is kept as a draft — come back to it.</Banner>
+        <div className="form" style={{ maxWidth: '420px' }}>
+          <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} /></Field>
         </div>
-        {existing && (
-          <Field label="Client work order no.">
-            <input className="inp code" style={{ maxWidth: 320, background: 'var(--card)' }} value={p.clientWoNo}
-              onChange={set('clientWoNo')} placeholder="e.g. LVH/EL/2026/031" />
-          </Field>
-        )}
-
-        <Card
-          title="Work order lines"
-          sub="Amounts are worked out for you: quantity × rate."
-          actions={(
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn sm" onClick={downloadWoTemplate}>Download template</button>
-              <button className="btn sm pri" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add line</button>
+        <Card title="Work order lines" flush
+          sub={filled ? `${plural(filled, 'line')} · ${money(totals.supply + totals.inst)} · type RA in the quantity, or in Excel, for a rate-only line`
+            : 'Type the lines, or download the Excel template, fill it and upload it. Once saved the work order is locked.'}
+          act={(
+            <div className="gap">
+              <Btn kind="sm" icon="down" onClick={downloadWoTemplate}>Download Excel template</Btn>
+              <Btn kind="sm" icon="up" onClick={() => fileRef.current?.click()}>Upload filled Excel</Btn>
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} aria-label="Upload the filled work order"
+                onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
+              <Btn kind="sm" icon="plus" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add a line</Btn>
             </div>
-          )}
-        >
-          <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv,.txt" style={{ display: 'none' }}
-            onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
-
-          <div className="pad" style={{ paddingBottom: 0 }}>
-            <div role="button" tabIndex={0} onClick={() => fileRef.current?.click()}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileRef.current?.click(); }}
-              onDragOver={(e) => { e.preventDefault(); setHot(true); }}
-              onDragLeave={() => setHot(false)}
-              onDrop={(e) => { e.preventDefault(); setHot(false); readFile(e.dataTransfer.files?.[0]); }}
-              style={{
-                border: `2px dashed ${hot ? 'var(--brand)' : 'var(--line)'}`,
-                background: hot ? 'var(--brand-soft)' : 'transparent',
-                borderRadius: 10, padding: '22px 16px', textAlign: 'center', cursor: 'pointer',
-              }}>
-              <b>Drop the client's work order here</b>, or click to browse
-              <div style={{ fontSize: 12.5, opacity: 0.7, marginTop: 4 }}>
-                .xlsx or .csv — the client's own sheet, or our template filled in
-              </div>
-            </div>
-          </div>
-
-          {imported && (
-            <div style={{ padding: '0 20px 12px' }}>
-              <Banner kind="ok"
-                action={(
-                  <span style={{ display: 'flex', gap: 8 }}>
-                    <button className="btn sm" onClick={() => applyImport(true)}>Replace the lines</button>
-                    <button className="btn sm" onClick={() => applyImport(false)}>Add to what's there</button>
-                    <button className="btn sm" onClick={() => setImported(null)}>Cancel</button>
-                  </span>
-                )}>
-                <b>{plural(imported.lines.length, 'line')}</b> read from {imported.sheet} · {money(imported.value)}.
-                {imported.rateOnly > 0 && ` ${plural(imported.rateOnly, 'line')} ${imported.rateOnly === 1 ? 'is' : 'are'} RA, rate only.`}
-                {imported.incomplete > 0 && ` ${plural(imported.incomplete, 'line')} came in without a quantity or rate; fill ${imported.incomplete === 1 ? 'it' : 'them'} in before saving (RA if there is no quantity).`}
-                <div style={{ fontSize: 12.5, marginTop: 4 }}>
-                  First lines: {imported.lines.slice(0, 3).map((l) => `${l.description} (${l.qty == null ? '—' : qtyRa(l.qty)} ${l.uom})`).join('; ')}
-                  {imported.lines.length > 3 ? '…' : ''}
-                </div>
-              </Banner>
-            </div>
-          )}
-
+          )}>
           <div className="tw">
-            <table className="sheet" style={{ minWidth: 1100 }}>
-              <thead>
-                <tr>
-                  <th style={{ width: 48 }}>S.No</th>
-                  <th style={{ minWidth: 340 }}>Line name</th>
-                  <th style={{ width: 96 }}>Unit</th>
-                  <th className="rt" style={{ width: 92 }}>Qty</th>
-                  <th className="rt" style={{ width: 108 }}>Supply rate</th>
-                  <th className="rt" style={{ width: 118 }}>Supply amt</th>
-                  <th className="rt" style={{ width: 108 }}>Inst. rate</th>
-                  <th className="rt" style={{ width: 118 }}>Inst. amt</th>
-                  <th className="rt" style={{ width: 120 }}>Line total</th>
-                  <th style={{ width: 40 }} />
-                </tr>
-              </thead>
+            <table className="bq" style={{ minWidth: '1060px', tableLayout: 'fixed' }}>
+              <thead><tr>
+                <th style={{ width: '58px' }}>Sl no</th><th>Description</th><th style={{ width: '92px' }}>Unit</th>
+                <th className="r" style={{ width: '92px' }}>Qty</th>
+                <th className="r" style={{ width: '100px', whiteSpace: 'normal' }}>Supply rate</th>
+                <th className="r" style={{ width: '112px', whiteSpace: 'normal' }}>Supply amount</th>
+                <th className="r" style={{ width: '100px', whiteSpace: 'normal' }}>Installation rate</th>
+                <th className="r" style={{ width: '120px', whiteSpace: 'normal' }}>Installation amount</th>
+                <th className="r" style={{ width: '116px', whiteSpace: 'normal' }}>Line total</th>
+                <th style={{ width: '44px' }} />
+              </tr></thead>
               <tbody>
-                {lines.map((l, i) => {
-                  const part = l.description.trim() && (!hasQty(l) || (!Number(l.supplyRate) && !Number(l.instRate)));
-                  const ra = isRa(l);
+                {lines.length ? lines.map((l, i) => {
+                  const ra = isRa(l); const q = Number(l.qty) || 0;
+                  const sa = q * (Number(l.supplyRate) || 0); const ia = q * (Number(l.instRate) || 0);
                   return (
-                    <tr key={i} style={{ verticalAlign: 'top', ...(part ? { background: 'var(--ybg)' } : {}) }}>
-                      <td className="mono" style={{ color: 'var(--muted)' }}>{i + 1}</td>
-                      <td>
-                        {/* a client's line is often a paragraph: the box grows
-                            with it, so the whole of it can be read while typing */}
-                        <textarea className="inp line-name" rows={1} value={l.description}
-                          ref={grow} onInput={(e) => grow(e.target)}
-                          onChange={(e) => upd(i, 'description', e.target.value)}
-                          placeholder="as written on the client work order" />
-                      </td>
-                      <td>
-                        <select className="inp mono" value={l.uom} onChange={(e) => upd(i, 'uom', e.target.value)}>
-                          {(uoms || []).map((u) => <option key={u.id} value={u.code}>{u.code}</option>)}
-                          {l.uom && !(uoms || []).some((u) => u.code === l.uom) && <option value={l.uom}>{l.uom}</option>}
-                        </select>
-                      </td>
-                      <td>
-                        {/* a number, or RA where the client agreed only a rate */}
-                        <input className="inp rt" type="text" value={l.qty} placeholder="qty / RA"
-                          title="The quantity, or RA (rate only) where the client agreed a rate and no quantity"
-                          onChange={(e) => upd(i, 'qty', e.target.value)}
-                          onBlur={(e) => isRaText(e.target.value) && upd(i, 'qty', 'RA')} />
-                      </td>
-                      <td><input className="inp rt" type="number" min="0" step="any" value={l.supplyRate}
-                        onChange={(e) => upd(i, 'supplyRate', e.target.value)} /></td>
-                      <td className="rt calc">{ra ? 'RA' : money((Number(l.qty) || 0) * (Number(l.supplyRate) || 0))}</td>
-                      <td><input className="inp rt" type="number" min="0" step="any" value={l.instRate}
-                        onChange={(e) => upd(i, 'instRate', e.target.value)} /></td>
-                      <td className="rt calc">{ra ? 'RA' : money((Number(l.qty) || 0) * (Number(l.instRate) || 0))}</td>
-                      <td className="rt mono" style={{ fontWeight: 600 }}>{ra ? 'RA' : money(lineTotal(l))}</td>
-                      <td>
-                        <button className="btn sm ghost" title="Remove line" aria-label={`Remove line ${i + 1}`}
-                          onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((_, n) => n !== i) : [blankLine(defaultUom)]))}><Icon name="x" size={14} /></button>
-                      </td>
+                    <tr key={i}>
+                      <td className="sn"><b>{i + 1}</b></td>
+                      <td><input className="inp" value={l.description} aria-label={`Description, line ${i + 1}`} onChange={(e) => upd(i, 'description', e.target.value)} /></td>
+                      <td><select className="inp" value={l.uom} aria-label={`Unit, line ${i + 1}`} onChange={(e) => upd(i, 'uom', e.target.value)}>
+                        {units(l.uom).map((u) => <option key={u} value={u}>{u}</option>)}
+                      </select></td>
+                      <td><input className="inp num" value={l.qty} placeholder="RA" inputMode="decimal" aria-label={`Quantity, line ${i + 1}`}
+                        onChange={(e) => upd(i, 'qty', e.target.value)} onBlur={(e) => isRaText(e.target.value) && upd(i, 'qty', 'RA')} /></td>
+                      <td><input className="inp num" value={l.supplyRate} inputMode="decimal" aria-label={`Supply rate, line ${i + 1}`} onChange={(e) => upd(i, 'supplyRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
+                      <td className="r mono calc">{ra ? 'RA' : inr(sa)}</td>
+                      <td><input className="inp num" value={l.instRate} inputMode="decimal" aria-label={`Installation rate, line ${i + 1}`} onChange={(e) => upd(i, 'instRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
+                      <td className="r mono calc">{ra ? 'RA' : inr(ia)}</td>
+                      <td className="r mono"><b>{ra ? 'RA' : inr(sa + ia)}</b></td>
+                      <td><button type="button" className="btn sm ghost" aria-label={`Remove line ${i + 1}`} title="Remove line"
+                        onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}><Icon name="x" size={14} /></button></td>
                     </tr>
                   );
-                })}
+                }).concat([
+                  <tr key="tot" className="tot-row"><td /><td><b>Total</b><small>{`${plural(lines.length, 'line')} · RA lines carry no amount`}</small></td><td /><td /><td />
+                    <td className="r mono"><b>{inr(totals.supply)}</b></td><td /><td className="r mono"><b>{inr(totals.inst)}</b></td>
+                    <td className="r mono"><b>{inr(totals.supply + totals.inst)}</b></td><td /></tr>,
+                ]) : <tr><td colSpan="10" className="t-empty">No lines yet. Download the template, fill it in Excel and upload it — or add lines here.</td></tr>}
               </tbody>
             </table>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, padding: '14px 20px', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 13, color: 'var(--muted)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span>{plural(lines.filter((l) => l.description.trim()).length, 'line')} · supply {money(totals.supply)} · installation {money(totals.inst)}</span>
-              {savedNote && <span role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--red, #b42318)' : 'var(--muted)' }}>{savedNote}</span>}
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span className="code" style={{ fontSize: 18, fontWeight: 600 }}>{money(totals.supply + totals.inst)}</span>
-              {!existing && <button className="btn" onClick={() => setStep(1)}>Back</button>}
-              <button className="btn pri" onClick={submit} disabled={busy}>
-                {busy ? 'Saving…' : existing ? 'Load the work order' : 'Create the site'}
-              </button>
-            </div>
-          </div>
         </Card>
-        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-          Headers are matched on their wording (description, particulars, scope of work; qty; supply or
-          material rate; installation, erection or labour rate), so the client's own sheet usually imports untouched.
-          Where the client agreed a rate and no quantity, type <b>RA</b> (rate only) in Qty; the site can indent
-          against an RA line as the work needs, unless its BOQ is a hard stop.
+        {savedNote && <small className="muted" role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--st-stop)' : undefined }}>{savedNote}</small>}
+        <div className="gap" style={{ justifyContent: 'flex-end' }}>
+          <Btn onClick={() => nav(`/sites/${existing.id}`)}>Cancel</Btn>
+          <Btn onClick={() => { toast('Kept as a draft. Finish it from the site page.', 'ok'); nav(`/sites/${existing.id}`); }}>Keep as draft, finish later</Btn>
+          <Btn kind="pri" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save and lock the work order'}</Btn>
         </div>
       </div>
+      {imported ? (
+        <Modal title="Replace or add to the lines here?" sub={imported.sheet} onClose={() => setImported(null)}
+          footer={<>
+            <Btn onClick={() => setImported(null)}>Cancel</Btn><span className="sp" />
+            {filled ? <Btn onClick={() => applyImport(false)}>{`Add ${imported.lines.length} after them`}</Btn> : null}
+            <Btn kind="pri" onClick={() => applyImport(true)}>{filled ? `Replace all ${filled}` : `Take the ${imported.lines.length} lines`}</Btn>
+          </>}>
+          <p style={{ margin: 0 }}>{`${filled ? `This work order already has ${plural(filled, 'line')}. ` : ''}The file has ${plural(imported.lines.length, 'line')} · ${money(imported.value)}.`}
+            {imported.rateOnly > 0 && ` ${plural(imported.rateOnly, 'line')} ${imported.rateOnly === 1 ? 'is' : 'are'} RA, rate only.`}
+            {imported.incomplete > 0 && ` ${plural(imported.incomplete, 'line')} came in without a quantity or rate — fill ${imported.incomplete === 1 ? 'it' : 'them'} in before saving.`}</p>
+          {filled ? (
+            <ul style={{ margin: 0, paddingLeft: '18px' }}>
+              <li><b>Replace</b> — throw away the {filled} here and keep only the file’s lines.</li>
+              <li><b>Add after them</b> — keep what is here and put the file’s lines at the end, numbered on from {filled + 1}.</li>
+            </ul>
+          ) : null}
+        </Modal>
+      ) : null}
     </>
+  );
+}
+
+/** Pick the site team (design/prototype: TeamPick): chips, a search and an add list. */
+function TeamPick({ people, value, onChange }) {
+  const [q0, setQ] = useState('');
+  const q = q0.trim().toLowerCase();
+  const left = people.filter((u) => !value.includes(u.id) && (!q || u.name.toLowerCase().includes(q)));
+  const name = (id) => people.find((u) => u.id === id)?.name || id;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      <div className="gap">
+        {value.length ? value.map((id) => (
+          <span key={id} className="tag info" style={{ fontSize: '12.5px', padding: '4px 4px 4px 10px', gap: '4px' }}>{name(id)}
+            <button type="button" aria-label={`Remove ${name(id)}`} style={{ border: 0, background: 'none', color: 'inherit', cursor: 'pointer', padding: '0 6px', fontSize: '15px', lineHeight: 1 }}
+              onClick={() => onChange(value.filter((x) => x !== id))}>×</button>
+          </span>
+        )) : <span className="muted" style={{ fontSize: '12.5px' }}>Nobody added yet</span>}
+      </div>
+      <div className="gap">
+        <input className="inp" style={{ flex: '1 1 180px', maxWidth: '240px' }} placeholder="Search by name" aria-label="Search people to add" value={q0} onChange={(e) => setQ(e.target.value)} />
+        <select className="inp" style={{ flex: '1 1 200px', maxWidth: '280px' }} aria-label="Add a person to the site team" value=""
+          onChange={(e) => { if (e.target.value) { onChange(value.concat([Number(e.target.value)])); setQ(''); } }}>
+          <option value="">{left.length ? `Add a person… (${left.length})` : q ? 'Nobody matches' : 'Everyone is added'}</option>
+          {left.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+      </div>
+    </div>
   );
 }

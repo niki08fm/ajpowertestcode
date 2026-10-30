@@ -1,106 +1,70 @@
 import { useState } from 'react';
 import { useApp, PageHead } from '../../App';
 import { api, withBranch, canWrite } from '../../api';
-import {
-  useApi, Empty, Loading, ErrorNote, Modal, Field, useToast,
-} from '../../components/ui';
+import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
+import { Btn, Card, Field, Inp, Sel } from '../../components/proto';
+import DataTable from '../../components/DataTable';
 
 /**
- * A store belongs to a branch, not to a project. No client, no work
- * order, no BOQ — which is exactly why it is not on the sites screen.
+ * Stores (design/prototype: SCR.Stores): the branch warehouses, who keeps
+ * each one and how many items it holds. A store belongs to a branch, not
+ * to a project: no client, no work order, no BOQ.
  */
 export default function Stores() {
-  const { branchId, branches, users, loadPlaces, allSites } = useApp();
+  const { branchId, branches, users, loadPlaces } = useApp();
   const toast = useToast();
-  const { data, error, loading, reload } = useApi(
-    withBranch('/sites/stores/list', branchId), [branchId]);
-  const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ name: '', keeperUserId: '', location: '', branchId: '' });
-  // on every branch a new store still belongs to exactly one
-  const target = branchId || (f.branchId ? Number(f.branchId) : null);
+  const r = useApi(withBranch('/sites/stores/list', branchId), [branchId]);
+  const [f, setF] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const plan = canWrite('/sites/stores');
+  const set = (o) => setF({ ...f, ...o });
+  const keepers = users.filter((u) => u.department === 'Store');
 
   const save = async () => {
+    setBusy(true);
     try {
-      if (!target) { toast('Pick the branch this store belongs to', 'bad'); return; }
       await api.post('/sites/stores', {
-        name: f.name.trim(), branchId: target,
-        keeperUserId: f.keeperUserId ? Number(f.keeperUserId) : undefined,
-        location: f.location || undefined,
+        name: f.name.trim(), branchId: Number(f.branch), location: f.location || undefined,
+        keeperUserId: f.keeper ? Number(f.keeper) : undefined,
       });
-      toast('Store created', 'ok');
-      loadPlaces?.();
-      setOpen(false); setF({ name: '', keeperUserId: '', location: '', branchId: '' }); reload();
+      toast(`${f.name.trim()} added.`, 'ok');
+      loadPlaces?.(); setF(null); r.reload();
     } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
   };
+  const rows = (r.data || []).map((s) => ({
+    n: s.name, l: s.location || '', b: s.branch?.name || '—',
+    k: s.keeper ? s.keeper.name : 'No keeper yet', kTone: s.keeper ? '' : 'warn',
+    st: s.stockLines ? `${s.stockLines} item lines` : 'empty', _key: s.id,
+  }));
 
   return (
     <>
-      <PageHead title="Stores" sub="Branch warehouses. Material lands here against a purchase order and moves out on a challan."
-        actions={canWrite('/sites/stores') && <button className="btn pri" onClick={() => setOpen(true)}>New store</button>} />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Stores" sub="The central store and the site stores." />
       <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-        {loading && !data ? <Loading /> : (
-          <div className="cards">
-            {(data || []).map((s) => {
-              const serves = (allSites || []).filter((x) => x.branch.id === s.branch.id).length;
-              return (
-                <div key={s.id} className="scard">
-                  <div className="r1">
-                    <span><b>{s.name}</b><span className="code" style={{ fontSize: 11, color: 'var(--muted)' }}>{s.code}</span></span>
-                    <span className="pill-b">{s.branch.name}</span>
-                  </div>
-                  <div className="kv">
-                    <span>Store keeper</span>
-                    <span style={s.keeper ? undefined : { color: 'var(--st-attn)' }}>{s.keeper?.name || 'Not assigned'}</span>
-                    <span>Location</span><span>{s.location || 'not recorded'}</span>
-                    <span>Serves</span><span>{serves} site{serves === 1 ? '' : 's'} in {s.branch.name}</span>
-                  </div>
-                </div>
-              );
-            })}
-            {!(data || []).length && (
-              <Empty title="No stores in this branch yet">
-                Most branches need one. A site can also receive directly if you prefer.
-              </Empty>
-            )}
-          </div>
+        {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' })}>New store</Btn></div> : null}
+        {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the stores" /> : (
+          <Card flush foot="Branch warehouses. Material lands here against a purchase order and moves out on a challan.">
+            <DataTable rows={rows} empty="No stores in this branch yet." cols={[
+              { k: 'n', label: 'Store', sub: 'l' }, { k: 'b', label: 'Branch' }, { k: 'k', label: 'Storekeeper' }, { k: 'st', label: 'Stock', al: 'r' }]} />
+          </Card>
         )}
-        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-          A store belongs to a branch, not to a project: no client, no work order, no BOQ. That is why it
-          is not on the Sites screen.
-        </div>
       </div>
-
-      {open && (
-        <Modal title="New store" sub="A branch warehouse — no client, no work order" onClose={() => setOpen(false)}
+      {f ? (
+        <Modal title="New store" sub="A branch warehouse — no client, no work order" onClose={() => setF(null)}
           footer={<>
-            <button className="btn" onClick={() => setOpen(false)}>Cancel</button>
-            <button className="btn pri" onClick={save}>Create store</button>
+            <span className="sp" />
+            <Btn onClick={() => setF(null)}>Cancel</Btn>
+            <Btn kind="pri" disabled={busy || f.name.trim().length < 3 || !f.branch} onClick={save}>Add the store</Btn>
           </>}>
-          {!branchId && (
-            <Field label="Branch" hint="You are viewing every branch, so say which one this store is in.">
-              <select className="inp" value={f.branchId}
-                onChange={(e) => setF((x) => ({ ...x, branchId: e.target.value }))}>
-                <option value="">— choose the branch —</option>
-                {(branches || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </Field>
-          )}
-          <Field label="Store name">
-            <input className="inp" autoFocus value={f.name} placeholder="e.g. Central Store — Hyderabad"
-              onChange={(e) => setF({ ...f, name: e.target.value })} />
-          </Field>
-          <Field label="Storekeeper">
-            <select className="inp" value={f.keeperUserId} onChange={(e) => setF({ ...f, keeperUserId: e.target.value })}>
-              <option value="">— not assigned —</option>
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name} — {u.department}</option>)}
-            </select>
-          </Field>
-          <Field label="Location" hint="Appears on challans.">
-            <input className="inp" value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} />
-          </Field>
+          <div className="form">
+            <Field label="Store name"><Inp value={f.name} onChange={(v) => set({ name: v })} placeholder="e.g. Central Store — Pune" /></Field>
+            <Field label="Branch"><Sel value={f.branch} onChange={(v) => set({ branch: v })} options={branches.map((b) => [String(b.id), b.name])} /></Field>
+            <Field label="Location"><Inp value={f.location} onChange={(v) => set({ location: v })} /></Field>
+            <Field label="Storekeeper"><Sel blank="Not yet" value={f.keeper} onChange={(v) => set({ keeper: v })} options={keepers.map((u) => [String(u.id), u.name])} /></Field>
+          </div>
         </Modal>
-      )}
+      ) : null}
     </>
   );
 }

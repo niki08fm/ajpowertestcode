@@ -60,6 +60,7 @@ for (const u of who) {
           await page.goto(BASE + '/', { waitUntil: 'networkidle' }).catch(() => {});
           const one = await page.$$eval('a[href^="/sites/"]', (as) => as.map((a) => a.getAttribute('href')).find((h) => /^\/sites\/\d+$/.test(h))).catch(() => null);
           if (one) links.push(one);
+          if (links.includes('/sites')) links.push('/sites/new');
         }
         for (const href of links) {
           await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
@@ -67,6 +68,11 @@ for (const u of who) {
           if (tag === 'm') {
             const hb = await page.$('.topbtn.hamb');
             if (hb) { await hb.click(); await shot('menu-open'); }
+          }
+          // the add dialogs, as the prototype draws them
+          for (const label of ['Add an item', 'Add a client', 'New store']) {
+            const b = tag === 'd' && await page.$(`button:has-text("${label}")`);
+            if (b) { await b.click(); await shot(`${slug(href) || 'home'}-${slug(label)}`); await page.keyboard.press('Escape'); }
           }
           // a Home with Customize: the dialog, and the home with every part on
           const cz = tag === 'd' && await page.$('button:has-text("Customize")');

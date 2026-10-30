@@ -5,8 +5,12 @@ import { canWrite, withBranch } from '../../api';
 import { useApi, Loading, Status, useToast } from '../../components/ui';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { Icon } from '../../components/icons';
+import { Tiles, MiniList } from '../../components/proto';
+import { M } from '../../lib/fmt';
+
+const ISSUE_KIND = { RETURNED: 'BOQ sent back', AMEND: 'Over the BOQ', NOWO: 'No work order', NOBOQ: 'No BOQ', DRAFT: 'BOQ not finished' };
 import {
-  STEPS, stateOf, position, describe, ACT, routeFor, prepareBoq, needsOf, deskOrder, readPins,
+  STEPS, stateOf, position, describe, ACT, routeFor, prepareBoq, needsOf, deskOrder,
 } from './board';
 
 /**
@@ -57,11 +61,9 @@ export default function PlanningDesk() {
   const active = rows.filter((r) => r.k !== 'LOCKED').sort(deskOrder);
   const amends = active.filter((r) => r.k === 'AMEND');
   const shown = active.filter((r) => r.k !== 'AMEND');
-  const ready = rows.filter((r) => r.k === 'LOCKED').length;
+  const ready = rows.filter((r) => r.k === 'LOCKED' || r.k === 'AMEND').length;
   // how many sites stand at each step (ready counts the locked ones)
-  const at = (n) => rows.filter((r) => (n === 4
-    ? r.pos.idx === 4 && r.pos.kind === 'done'
-    : r.pos.idx === n && r.pos.kind !== 'done')).length;
+  const at = (n) => rows.filter((r) => (n === 4 ? r.k === 'LOCKED' || r.k === 'AMEND' : r.pos.idx === n && r.k !== 'AMEND')).length;
   const needs = needsOf(board.sites, board.boqs).filter((n) => n.k !== 'AMEND');
   const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
 
@@ -140,18 +142,24 @@ export default function PlanningDesk() {
       </div>
     ) },
     { key: 'kpi', title: 'Planning numbers', extra: true, render: () => (
-      <div className="tiles">
-        {[['Projects', rows.length, '', '/sites'], ['BOQ to prepare', count('NOBOQ', 'DRAFT', 'RETURNED'), 'attention', '/boq'],
-          ['BOQ with approval', count('SUBMITTED'), '', '/boq'], ['Amendment due', count('AMEND'), 'stopped', '/boq'],
-          ['Ready for PRNs', ready, 'done', '/sites']].map(([l, v, tone, to]) => (
-          <button key={l} type="button" className={`tile ${v && tone ? tone : ''}`} onClick={() => nav(to)}>
-            <span className="l">{l}</span><span className="v">{v}</span><span className="s">{branchName}</span>
-          </button>
-        ))}
-      </div>
+      <Tiles items={[
+        { label: 'Projects', value: rows.length, sub: branchId ? `${branchName} branch` : 'all branches', go: () => nav('/sites') },
+        { label: 'BOQ to prepare', value: count('NOBOQ', 'DRAFT'), tone: count('NOBOQ', 'DRAFT') ? 'attention' : '', go: () => nav('/boq') },
+        { label: 'BOQ with approval', value: count('SUBMITTED'), go: () => nav('/boq') },
+        { label: 'Amendment due', value: count('AMEND'), tone: count('AMEND') ? 'stopped' : '', go: () => nav('/boq') },
+        { label: 'Contract value', value: M(board.sites.reduce((a, x) => a + (Number(x.workOrder?.value) || 0), 0)), sub: 'all work orders', go: () => nav('/sites') },
+      ]} />
     ) },
-    { key: 'pins', title: 'Pinned sites', half: true, extra: true, render: () => <Pins uid={user.id} rows={rows} nav={nav} /> },
-    { key: 'feed', title: "Movement on Planning's documents", half: true, extra: true, render: () => <Feed branchId={branchId} /> },
+    { key: 'issues', title: 'Issues for Planning', half: true, extra: true, render: () => {
+      const iss = needsOf(board.sites, board.boqs);
+      return (
+        <MiniList title="Issues for Planning" sub={iss.length ? 'Worked out live from the documents' : ''} empty="No open issues"
+          rows={iss.map((n) => ({
+            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'} · ${n.site.name}`, r: n.age,
+            tone: n.tone === 'r' ? 'bad' : '', go: () => act({ s: n.site, k: n.k }),
+          }))} />
+      );
+    } },
   ];
 
   return (
@@ -170,46 +178,6 @@ export default function PlanningDesk() {
   );
 }
 
-function Pins({ uid, rows, nav }) {
-  const pins = readPins(uid).map((id) => rows.find((r) => r.s.id === id)).filter(Boolean);
-  return (
-    <div className="pins">
-      <div className="pins-head"><h2>Pinned sites</h2><span>Star a site on its page</span></div>
-      {pins.map((r) => {
-        const d = describe(r.s, r.boq);
-        return (
-          <button key={r.s.id} type="button" className="pin" onClick={() => nav(`/sites/${r.s.id}`)}>
-            <span className="r1"><b>{r.s.name}</b><span className="code" style={{ color: 'var(--muted)' }}>{r.s.code}</span></span>
-            <span className="r2"><Status tone={d.tone} label={d.label} /><span>{r.s.client?.name}</span></span>
-          </button>
-        );
-      })}
-      {!pins.length && <div className="none">Nothing pinned yet.</div>}
-    </div>
-  );
-}
-
-function Feed({ branchId }) {
-  const { data: feed } = useApi(withBranch('/progress/planning-feed', branchId), [branchId]);
-  return (
-    <section className="card">
-      <header><h3>Movement on Planning's documents</h3><div className="sp" /><span className="eyebrow">Live</span></header>
-      {!feed ? <Loading /> : feed.map((e) => (
-        <div key={e.id} className="feed-row">
-          <time>{clock(e.created_at)}</time>
-          <i className={feedTone(e.action)} />
-          <span>
-            {e.doc_no && <span className="code">{e.doc_no}</span>} {e.action.toLowerCase()}
-            {e.site_name ? ` · ${e.site_name}` : ''}{e.by_name ? ` · ${e.by_name}` : ''}
-          </span>
-        </div>
-      ))}
-      {feed && !feed.length && <div className="empty left">Nothing has moved yet.</div>}
-    </section>
-  );
-}
-
-/** One site across the five steps. */
 function TrackRow({ r, onAct }) {
   const { idx, text, kind, prog } = r.pos;
   return (

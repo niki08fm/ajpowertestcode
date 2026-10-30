@@ -1,247 +1,92 @@
-import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import { useApp, PageHead } from '../../App';
-import { api, canWrite, plural } from '../../api';
-import { downloadCsv } from '../../download';
-import {
-  useApi, Card, Field, Tag, Empty, Loading, ErrorNote, Banner, Modal, Stat, useToast,
-} from '../../components/ui';
+import { api, canWrite } from '../../api';
+import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
+import { Btn, Card, Field, Inp, Sel } from '../../components/proto';
+import DataTable from '../../components/DataTable';
 
 /**
- * Every client, across every branch.
- *
- * Deliberately not filtered by the branch in the top bar, and this is
- * the only screen that isn't. A client belongs to exactly one branch —
- * the name is unique across the whole system and a site may only be
- * given a client of its own branch — so a client filed under the wrong
- * branch vanishes from the picker on the site form and cannot be
- * reached from anywhere else. This screen is where it is found, and
- * where its branch is put right.
- *
- * The branch can be moved only while the client has no sites. After
- * that the two are tied: a site carries its own branch and the pair has
- * to agree.
+ * Clients (design/prototype: SCR.Clients). Who gives us work orders, in
+ * the branch picked at the top. A client's branch can be corrected right
+ * in the table until it has its first site; the server refuses it after.
  */
 export default function Clients() {
-  const { branches, branchId } = useApp();
-  const [q, setQ] = useState('');
-  // starts on the branch the top bar is on; any branch can be chosen here
-  const [branch, setBranch] = useState(branchId ? String(branchId) : '');
-  useEffect(() => { setBranch(branchId ? String(branchId) : ''); }, [branchId]);
-  // "Add a client" from search opens the form straight away
-  const { state: navState } = useLocation();
-  const [editing, setEditing] = useState(navState?.add ? {} : null);   // a client, or {} for new
+  const { branches, branchId, board } = useApp();
+  const toast = useToast();
+  const r = useApi('/masters/clients', []);
+  const [f, setF] = useState(null);
+  const plan = canWrite('/masters/clients');
+  const br = branchId || null;
+  const brName = branches.find((b) => b.id === br)?.name;
+  const sitesOf = (cid) => (board.sites || []).filter((s) => String(s.client?.id) === String(cid)).map((s) => s.name);
 
-  const { data, error, loading, reload } = useApi('/masters/clients');
-
-  const rows = (data || []).filter((c) => {
-    if (branch && String(c.branch_id) !== branch) return false;
-    if (!q.trim()) return true;
-    const hay = `${c.name} ${c.gstin || ''} ${c.contact_name || ''}`.toLowerCase();
-    return q.trim().toLowerCase().split(/\s+/).every((w) => hay.includes(w));
+  const move = async (c, to) => {
+    try { await api.patch(`/masters/clients/${c.id}`, { branchId: Number(to) }); toast(`${c.name} moved to ${branches.find((b) => b.id === Number(to))?.name}.`, 'ok'); r.reload(); }
+    catch (e) { toast(e.message, 'bad'); }
+  };
+  const rows = (r.data || []).filter((c) => !br || c.branch_id === br).map((c) => {
+    const names = sitesOf(c.id);
+    return {
+      n: c.name, who: [c.contact_name, c.contact_phone].filter(Boolean).join(' · '), _b: c.branch_id, _bn: c.branch_name,
+      _used: Number(c.site_count) > 0, p: names.join(', ') || (Number(c.site_count) ? `${c.site_count} site${Number(c.site_count) === 1 ? '' : 's'}` : 'No site yet'),
+      g: c.gstin || '—', a: c.address || '—', _key: c.id, _c: c,
+    };
   });
-
-  const grab = () => downloadCsv('clients', [
-    ['Client', 'Branch', 'GSTIN', 'Address', 'Contact', 'Phone', 'Sites'],
-    ...rows.map((c) => [c.name, c.branch_name, c.gstin || '', c.address || '',
-      c.contact_name || '', c.contact_phone || '', c.site_count]),
-  ]);
 
   return (
     <>
-      <PageHead title="Clients" sub="Who the work is for. One client belongs to one branch. It follows the branch picker; choose Every branch below to see them all."
-        actions={
-          <>
-            {rows.length ? <button className="btn" onClick={grab}>Download</button> : null}
-            {canWrite('/masters/clients') && <button className="btn pri" onClick={() => setEditing({})}>Add a client</button>}
-          </>
-        } />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Clients" sub="Who gives us work orders." />
       <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-
-        <Banner kind="info">
-          <b>A site may only be given a client of its own branch.</b> If a client does not appear
-          when you create a site, it is almost always filed under another branch. The branch can be
-          moved until the client has its first site.
-        </Banner>
-
-        {data && (
-          <div className="figs">
-            <div><b>{data.length}</b><span>{data.length === 1 ? 'client' : 'clients'}</span></div>
-            {(branches || []).map((b) => (
-              <div key={b.id}><b>{data.filter((c) => c.branch_id === b.id).length}</b><span>{b.name}</span></div>
-            ))}
-            <div><b>{data.filter((c) => Number(c.site_count) === 0).length}</b><span>with no site yet</span></div>
-          </div>
-        )}
-
-        <div className="searchbar">
-          <input className="inp" style={{ minWidth: 260 }} placeholder="Search name, GSTIN or contact"
-            value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="inp" value={branch} onChange={(e) => setBranch(e.target.value)}>
-            <option value="">Every branch</option>
-            {(branches || []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-          <span className="n">{rows.length} of {data?.length || 0}</span>
-        </div>
-
-        {loading ? <Loading /> : (
-          <Card>
-            <div className="tw">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Client</th>
-                    <th style={{ width: 130 }}>Branch</th>
-                    <th style={{ width: 170 }}>GSTIN</th>
-                    <th>Who to speak to</th>
-                    <th className="rt" style={{ width: 80 }}>Sites</th>
-                    <th style={{ width: 90 }} />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((c) => (
-                    <tr key={c.id}>
-                      <td>
-                        <b>{c.name}</b>
-                        {c.address && <small>{c.address}</small>}
-                      </td>
-                      <td><span className="tag kind">{c.branch_name}</span></td>
-                      <td className="mono">{c.gstin || <span style={{ color: 'var(--faint)' }}>—</span>}</td>
-                      <td>
-                        {c.contact_name || <span style={{ color: 'var(--faint)' }}>—</span>}
-                        {c.contact_phone && <small className="mono">{c.contact_phone}</small>}
-                      </td>
-                      <td className="rt mono">
-                        {Number(c.site_count) ? (
-                          <Link className="linkish" to={`/sites?client=${c.id}`}>{c.site_count}</Link>
-                        ) : <span style={{ color: 'var(--faint)' }}>none</span>}
-                      </td>
-                      <td>
-                        <button className="btn sm" onClick={() => setEditing(c)}>Edit</button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!rows.length && (
-                    <tr><td colSpan={6}>
-                      <Empty title={q || branch ? 'Nothing matches' : 'No clients yet'}>
-                        {q || branch
-                          ? 'Clear the search, or look in the other branch.'
-                          : 'A site needs a client, so add the first one here.'}
-                      </Empty>
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+        {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(br || branches[0]?.id || ''), gstin: '', contact: '', phone: '', address: '' })}>Add a client</Btn></div> : null}
+        {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the clients" /> : (
+          <Card flush foot={`Who the work is for. One client belongs to one branch${br ? ` — showing ${brName}; choose All branches at the top to see every client.` : '.'} The branch can be corrected until the client has its first site.`}>
+            <DataTable minw={760} rows={rows} cols={[
+              { k: 'n', label: 'Client', sub: 'who' },
+              { k: 'b', label: 'Branch', render: (x) => (plan && !x._used
+                ? <select className="inp" style={{ width: '140px' }} value={x._b} aria-label={`Branch of ${x.n}`} onChange={(e) => move(x._c, e.target.value)}>
+                  {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </select>
+                : x._bn) },
+              { k: 'p', label: 'Sites' }, { k: 'g', label: 'GSTIN', kind: 'code' }, { k: 'a', label: 'Address' },
+            ]} />
           </Card>
         )}
       </div>
-
-      {editing && (
-        <EditClient client={editing.id ? editing : null} branches={branches || []}
-          onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); reload(); }} />
-      )}
+      {f ? <ClientModal f={f} set={setF} branches={branches} onDone={() => r.reload()} /> : null}
     </>
   );
 }
 
-function EditClient({ client, branches, onClose, onSaved }) {
+/** Add a client: one branch; a duplicate name is refused by the server. */
+export function ClientModal({ f, set, branches, onDone }) {
   const toast = useToast();
-  const { branchId } = useApp();
-  const isNew = !client;
-  const [f, setF] = useState({
-    name: client?.name || '',
-    branchId: String(client?.branch_id || branchId || branches[0]?.id || ''),
-    gstin: client?.gstin || '',
-    address: client?.address || '',
-    contactName: client?.contact_name || '',
-    contactPhone: client?.contact_phone || '',
-  });
-  const [saving, setSaving] = useState(false);
-
-  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const gstinBad = f.gstin.trim().length > 0 && f.gstin.trim().length !== 15;
-  const ready = f.name.trim().length >= 2 && f.branchId && !gstinBad && !saving;
-  const hasSites = !isNew && Number(client.site_count) > 0;
-
+  const [busy, setBusy] = useState(false);
+  const up = (o) => set({ ...f, ...o });
   const save = async () => {
-    setSaving(true);
-    const body = {
-      name: f.name.trim(),
-      branchId: Number(f.branchId),
-      gstin: f.gstin.trim(),
-      address: f.address.trim(),
-      contactName: f.contactName.trim(),
-      contactPhone: f.contactPhone.trim(),
-    };
+    setBusy(true);
     try {
-      if (isNew) {
-        const r = await api.post('/masters/clients', {
-          ...body,
-          gstin: body.gstin || undefined,
-          address: body.address || undefined,
-          contactName: body.contactName || undefined,
-          contactPhone: body.contactPhone || undefined,
-        });
-        toast(`${r.name} added`, 'ok');
-      } else {
-        await api.patch(`/masters/clients/${client.id}`, body);
-        toast(`${body.name} saved`, 'ok');
-      }
-      onSaved();
-    } catch (e) {
-      toast(e.message, 'bad');
-    } finally { setSaving(false); }
+      const out = await api.post('/masters/clients', {
+        name: f.name.trim(), branchId: Number(f.branch), gstin: f.gstin || undefined,
+        contactName: f.contact || undefined, contactPhone: f.phone || undefined, address: f.address || undefined,
+      });
+      toast(`${f.name.trim()} added.`, 'ok');
+      set(null); onDone?.(out);
+    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
-
   return (
-    <Modal title={isNew ? 'Add a client' : client.name}
-      sub={isNew
-        ? 'The branch decides which sites may be given this client'
-        : `${client.branch_name}${hasSites ? ` · ${plural(client.site_count, 'site')}` : ' · no sites yet'}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn pri" disabled={!ready} onClick={save}>
-            {saving ? 'Saving…' : isNew ? 'Add the client' : 'Save'}
-          </button>
-        </>
-      }>
-      <Field label="Client name">
-        <input className="inp" value={f.name} autoFocus placeholder="GMR Hyderabad Airport"
-          onChange={set('name')}
-          onKeyDown={(e) => { if (e.key === 'Enter' && ready) save(); }} />
-      </Field>
-
-      <div className="row2">
-        <Field label="Branch"
-          hint={hasSites
-            ? 'Fixed — this client already has sites, and a site and its client share a branch'
-            : 'Only sites in this branch may be given this client'}>
-          <select className="inp" value={f.branchId} disabled={hasSites} onChange={set('branchId')}>
-            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </Field>
-        <Field label="GSTIN" hint={gstinBad ? 'A GSTIN is 15 characters' : 'Optional'}>
-          <input className="inp mono" value={f.gstin} placeholder="36AABCP1234M1Z5" maxLength={15}
-            onChange={(e) => setF((x) => ({ ...x, gstin: e.target.value.toUpperCase() }))} />
-        </Field>
-      </div>
-
-      <Field label="Address" hint="Optional">
-        <input className="inp" value={f.address} onChange={set('address')} />
-      </Field>
-
-      <div className="row2">
-        <Field label="Who to speak to" hint="Optional">
-          <input className="inp" value={f.contactName} onChange={set('contactName')} />
-        </Field>
-        <Field label="Their number" hint="Optional">
-          <input className="inp mono" value={f.contactPhone} onChange={set('contactPhone')} />
-        </Field>
+    <Modal title="Add a client" sub="One client belongs to one branch. A duplicate name is refused." onClose={() => set(null)}
+      footer={<>
+        <span className="sp" />
+        <Btn onClick={() => set(null)}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || f.name.trim().length < 2} onClick={save}>Add client</Btn>
+      </>}>
+      <div className="form">
+        <Field label="Client name"><Inp value={f.name} onChange={(v) => up({ name: v })} /></Field>
+        <Field label="Branch"><Sel value={f.branch} onChange={(v) => up({ branch: v })} options={branches.map((b) => [String(b.id), b.name])} /></Field>
+        <Field label="GSTIN"><Inp value={f.gstin} onChange={(v) => up({ gstin: v.toUpperCase() })} /></Field>
+        <Field label="Who to speak to"><Inp value={f.contact} onChange={(v) => up({ contact: v })} /></Field>
+        <Field label="Their number"><Inp value={f.phone} onChange={(v) => up({ phone: v })} /></Field>
+        <Field label="Address"><Inp value={f.address} onChange={(v) => up({ address: v })} /></Field>
       </div>
     </Modal>
   );

@@ -307,7 +307,14 @@ router.get('/stores/list',
       `${SELECT} WHERE s.site_type = 'STORE' ${req.query.branchId ? 'AND s.branch_id = ?' : ''} ORDER BY s.name`,
       req.query.branchId ? [req.query.branchId] : []
     );
-    res.json(rows.map(shape));
+    // how many items each store holds, from the ledger
+    const held = await many(
+      `SELECT site_id, COUNT(*) AS n FROM (
+         SELECT site_id, item_id, SUM(qty) AS q FROM stock_movements
+          WHERE site_id IN (?) GROUP BY site_id, item_id HAVING q > 0.0005) x
+        GROUP BY site_id`, [rows.length ? rows.map((r) => r.id) : [0]]);
+    const H = new Map(held.map((h) => [Number(h.site_id), Number(h.n)]));
+    res.json(rows.map((r) => ({ ...shape(r), stockLines: H.get(Number(r.id)) || 0 })));
   })
 );
 

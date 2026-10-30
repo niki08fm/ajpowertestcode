@@ -6,7 +6,7 @@ import { Icon } from './icons';
  * A Home made of parts, as in the redesign: each login starts with a
  * short standard set; Customize adds the optional parts or hides any of
  * them. The choice is kept per person in this browser (it is a viewing
- * preference, not data) and "Back to the standard home" forgets it.
+ * preference, not data) and "Back to the standard desk" forgets it.
  *
  * parts: [{ key, title, half, extra, render: () => node }]
  *   half   sits beside the next half part on a wide screen
@@ -50,31 +50,27 @@ export default function Desk({ uid, home, parts, customizing, onDone }) {
 
   return (
     <>
-      <div className="desk-parts">
+      <div className="row" style={{ gap: '20px' }}>
         {visible.map((p) => (
-          <div key={p.key} className={`desk-part ${p.half ? 'half-part' : ''}`}>{p.render()}</div>
+          <div key={p.key} style={{ flex: p.half ? '1 1 420px' : '1 1 100%', minWidth: 0 }}>{p.render()}</div>
         ))}
-        {!visible.length && <div className="mlist-empty">Nothing is on your home. Use Customize to add parts.</div>}
+        {!visible.length && <div className="empty" style={{ flex: '1 1 100%' }}>Nothing is on your desk. Use Customize to add parts.</div>}
       </div>
       {customizing && (
-        <Modal title="Customize your home"
-          sub="Your home starts short on purpose. Add a part when you want it every day; everything here also has its own page."
+        <Modal title="Customize My desk"
+          sub="Your desk starts short on purpose. Add a part when you want it every day; everything here also has its own page."
           onClose={onDone}
           footer={<>
-            <button type="button" className="btn" onClick={() => set(null)}>Back to the standard home</button>
-            <span className="sp" style={{ flex: 1 }} />
+            <button type="button" className="btn" onClick={() => set(null)}>Back to the standard desk</button>
+            <span className="sp" />
             <button type="button" className="btn pri" onClick={onDone}>Done</button>
           </>}>
-          <div className="check-group">
-            <span className="lbl">On the standard home</span>
-            {parts.filter((p) => !p.extra).map(pick)}
-          </div>
-          {parts.some((p) => p.extra) && (
-            <div className="check-group">
-              <span className="lbl">Can be added</span>
-              {parts.filter((p) => p.extra).map(pick)}
-            </div>
-          )}
+          <span className="lbl">On the standard desk</span>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '16px' }}>{parts.filter((p) => !p.extra).map(pick)}</div>
+          {parts.some((p) => p.extra) && <>
+            <span className="lbl">Can be added</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{parts.filter((p) => p.extra).map(pick)}</div>
+          </>}
         </Modal>
       )}
     </>
