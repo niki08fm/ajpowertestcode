@@ -53,6 +53,7 @@ const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default:
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
 const ReturnStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.TakeBack })));
+const SiteProgress = lazy(() => import('./pages/site/Progress'));
 const WhoHolds = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.People })));
 const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
 const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
@@ -145,6 +146,7 @@ export const SECTIONS = [
     caption: 'More',
     screens: [
       { to: '/site/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/site/progress', icon: 'trend', label: 'Progress', pm: true },
       { to: '/indents', icon: 'clip', label: 'PRNs', badge: 'indentsSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/inbox', icon: 'down', label: 'Receive deliveries' },
       { to: '/site/stock', icon: 'cube', label: 'Site stock' },
@@ -304,6 +306,8 @@ export function menuFor(access) {
     if (sec.id === 'site' && !(access.keeperOf || []).length) {
       screens = screens.filter((x) => x.to !== '/site/issue');
     }
+    // progress line by line is the project manager's (design: MENUS.PM)
+    if (access?.role !== 'Project Manager') screens = screens.filter((x) => !x.pm);
     return { ...sec, screens };
   });
 }
@@ -850,6 +854,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/issue" element={<IssueStock />} />
                 <Route path="/site/returns" element={<ReturnStock />} />
                 <Route path="/site/people" element={<WhoHolds />} />
+                <Route path="/site/progress" element={<SiteProgress />} />
                 <Route path="/site/transactions" element={<Transactions />} />
                 <Route path="/site/audit" element={<Audit />} />
                 <Route path="/site/consumption" element={<Consumed />} />

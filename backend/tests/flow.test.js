@@ -469,6 +469,22 @@ describe('planning and site', () => {
     assert.ok(Array.isArray(d.indentsWaiting));
   });
 
+  test('progress line by line: percentages and the documents behind them, no money', async (t) => {
+    if (!live) return t.skip('no database');
+    const f = await api(`/progress/site/${S.siteId}/flow`);
+    assert.equal(f.status, 200);
+    assert.equal(f.body.ready, true);
+    assert.ok(f.body.rows.length > 0);
+    const row = f.body.rows.find((r) => r.ind > 0) || f.body.rows[0];
+    assert.ok(row.est > 0 && row.item, 'each line follows its main item');
+    assert.ok(!('rate' in row), 'no rate leaves the server');
+    for (const st of ['ind', 'rx', 'cons', 'billed']) {
+      const d = await api(`/progress/site/${S.siteId}/flow/${row.woLineId}/${st}`);
+      assert.equal(d.status, 200, st);
+      assert.ok(Array.isArray(d.body.docs), st);
+    }
+  });
+
   test('a store has no client and no work order', async (t) => {
     if (!live) return t.skip('no database');
     const r = await api('/sites/stores', { method: 'POST', body: {

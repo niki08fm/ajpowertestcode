@@ -155,7 +155,7 @@ async function scopeOf(user) {
 const PATH_SITES = [
   /^\/sites\/(\d+)$/,
   /^\/site-store\/(\d+)\//,
-  /^\/progress\/site\/(\d+)$/,
+  /^\/progress\/site\/(\d+)(?:\/|$)/,
   /^\/consumption\/(?:issuable|returnable|people)\/(\d+)$/,
   /^\/transfers\/site\/(\d+)\//,
   /^\/work-orders\/site\/(\d+)$/,

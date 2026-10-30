@@ -154,4 +154,136 @@ router.get('/planning-feed',
   })
 );
 
+
+/* ==================================================================
+ *  Progress, line by line (design/prototype: SCR.Progress, siteFlow).
+ *
+ *  For each work order line: how much has been indented against the
+ *  estimate, how much of that has been received at site, how much of
+ *  what was received has been consumed, and how much of what was
+ *  indented has been billed. Received and consumed follow the line's
+ *  main item (its first BOQ item with a quantity per unit) and are put
+ *  back into the client's units, the same item the drill-down shows.
+ *  Percentages only: site screens carry no money, so the totals are
+ *  weighted by value here and only the percentage leaves.
+ * ================================================================== */
+const N = (v) => Number(v) || 0;
+const r3 = (n) => Math.round(N(n) * 1000) / 1000;
+
+async function siteFlow(siteId) {
+  const boq = await one(
+    `SELECT id, status FROM boqs WHERE site_id = ? ORDER BY id DESC LIMIT 1`, [siteId]);
+  if (!boq || boq.status !== 'LOCKED') return { boq, rows: [] };
+  const [lines, mains, asked] = await Promise.all([
+    many(`SELECT bl.wo_line_id, bl.sno, bl.description, bl.uom, bl.rate, bl.boq_qty, bl.indented_qty, bl.billed_qty,
+                 (SELECT MAX(v.effective_est) FROM v_boq_wo_line v JOIN boq_wo_lines b2 ON b2.id = v.boq_wo_line_id
+                   WHERE b2.boq_id = ? AND b2.wo_line_id = bl.wo_line_id) AS est
+            FROM v_billing_line bl WHERE bl.site_id = ?`, [boq.id, siteId]),
+    many(`SELECT bwl.wo_line_id, bl.item_id, bl.item_qty, bl.sno, it.code, it.name, u.code AS uom
+            FROM boq_lines bl JOIN boq_wo_lines bwl ON bwl.id = bl.boq_wo_line_id
+            JOIN items it ON it.id = bl.item_id JOIN uoms u ON u.id = it.uom_id
+           WHERE bl.boq_id = ? AND bl.item_qty > 0 ORDER BY bwl.wo_line_id, bl.id`, [boq.id]),
+    many(`SELECT bwl.wo_line_id, il.indent_id, il.item_id, SUM(il.qty) AS q
+            FROM indent_lines il JOIN boq_lines bl ON bl.id = il.boq_line_id
+            JOIN boq_wo_lines bwl ON bwl.id = bl.boq_wo_line_id JOIN indents i ON i.id = il.indent_id
+           WHERE i.site_id = ? AND i.kind = 'DEMAND' AND i.status = 'APPROVED'
+           GROUP BY bwl.wo_line_id, il.indent_id, il.item_id`, [siteId]),
+  ]);
+  const ids = [...new Set(asked.map((a) => a.indent_id))];
+  const [flow, used] = await Promise.all([
+    ids.length ? many(`SELECT indent_id, item_id, at_site_qty FROM v_indent_item_flow WHERE indent_id IN (?)`, [ids]) : [],
+    many(`SELECT item_id, consumed_qty FROM v_site_consumption WHERE site_id = ?`, [siteId]),
+  ]);
+  const main = new Map();
+  for (const m of mains) if (!main.has(m.wo_line_id)) main.set(m.wo_line_id, m);
+  const atSite = new Map(flow.map((f) => [`${f.indent_id}:${f.item_id}`, N(f.at_site_qty)]));
+  const askedOf = new Map();
+  for (const a of asked) { const k = `${a.indent_id}:${a.item_id}`; askedOf.set(k, (askedOf.get(k) || 0) + N(a.q)); }
+  // received of each line's main item, its share of each PRN's receipt
+  const rxItem = new Map();
+  for (const l of lines) {
+    const m = main.get(l.wo_line_id); if (!m) continue;
+    let rx = 0;
+    for (const a of asked.filter((x) => x.wo_line_id === l.wo_line_id && x.item_id === m.item_id)) {
+      const k = `${a.indent_id}:${a.item_id}`;
+      rx += (atSite.get(k) || 0) * (askedOf.get(k) ? N(a.q) / askedOf.get(k) : 0);
+    }
+    rxItem.set(l.wo_line_id, rx);
+  }
+  const rxOfItem = new Map();
+  for (const l of lines) { const m = main.get(l.wo_line_id); if (m) rxOfItem.set(m.item_id, (rxOfItem.get(m.item_id) || 0) + (rxItem.get(l.wo_line_id) || 0)); }
+  const usedOf = new Map(used.map((u) => [u.item_id, Math.max(0, N(u.consumed_qty))]));
+  const rows = lines.map((l) => {
+    const m = main.get(l.wo_line_id);
+    const iq = m ? N(m.item_qty) || 1 : 1;
+    const rxI = rxItem.get(l.wo_line_id) || 0;
+    const tot = m ? rxOfItem.get(m.item_id) || 0 : 0;
+    const consI = m && tot > 0 ? (usedOf.get(m.item_id) || 0) * (rxI / tot) : 0;
+    const est = N(l.est) || N(l.boq_qty);
+    return {
+      woLineId: l.wo_line_id, ln: l.sno, desc: l.description, uom: l.uom, rate: N(l.rate),
+      est: r3(est), ind: r3(l.indented_qty), rx: r3(rxI / iq), cons: r3(consI / iq), billed: r3(l.billed_qty),
+      over: N(l.indented_qty) > est + 0.0005,
+      item: m ? { id: m.item_id, code: m.code, name: m.name, uom: m.uom } : null,
+    };
+  }).filter((r) => r.est > 0 || r.ind > 0)
+    .sort((a, b) => String(a.ln).localeCompare(String(b.ln), undefined, { numeric: true }));
+  return { boq, rows };
+}
+
+router.get('/site/:siteId/flow', wrap(async (req, res) => {
+  const site = await one(`SELECT id, name FROM sites WHERE id = ?`, [req.params.siteId]);
+  if (!site) throw notFound('No such site');
+  const { boq, rows } = await siteFlow(site.id);
+  const v = (k) => rows.reduce((t, r) => t + r[k] * r.rate, 0);
+  const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : null);
+  const T = { est: v('est'), ind: v('ind'), rx: v('rx'), cons: v('cons'), billed: v('billed') };
+  res.json({
+    site, ready: !!boq && boq.status === 'LOCKED',
+    totals: { ind: pct(T.ind, T.est), rx: pct(T.rx, T.ind), cons: pct(T.cons, T.rx), billed: pct(T.billed, T.ind) },
+    rows: rows.map(({ rate, ...r }) => r),
+  });
+}));
+
+/** The documents behind one stage of one line. */
+router.get('/site/:siteId/flow/:woLineId/:stage', wrap(async (req, res) => {
+  const siteId = Number(req.params.siteId); const wl = Number(req.params.woLineId);
+  const { rows } = await siteFlow(siteId);
+  const row = rows.find((r) => r.woLineId === wl);
+  if (!row) throw notFound('That line is not on this site');
+  const it = row.item?.id || 0;
+  let docs = [];
+  if (req.params.stage === 'ind') {
+    docs = await many(
+      `SELECT i.id, i.doc_no, i.indent_date, i.status, it.name AS item_name, u.code AS uom, il.qty, ru.name AS by_name
+         FROM indent_lines il JOIN boq_lines bl ON bl.id = il.boq_line_id
+         JOIN boq_wo_lines bwl ON bwl.id = bl.boq_wo_line_id JOIN indents i ON i.id = il.indent_id
+         JOIN items it ON it.id = il.item_id JOIN uoms u ON u.id = it.uom_id LEFT JOIN users ru ON ru.id = i.raised_by
+        WHERE i.site_id = ? AND bwl.wo_line_id = ? AND i.kind = 'DEMAND' AND i.status <> 'DRAFT'
+        ORDER BY i.indent_date DESC, i.id DESC`, [siteId, wl]);
+  } else if (req.params.stage === 'rx') {
+    docs = await many(
+      `SELECT m.id, m.moved_on, m.ref_no, m.qty, m.kind, m.by_name,
+              COALESCE(f.name, g.supplier_name) AS from_name
+         FROM v_stock_movement m
+         LEFT JOIN delivery_challans dc ON m.ref_type = 'DC' AND dc.id = m.ref_id
+         LEFT JOIN sites f ON f.id = dc.from_site_id
+         LEFT JOIN v_grn_status g ON m.ref_type = 'GRN' AND g.grn_id = m.ref_id
+        WHERE m.site_id = ? AND m.item_id = ? AND m.qty > 0 AND m.kind IN ('GRN', 'DC_IN')
+        ORDER BY m.moved_on DESC, m.id DESC`, [siteId, it]);
+  } else if (req.params.stage === 'cons') {
+    docs = await many(
+      `SELECT e.source, e.doc_id, e.doc_no, e.event_date, e.person, e.qty, u.name AS by_name
+         FROM v_consumption_event e LEFT JOIN users u ON u.id = e.recorded_by
+        WHERE e.site_id = ? AND e.item_id = ? ORDER BY e.event_date DESC, e.doc_id DESC`, [siteId, it]);
+  } else if (req.params.stage === 'billed') {
+    docs = await many(
+      `SELECT b.id, b.doc_no, b.bill_date, b.status, SUM(l.qty) AS qty
+         FROM bill_lines l JOIN bills b ON b.id = l.bill_id
+        WHERE l.wo_line_id = ? AND b.status <> 'CANCELLED'
+        GROUP BY b.id ORDER BY b.bill_date DESC, b.id DESC`, [wl]);
+  } else throw notFound('No such stage');
+  res.json({ row, docs });
+}));
+
 module.exports = router;
