@@ -88,6 +88,10 @@ const WRITES = [
   // master lacks. Changing an existing item stays with the store.
   [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],
   [/^\/(grns|store|items)(\/|$)/, [ROLES.STORE]],
+  // damage and missing: Procurement checks, Management approves; the rest of the warehouse is the store's
+  [/^\/storeops\/losses\/\d+\/check$/, [ROLES.PROCUREMENT]],
+  [/^\/storeops\/losses\/\d+\/decide$/, [ROLES.MANAGEMENT]],
+  [/^\/storeops(\/|$)/, [ROLES.STORE]],
 
   // procurement
   [/^\/(procurement|comparisons|purchase-orders|suppliers)(\/|$)/, [ROLES.PROCUREMENT]],

@@ -15,6 +15,8 @@ const TABLES = [
   // in every list below it
   'approval_chain_events', 'approval_chains',
   // dispatch instructions point at challan lines, PRNs, POs and GRNs
+  'stock_loss_photos', 'stock_loss_line_instructions', 'stock_loss_events', 'stock_loss_lines', 'stock_audits', 'stock_loss_notes',
+  'store_request_lines', 'store_requests',
   'dc_line_instructions', 'dispatch_instructions',
   // the store, newest first
   'dc_acknowledgement_lines', 'dc_acknowledgements',

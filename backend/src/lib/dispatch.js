@@ -37,11 +37,14 @@ function centralStoreOf(conn, branchId) {
 async function freeStock(conn, storeId, itemIds) {
   if (!itemIds.length) return new Map();
   const rows = await many(
-    `SELECT i.id AS item_id, COALESCE(b.qty, 0) AS shelf, COALESCE(h.held_qty, 0) AS held
+    `SELECT i.id AS item_id, COALESCE(b.qty, 0) AS shelf,
+            COALESCE(h.held_qty, 0) + COALESCE(rv.review_qty, 0) AS held
        FROM items i
        LEFT JOIN v_stock_balance b ON b.item_id = i.id AND b.site_id = ?
        LEFT JOIN v_store_held h    ON h.item_id = i.id AND h.store_id = ?
-      WHERE i.id IN (?)`, [storeId, storeId, itemIds], conn);
+       -- damaged or missing, waiting for approval: not free to promise
+       LEFT JOIN v_store_review rv ON rv.item_id = i.id AND rv.store_id = ?
+      WHERE i.id IN (?)`, [storeId, storeId, storeId, itemIds], conn);
   return new Map(rows.map((r) => [Number(r.item_id), {
     shelf: Number(r.shelf),
     held: Number(r.held),
