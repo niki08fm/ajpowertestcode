@@ -1,41 +1,67 @@
 // Screenshots of every screen each login can reach, so changes can be
-// looked at without running the app. Runs in CI against the data the
-// flow suite leaves in ajp_erp_test; writes PNGs into ./shots.
+// looked at without running the app. Writes PNGs into ./shots.
+// Works with both sign-in screens: the email form (live app) and the
+// redesign's person picker, until the redesign signs in for real.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
 const BASE = process.env.APP_URL || 'http://localhost:4173';
 const PASS = process.env.TRIAL_PASSWORD || 'ajpower@123';
-const who = (process.env.SHOT_USERS || 'management1,generalmanager,planning,site1,store,procurement,billing,projectmanager').split(',');
-const only = process.env.SHOT_ONLY ? new RegExp(process.env.SHOT_ONLY) : null;
+const EMAILS = (process.env.SHOT_USERS || 'management1,generalmanager,planning,site1,store,procurement,billing,projectmanager').split(',');
+const PEOPLE = (process.env.SHOT_PEOPLE || 'Anil Menon,Kavya Reddy,Suresh Rao,Ravi Kumar,Sunil Yadav,Imran Sheikh,Prakash Jain,Lakshmi Devi,Meera Iyer').split(',');
 fs.mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch();
 const report = [];
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+const probe = await browser.newPage();
+await probe.goto(BASE, { waitUntil: 'networkidle' });
+const picker = !!(await probe.$('.pick'));
+await probe.close();
+const who = picker ? PEOPLE : EMAILS;
+
 for (const u of who) {
   for (const [tag, vp] of [['d', { width: 1366, height: 900 }], ['m', { width: 390, height: 844 }]]) {
     const ctx = await browser.newContext({ viewport: vp });
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message));
+    const shot = async (label) => {
+      await page.waitForTimeout(400);
+      const name = `${slug(u)}-${tag}-${label}.png`;
+      await page.screenshot({ path: `shots/${name}`, fullPage: true }).catch(() => {});
+      const bad = await page.$('.banner.bad, .error');
+      report.push(name + (bad ? '  (error banner)' : ''));
+    };
     try {
       await page.goto(BASE, { waitUntil: 'networkidle' });
-      await page.fill('input[type=email]', `${u}@ajpower.test`);
-      await page.fill('input[type=password]', PASS);
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(1500);
-      const links = tag === 'm' ? ['/'] : [...new Set(await page.$$eval('nav a[href]', (as) => as.map((a) => a.getAttribute('href')).filter((h) => h && h.startsWith('/'))))];
-      if (!links.includes('/')) links.unshift('/');
-      for (const href of links) {
-        if (only && !only.test(href)) continue;
-        await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
-        await page.waitForTimeout(500);
-        const name = `${u}-${tag}${href.replace(/[^a-z0-9]+/gi, '_') || '_home'}.png`;
-        await page.screenshot({ path: `shots/${name}`, fullPage: true, clip: undefined }).catch(() => {});
-        const bad = await page.$('.banner.bad, .error');
-        report.push(`${name}${bad ? '  (error banner)' : ''}`);
+      if (picker) {
+        await page.click(`.pick:has(b:text-is("${u}"))`);
+        await page.waitForTimeout(800);
+        if (tag === 'm') { await shot('home'); }
+        else {
+          const n = await page.$$eval('.nav button.nav-item', (b) => b.length);
+          for (let i = 0; i < n; i++) {
+            const btn = (await page.$$('.nav button.nav-item'))[i];
+            const label = await btn.evaluate((b) => (b.querySelector('.label') || b).textContent.trim());
+            await btn.click();
+            await shot(String(i).padStart(2, '0') + '-' + slug(label));
+          }
+        }
+      } else {
+        await page.fill('input[type=email]', `${u}@ajpower.test`);
+        await page.fill('input[type=password]', PASS);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(1500);
+        const links = tag === 'm' ? ['/'] : [...new Set(await page.$$eval('nav a[href]', (as) => as.map((a) => a.getAttribute('href')).filter((h) => h && h.startsWith('/'))))];
+        if (!links.includes('/')) links.unshift('/');
+        for (const href of links) {
+          await page.goto(BASE + href, { waitUntil: 'networkidle' }).catch(() => {});
+          await shot(slug(href) || 'home');
+        }
       }
     } catch (e) { report.push(`${u}-${tag}: ${e.message}`); }
-    if (errs.length) report.push(`${u}-${tag} page errors: ${errs.slice(0, 5).join(' | ')}`);
+    if (errs.length) report.push(`${u}-${tag} PAGE ERRORS: ${errs.slice(0, 5).join(' | ')}`);
     await ctx.close();
   }
 }

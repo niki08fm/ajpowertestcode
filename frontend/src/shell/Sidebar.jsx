@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Icon } from '../components/icons';
 
@@ -11,8 +10,9 @@ import { Icon } from '../components/icons';
  * screens, then the setup screens under a small caption. Nothing folds.
  *
  * A login that oversees several departments (Management, the GM) sees
- * each department as a heading that opens to its screens; opening one
- * closes the last, so the sidebar stays one screen tall.
+ * every department the same way, one after another, each under its
+ * caption — nothing folds, as in the redesign. The footer says who is
+ * signed in; the password and the theme live in the profile menu.
  *
  * Collapsed, it is an icon rail: a tooltip names each screen and a dot
  * says something there needs you.
@@ -53,37 +53,8 @@ function Screens({ section, active, counts, mini, nested }) {
   );
 }
 
-/** A department as a heading, for logins that see several. */
-function Group({ section, active, open, onToggle, counts, mini }) {
-  const total = section.screens.reduce((a, x) => a + (x.badge ? counts[x.badge] || 0 : 0), 0);
-  const listed = section.screens.filter((x) => !x.hidden);
-  return (
-    <div className="nav-group">
-      <button type="button" className={`nav-sec ${open ? 'open' : ''} ${active ? 'on' : ''}`}
-        onClick={onToggle} aria-expanded={open} title={mini ? section.label : undefined}>
-        <Icon name={section.icon} size={18} />
-        <span className="label">{section.label}</span>
-        {total > 0 && <span className="count" aria-label={`${total} waiting`}>{total}</span>}
-        <span className="chev"><Icon name="chevronRight" size={14} /></span>
-      </button>
-      {open && !mini && (
-        <div className="nav-items">
-          <Screens section={section} active={active} counts={counts} mini={false} nested />
-        </div>
-      )}
-      {/* collapsed: everything, on hover or focus, without widening the sidebar */}
-      <div className="flyout">
-        <h4>{section.label}</h4>
-        {listed.map((x) => (
-          <Item key={x.to} x={x} section={section} active={active} counts={counts} mini={false} nested />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function Sidebar({
-  sections, section, screen, counts, mini, onToggleMini, dark, onToggleDark, onPassword, soon = [], overseer,
+  sections, section, screen, counts, mini, onToggleMini, soon = [], overseer, user, scopeLabel,
 }) {
   // Help is on every login's menu; for a one-department login it moves
   // to the footer so the list is only the department's own screens
@@ -91,8 +62,6 @@ export default function Sidebar({
   const help = sections.find((s) => s.id === 'help');
   const single = work.length === 1;
 
-  const [openId, setOpenId] = useState(section.id);
-  useEffect(() => { setOpenId(section.id); }, [section.id]);
 
   return (
     <nav className="nav" aria-label="Departments and screens">
@@ -101,7 +70,7 @@ export default function Sidebar({
         {!mini && (
           <div className="who-we">
             <b>AJ Power</b>
-            <span>Solutions ERP</span>
+            <span>{user?.department || 'Solutions ERP'}</span>
           </div>
         )}
         <button type="button" className="nav-toggle" onClick={onToggleMini}
@@ -118,48 +87,25 @@ export default function Sidebar({
             counts={counts} mini={mini} />
         ) : (
           <>
-            {sections.map((s) => (
-              <Group key={s.id} section={s} mini={mini} counts={counts}
-                active={s.id === section.id ? (screen || s.screens[0]) : null}
-                open={openId === s.id}
-                onToggle={() => setOpenId((cur) => (cur === s.id ? null : s.id))} />
-            ))}
-            {overseer && soon.map((d) => (
-              <div key={d.id} className="nav-group">
-                <div className="nav-sec soon" title={`${d.label} is not built yet`}>
-                  <Icon name={d.icon} size={18} />
-                  <span className="label">{d.label}</span>
-                  <span className="soon-note">Not built yet</span>
-                </div>
+            {work.map((s) => (
+              <div key={s.id} className="nav-flat">
+                {mini ? <div className="nav-rule" /> : <div className="nav-cap">{s.label}</div>}
+                <Screens section={s} active={s.id === section.id ? (screen || s.screens[0]) : null}
+                  counts={counts} mini={mini} />
               </div>
             ))}
           </>
         )}
       </div>
 
-      <div className="nav-foot">
-        {single && (
-          <div className="nav-note">
-            Other departments are not part of this login. Management gives access under Users &amp; access.
-            {help && <> <NavLink to="/help" state={{ dept: 'help' }}>How work moves</NavLink></>}
-          </div>
-        )}
-        {single && mini && help && (
-          <NavLink to="/help" state={{ dept: 'help' }} className="nav-item" title="How work moves">
-            <Icon name="help" size={18} />
-          </NavLink>
-        )}
-        {onPassword && (
-          <button type="button" className="nav-theme" onClick={onPassword} title="Change your password">
-            <Icon name="key" size={16} />
-            <span>Change password</span>
-          </button>
-        )}
-        <button type="button" className="nav-theme" onClick={onToggleDark}
-          title={dark ? 'Use light theme' : 'Use dark theme'}>
-          <Icon name={dark ? 'sun' : 'moon'} size={16} />
-          <span>{dark ? 'Use light theme' : 'Use dark theme'}</span>
-        </button>
+      {help && !mini && (
+        <NavLink to="/help" state={{ dept: 'help' }} className="nav-item" title="How work moves">
+          <Icon name="help" size={18} /><span className="label">How work moves</span>
+        </NavLink>
+      )}
+      <div className="nav-user">
+        <b>{user?.name}</b>
+        {scopeLabel}
       </div>
     </nav>
   );

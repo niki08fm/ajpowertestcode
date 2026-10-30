@@ -1,0 +1,73 @@
+# The redesign
+
+The AJ Power ERP screens are being rebuilt to the design agreed in the
+prototype, directly on `main`, one step and one feature at a time. Each
+feature goes the way the prototype was built:
+
+1. the prototype screen for it is the starting point (`design/prototype`);
+2. the backend route, rules and any migration are built and tested;
+3. the React screen is built to match the prototype;
+4. CI runs the backend tests (MySQL 8.4), builds the frontend and
+   screenshots every screen for every login (branch `ci-shots`);
+5. the screenshots are reviewed next to the prototype, changes are made,
+   and only then does the next feature start.
+
+## Stack (unchanged)
+
+React 18 + Vite 5 + react-router 6 in `frontend/`, Node + Express 4 + Zod in
+`backend/`, MySQL 8.4 (Aiven in production). Not MongoDB: the ERP's figures
+are ledger views over DECIMAL quantities and money, written in transactions
+with an append-only audit log, which is what a relational database is for.
+
+## The prototype is the spec, not the code
+
+`design/prototype/` is the clickable prototype exactly as it was agreed
+(open `design/prototype/index.html` in a browser; it runs on sample data).
+It is a reference for layout, wording, behaviour and rules. It is not
+shipped: it keeps all data in the browser and works every figure out
+client-side, which is fine for a prototype and wrong for production.
+
+Production rules for every rebuilt screen:
+
+- **JSX components and ES modules** in `frontend/src`, lazy-loaded per route
+  through react-router, sharing `components/` (design system) and `api.js`.
+- **The server owns data and rules.** Each screen reads from an API route that
+  returns only what that login may see (site scope, money by role) and writes
+  through a route that re-checks every rule in one `tx()` with an audit-log
+  entry. Figures (stock, P&L, ageing) are worked out in SQL views or on the
+  server, never trusted from the browser.
+- **Database changes are additive migrations** (`backend/src/db/migrations`).
+- **Tests**: a backend test file per department in `backend/tests`, run by CI
+  against MySQL 8.4 on every push; CI also builds the frontend and screenshots
+  every screen for every login (branch `shots-redesign`) to compare with the
+  prototype.
+
+## Order of work
+
+1. **Design system and shell**: the prototype's tokens, type (Inter), cards,
+   tiles, chips, tables, banners and modals as React components; the sidebar,
+   top bar, breadcrumb, branch picker, bell and profile; menus by role as in
+   the prototype; a Home per role.
+2. **Planning**: sites, new site with work-order draft autosave, the project
+   page (overview, PRNs, deliveries, bills, BOQ progress, documents with work
+   order and BOQ PDF/Excel), BOQ with ranked makes (preference 1, 2, 3 …),
+   amendments.
+3. **Site and site store keeper**: PRNs (make preference 1 by default,
+   changeable within the BOQ's list), receive, site stock, issue and take
+   back, expenses, send to another site.
+4. **Central store**: pack and dispatch by make (another BOQ make only with
+   the PM's or GM's OK), PRNs to fulfil, receive from suppliers, stock, stock
+   audit, damage and missing, request material, challans.
+5. **Procurement**: PRNs to decide, cart, compare quotes and order, orders,
+   stock everywhere.
+6. **Billing**: projects, raise RA bill with no cap (lines past the indent are
+   flagged for the approvers), RA bills.
+7. **Management and GM**: approvals, tracker (pending and history),
+   financials with site-by-site P&L, material, departments, consolidated
+   reports.
+8. **Report center**, then remove the old screens and update the docs.
+
+## Progress
+
+- Step 1a ✅ type (Inter) and the prototype's scale; one flat sidebar for
+  every login with small-capital captions; "Department / Screen" top bar.
