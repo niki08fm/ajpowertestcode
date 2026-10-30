@@ -115,7 +115,16 @@ async function evaluate(conn, boq, lines) {
       [l.boqLineId, boq.id], conn
     );
     if (!st) throw badRequest('One of those lines is not on this BOQ');
-    if (l.makeId) {
+    // the BOQ's makes, in order of preference: a PRN takes Preference 1
+    // unless the site picks another make from the same list
+    const prefs = await many(
+      `SELECT make_id FROM boq_line_makes WHERE boq_line_id = ? ORDER BY pref`, [l.boqLineId], conn);
+    if (prefs.length) {
+      if (!l.makeId) l.makeId = Number(prefs[0].make_id);
+      else if (!prefs.some((p) => Number(p.make_id) === Number(l.makeId))) {
+        throw badRequest(`That make is not one the BOQ allows for ${st.item_code}`);
+      }
+    } else if (l.makeId) {
       const okMake = await one(
         `SELECT 1 AS ok FROM item_makes WHERE item_id = ? AND make_id = ?`, [st.item_id, l.makeId], conn);
       if (!okMake) throw badRequest(`That make is not approved for ${st.item_code}`);

@@ -38,7 +38,7 @@ const TABLES = [
   'indent_events', 'indent_lines', 'indents',
   // planning
   'boq_amendment_lines', 'boq_amendments',
-  'boq_lines', 'boq_wo_lines', 'boqs',
+  'boq_line_makes', 'boq_lines', 'boq_wo_lines', 'boqs',
   'work_order_drafts', 'work_order_lines', 'work_orders',
   'site_team', 'sites',
 ];

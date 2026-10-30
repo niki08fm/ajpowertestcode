@@ -8,3 +8,10 @@ a.nav-item { text-decoration: none; }
 .crumb .status, .crumb .tag { align-self: center; }
 .login { place-items: stretch; padding: 0; }  /* the real sign-in is two columns, not the prototype's login chooser */
 .track-row .pill.r { background: linear-gradient(var(--rbg), var(--rbg)), var(--card); }  /* the road line must not show through a red pill */
+/* makes in order of preference on a BOQ item: numbered chips, then a picker for the next */
+.mkp { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.mkp-c { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px 2px 3px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); font-size: 12px; white-space: nowrap; }
+.mkp-c.ro { padding-right: 8px; }
+.mkp-c b { width: 17px; height: 17px; border-radius: 99px; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 10.5px; font-weight: 700; }
+.mkp-c button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+.mkp .inp { min-height: 30px; padding: 3px 8px; font-size: 12.5px; width: auto; max-width: 150px; }

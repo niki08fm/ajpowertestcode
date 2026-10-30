@@ -21,7 +21,8 @@ const SELECT_ITEM = `
          i.opening_qty, i.status,
          c.id AS category_id, c.code AS category_code, c.name AS category_name,
          u.id AS uom_id, u.code AS uom,
-         COALESCE(GROUP_CONCAT(mk.name ORDER BY mk.name SEPARATOR '|'), '') AS makes
+         COALESCE(GROUP_CONCAT(mk.name ORDER BY mk.name SEPARATOR '|'), '') AS makes,
+         COALESCE(GROUP_CONCAT(CONCAT(mk.id, ':', mk.name) ORDER BY mk.name SEPARATOR '|'), '') AS make_pairs
     FROM items i
     JOIN item_categories c ON c.id = i.category_id
     JOIN uoms u ON u.id = i.uom_id
@@ -35,6 +36,8 @@ const shape = (r) => ({
   gstRate: r.gst_rate, hsn: r.hsn, stdRate: r.std_rate, openingQty: r.opening_qty,
   status: r.status,
   makes: r.makes ? r.makes.split('|') : [],
+  // the same makes with their ids, for choosing them in order of preference
+  makeList: r.make_pairs ? r.make_pairs.split('|').map((p) => { const i = p.indexOf(':'); return { id: Number(p.slice(0, i)), name: p.slice(i + 1) }; }) : [],
 });
 
 router.get('/',

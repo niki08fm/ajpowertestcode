@@ -59,11 +59,11 @@ export function useApi(path, deps = []) {
 export const Card = ({ title, sub, actions, children, className = '' }) => (
   <section className={`card ${className}`}>
     {(title || actions) && (
-      <header>
-        {title && <div><h3>{title}</h3>{sub && <p>{sub}</p>}</div>}
-        <div className="sp" />
+      <div className="card-h">
+        <div>{title && <h3>{title}</h3>}{sub && <p>{sub}</p>}</div>
+        <span className="sp" />
         {actions}
-      </header>
+      </div>
     )}
     {children}
   </section>

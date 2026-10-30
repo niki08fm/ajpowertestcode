@@ -11,6 +11,7 @@ import {
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
+import { Tiles } from '../../components/proto';
 
 /** A BOQ row's state, one word: the same words the Sites screen uses. */
 const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
@@ -196,7 +197,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
 
-  const blank = () => ({ item: null, makeId: '', itemQty: '1', est: '', estManual: false });
+  const blank = () => ({ item: null, makes: [], itemQty: '1', est: '', estManual: false });
 
   /* On open, everything already prepared is on the sheet. Nothing is
      folded away — if it is on the BOQ, you can see it. */
@@ -223,8 +224,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
         estQty: Number(w.est_qty) > 0 ? String(w.est_qty) : Number(w.qty) > 0 ? String(w.qty) : '',
         items: w.items.length
           ? w.items.map((i) => ({
-            item: { id: i.item_id, code: i.item_code, name: i.item_name, uom: i.uom, makes: [] },
-            makeId: i.make_id || '', itemQty: String(i.item_qty),
+            item: { id: i.item_id, code: i.item_code, name: i.item_name, uom: i.uom, makeList: i.make_options || [] },
+            makes: (i.makes || []).map((m) => m.id), itemQty: String(i.item_qty),
             est: String(i.est_qty), estManual: !!i.est_manual,
           }))
           : [blank()],
@@ -497,12 +498,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
         )}
       >
         <div className="stack" style={{ padding: '4px 24px 24px' }}>
-          <div className="figs">
-            <div><b>{data.prepared}</b><span>prepared</span></div>
-            <div><b>{data.remaining}</b><span>still to prepare</span></div>
-            <div><b>{data.ofLines}</b><span>work order lines</span></div>
-            <div><b>{itemLines}</b><span>item lines</span></div>
-          </div>
+          <Tiles items={[{ label: 'prepared', value: data.prepared }, { label: 'still to prepare', value: data.remaining, tone: data.remaining ? 'attention' : '' },
+            { label: 'work order lines', value: data.ofLines }, { label: 'item lines', value: itemLines }]} />
 
           {returned && (
             <Banner kind="bad">
@@ -523,18 +520,18 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           )}
 
           <Card title="BOQ (bill of quantities)"
-            sub="Item qty is how many go into one unit of the work order line — BOQ qty follows from it. The estimate is yours to type.">
+            sub="Item qty is how many go into one unit of the work-order line — BOQ qty follows from it. The estimate is yours to type; the items follow it unless you type one of theirs. Pick the makes in order of preference: the first is Preference 1." flush>
             <div className="tw">
-              <table className="sheet">
+              <table className="bq">
                 <thead>
                   <tr>
                     <th style={{ width: 62 }}>Sl no</th>
                     <th style={{ width: 110 }}>Item code</th>
                     <th style={{ minWidth: 300 }}>Description</th>
                     <th style={{ width: 84 }}>Unit</th>
-                    <th className="rt" style={{ width: 88 }}>Item qty</th>
-                    <th className="rt" style={{ width: 92 }}>BOQ qty</th>
-                    <th className="rt" style={{ width: 96 }}>Estimate</th>
+                    <th className="r" style={{ width: 88 }}>Item qty</th>
+                    <th className="r" style={{ width: 92 }}>BOQ qty</th>
+                    <th className="r" style={{ width: 96 }}>Estimate</th>
                     <th style={{ width: 140 }}>Make</th>
                     <th style={{ width: 44 }} />
                   </tr>
@@ -551,8 +548,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                             <td className="sn"><b>{w.sno}</b></td><td />
                             <td><b>{w.description}</b><small>Work order line</small></td>
                             <td>{w.uom}</td><td />
-                            <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
-                            <td className="rt mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
+                            <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
+                            <td className="r mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
                             <td /><td />
                           </tr>
                           {w.items.map((i) => (
@@ -560,16 +557,16 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               <td>{i.sno}</td>
                               <td><Code>{i.item_code}</Code></td>
                               <td>{i.item_name}</td><td>{i.uom}</td>
-                              <td className="rt mono">{qty(i.item_qty)}</td>
-                              <td className="rt mono">{qtyRa(i.boq_qty)}</td>
-                              <td className="rt mono">
+                              <td className="r mono">{qty(i.item_qty)}</td>
+                              <td className="r mono">{qtyRa(i.boq_qty)}</td>
+                              <td className="r mono">
                                 {qtyRa(i.est_qty, Number(i.boq_qty) === 0)}
                                 {Number(i.var_qty) > 0 && (
                                   <small>+{qty(i.var_qty)} variation</small>
                                 )}
                               </td>
-                              <td>{i.make_name || <span style={{ color: 'var(--faint)' }}>Any make</span>}</td>
-                              <td className="rt" style={{ whiteSpace: 'nowrap' }}>
+                              <td><MakeList makes={i.makes} /></td>
+                              <td className="r" style={{ whiteSpace: 'nowrap' }}>
                                 {Number(i.over_qty) > 0 && <Status tone="attention" icon="alert" label={`${qty(i.over_qty)} over`} />}
                                 {mayRemove && (
                                   <button className="btn sm ghost" aria-label={`Remove ${i.item_name}`}
@@ -602,7 +599,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                           </td>
                           <td>{w.uom}</td>
                           <td />
-                          <td className="rt mono"><b>{qtyRa(w.qty)}</b></td>
+                          <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
                           <td>
                             <input className="inp rt" type="number" min="0" step="any" value={ed.estQty} inputMode="decimal"
                               aria-label={`Estimate for work order line ${w.sno}`} placeholder={ra ? 'RA' : undefined}
@@ -613,7 +610,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               onChange={(e) => patch(lid, (x) => ({ ...x, estQty: e.target.value }))} />
                           </td>
                           <td />
-                          <td className="rt">
+                          <td className="r">
                             <button className="btn sm ghost" aria-label={`Take line ${w.sno} off the BOQ`} title="Take this line off the BOQ"
                               onClick={() => dropLine(w)}><Icon name="x" size={14} /></button>
                           </td>
@@ -630,7 +627,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 placeholder="Type any part of the code or name…"
                                 autoFocus={j === ed.items.length - 1 && !row.item}
                                 onPick={(it) => patch(lid, (x) => ({
-                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, item: it, makeId: '' } : r)),
+                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, item: it, makes: [] } : r)),
                                 }))} />
                             </td>
                             <td>{row.item?.uom || <span style={{ color: 'var(--faint)' }}>—</span>}</td>
@@ -642,7 +639,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                   ...x, items: x.items.map((r, n) => (n === j ? { ...r, itemQty: e.target.value } : r)),
                                 }))} />
                             </td>
-                            <td className="rt calc">
+                            <td className="r mono calc">
                               {qtyRa(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)), ra)}
                             </td>
                             <td>
@@ -656,15 +653,12 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 }))} />
                             </td>
                             <td>
-                              <select className="inp" value={row.makeId} onBlur={flush} aria-label="Make"
-                                onChange={(e) => patch(lid, (x) => ({
-                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, makeId: e.target.value } : r)),
-                                }))}>
-                                <option value="">Any make</option>
-                                {(row.item?.makes || []).map((m) => <option key={m} value={m}>{m}</option>)}
-                              </select>
+                              <MakePrefs options={row.item?.makeList || []} value={row.makes}
+                                onChange={(v) => patch(lid, (x) => ({
+                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, makes: v } : r)),
+                                }))} />
                             </td>
-                            <td className="rt">
+                            <td className="r">
                               <button className="btn sm ghost" aria-label="Remove this item" title="Remove this item"
                                 onClick={() => patch(lid, (x) => ({
                                   ...x,
@@ -778,6 +772,38 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
 }
 
 export default BoqList;
+
+/**
+ * Makes in order of preference. The first picked is Preference 1, then 2,
+ * 3 … A PRN takes Preference 1 unless the site picks another of these.
+ */
+function MakePrefs({ options, value, onChange }) {
+  const name = (id) => options.find((o) => o.id === Number(id))?.name || 'Make';
+  const left = options.filter((o) => !value.includes(o.id));
+  return (
+    <div className="mkp">
+      {value.map((id, n) => (
+        <span key={id} className="mkp-c" title={`Preference ${n + 1}`}>
+          <b>{n + 1}</b>{name(id)}
+          <button type="button" aria-label={`Remove ${name(id)}`} onClick={() => onChange(value.filter((x) => x !== id))}>×</button>
+        </span>
+      ))}
+      {options.length ? (
+        left.length ? (
+          <select className="inp" value="" aria-label={value.length ? `Add preference ${value.length + 1}` : 'Choose preference 1'}
+            onChange={(e) => e.target.value && onChange(value.concat([Number(e.target.value)]))}>
+            <option value="">{value.length ? `+ Preference ${value.length + 1}` : 'Any make'}</option>
+            {left.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        ) : null
+      ) : <span className="muted" style={{ fontSize: '12.5px' }}>{value.length ? '' : 'Any make'}</span>}
+    </div>
+  );
+}
+function MakeList({ makes }) {
+  if (!makes || !makes.length) return <span className="muted">Any</span>;
+  return <span className="mkp">{makes.map((m) => <span key={m.id} className="mkp-c ro" title={`Preference ${m.pref}`}><b>{m.pref}</b>{m.name}</span>)}</span>;
+}
 
 /** The master's add form, opened from the BOQ sheet. */
 function AddToMaster({ onClose, onSaved }) {

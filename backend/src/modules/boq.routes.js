@@ -152,9 +152,20 @@ router.get('/:id', wrap(async (req, res) => {
        FROM indent_lines il JOIN boq_lines bl ON bl.id = il.boq_line_id
       WHERE bl.boq_id = ? GROUP BY il.boq_line_id`, [boq.id]
   )).map((r) => [r.boq_line_id, Number(r.n)]));
+  // the makes of each item, in order of preference
+  const prefs = await many(
+    `SELECT m.boq_line_id, m.make_id, m.pref, mk.name FROM boq_line_makes m
+       JOIN boq_lines bl ON bl.id = m.boq_line_id JOIN makes mk ON mk.id = m.make_id
+      WHERE bl.boq_id = ? ORDER BY m.boq_line_id, m.pref`, [boq.id]);
+  // every make each item may come in, to choose from
+  const opts = await many(
+    `SELECT im.item_id, mk.id, mk.name FROM item_makes im JOIN makes mk ON mk.id = im.make_id
+      WHERE im.item_id IN (SELECT item_id FROM boq_lines WHERE boq_id = ?) ORDER BY mk.name`, [boq.id]);
   const byWo = new Map();
   for (const l of lines) {
     l.prn_count = prnBy.get(l.boq_line_id) || 0;
+    l.makes = prefs.filter((p) => p.boq_line_id === l.boq_line_id).map((p) => ({ id: p.make_id, name: p.name, pref: p.pref }));
+    l.make_options = opts.filter((o) => o.item_id === l.item_id).map((o) => ({ id: o.id, name: o.name }));
     if (!byWo.has(l.wo_line_id)) byWo.set(l.wo_line_id, []);
     byWo.get(l.wo_line_id).push(l);
   }
@@ -184,6 +195,8 @@ router.put('/:id/wo-line/:woLineId',
     items: z.array(z.object({
       itemId: z.coerce.number().int().positive(),
       makeId: z.coerce.number().int().positive().nullable().optional(),
+      // makes in order of preference: the first is Preference 1
+      makeIds: z.array(z.coerce.number().int().positive()).max(10).optional(),
       itemQty: z.coerce.number().positive(),
       estQty: z.coerce.number().min(0).optional(),   // set only when typed over
     })).min(1).max(200),
@@ -223,9 +236,10 @@ router.put('/:id/wo-line/:woLineId',
       for (const it of req.body.items) {
         const item = await one(`SELECT id, uom_id FROM items WHERE id = ? AND status = 'ACTIVE'`, [it.itemId], conn);
         if (!item) throw badRequest('One of those items is not in the master');
-        if (it.makeId) {
+        const makes = [...new Set(it.makeIds || (it.makeId ? [it.makeId] : []))];
+        for (const mk of makes) {
           const okMake = await one(`SELECT 1 AS ok FROM item_makes WHERE item_id = ? AND make_id = ?`,
-            [it.itemId, it.makeId], conn);
+            [it.itemId, mk], conn);
           if (!okMake) throw badRequest('That make is not approved for that item');
         }
         const boqQty = round3(it.itemQty * Number(wol.qty));
@@ -235,9 +249,13 @@ router.put('/:id/wo-line/:woLineId',
           `INSERT INTO boq_lines (boq_id, boq_wo_line_id, sno, item_id, make_id, uom_id,
                                   item_qty, boq_qty, est_qty, est_manual)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [boq.id, bwl.id, `${wol.sno}${suffix(i++)}`, it.itemId, it.makeId || null, item.uom_id,
+          [boq.id, bwl.id, `${wol.sno}${suffix(i++)}`, it.itemId, makes[0] || null, item.uom_id,
            it.itemQty, boqQty, estQty, manual ? 1 : 0], conn
         );
+        const lineId = (await one(`SELECT id FROM boq_lines WHERE boq_wo_line_id = ? AND item_id = ?`, [bwl.id, it.itemId], conn)).id;
+        for (const [n, mk] of makes.entries()) {
+          await run(`INSERT INTO boq_line_makes (boq_line_id, make_id, pref) VALUES (?, ?, ?)`, [lineId, mk, n + 1], conn);
+        }
       }
       await log(conn, {
         entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: 'Line prepared',

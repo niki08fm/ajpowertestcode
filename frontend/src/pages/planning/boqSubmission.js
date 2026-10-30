@@ -7,7 +7,7 @@ export function lineNeedsSaving(line, edit) {
   return rows.some((row, i) => {
     const saved = line.items[i];
     return !row.item || Number(row.item.id) !== Number(saved.item_id)
-      || Number(row.makeId || 0) !== Number(saved.make_id || 0)
+      || (row.makes || []).join(',') !== (saved.makes || []).map((m) => m.id).join(',')
       || Number(row.itemQty) !== Number(saved.item_qty)
       || !!row.estManual !== !!saved.est_manual
       || (row.estManual && Number(row.est || 0) !== Number(saved.est_qty));
@@ -29,7 +29,7 @@ export function linePayload(line, edit) {
       estQty: Number(edit.estQty) || 0,
       items: items.map((r) => ({
         itemId: r.item.id,
-        makeId: r.makeId ? Number(r.makeId) : null,
+        makeIds: (r.makes || []).map(Number),
         itemQty: Number(r.itemQty),
         ...(r.estManual ? { estQty: Number(r.est) || 0 } : {}),
       })),
