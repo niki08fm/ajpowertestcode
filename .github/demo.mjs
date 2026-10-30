@@ -103,7 +103,9 @@ await step('central store', async () => {
     user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '', database: process.env.DB_NAME || 'ajp_erp_test', connectTimeout: 10000 });
   try {
   const storeUser = of('Store')[0];
-  const store = await plan.post('/sites/stores', { name: 'Central Store — Hyderabad', branchId: branch.id, keeperUserId: storeUser?.id, location: 'Kukatpally' });
+  const [[had]] = await db.query(`SELECT id FROM sites WHERE site_type = 'STORE' AND branch_id = ? ORDER BY is_central DESC, id LIMIT 1`, [branch.id]);
+  const store = had || await plan.post('/sites/stores', { name: 'Central Store — Hyderabad', branchId: branch.id, keeperUserId: storeUser?.id, location: 'Kukatpally' });
+  if (storeUser) await db.query('UPDATE sites SET keeper_user_id = ? WHERE id = ?', [storeUser.id, store.id]);
   await db.query('UPDATE sites SET is_central = 1 WHERE id = ?', [store.id]);
   for (const [i, it] of items.slice(0, 8).entries()) {
     await db.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on) VALUES (?, ?, ?, ?, 'OPENING', 'OPENING', 'OPENING/26-27', '2026-09-01')`,
