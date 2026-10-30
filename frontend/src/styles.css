@@ -1286,3 +1286,4 @@ table.t .t-empty { padding: 24px 18px; color: var(--muted); text-align: center; 
 .page-head .back { display: block; margin-bottom: 8px; }
 .card-f { padding: 10px 18px 12px; border-top: 1px solid var(--line-2); color: var(--muted); font-size: 12.5px; }
 .card.flush > .st:first-child .tb { border-top: 0; }
+.page-head .back { font-family: var(--font-sans); font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--muted); }
