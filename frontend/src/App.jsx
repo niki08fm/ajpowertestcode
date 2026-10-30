@@ -53,6 +53,19 @@ const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default:
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
 const ReturnStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.TakeBack })));
+const StoreHome = lazy(() => import('./pages/store/StoreHome'));
+const Fulfil = lazy(() => import('./pages/store/Fulfil'));
+const FulfilPrn = lazy(() => import('./pages/store/Fulfil').then((m) => ({ default: m.FulfilPrn })));
+const Pack = lazy(() => import('./pages/store/Pack'));
+const PackTo = lazy(() => import('./pages/store/Pack').then((m) => ({ default: m.PackTo })));
+const StoreStock = lazy(() => import('./pages/store/Stock'));
+const StoreStockItem = lazy(() => import('./pages/store/Stock').then((m) => ({ default: m.StoreStockItem })));
+const Losses = lazy(() => import('./pages/store/Losses'));
+const Loss = lazy(() => import('./pages/store/Losses').then((m) => ({ default: m.Loss })));
+const StockAudit = lazy(() => import('./pages/store/Audit'));
+const StoreRequests = lazy(() => import('./pages/store/Requests'));
+const StoreReceive = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreReceive })));
+const StoreChallans = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreChallans })));
 const SiteProgress = lazy(() => import('./pages/site/Progress'));
 const WhoHolds = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.People })));
 const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
@@ -167,17 +180,23 @@ export const SECTIONS = [
     id: 'store',
     label: 'Store',
     icon: 'store',
-    caption: 'Records & setup',
     screens: [
-      { to: '/store/prns', icon: 'inbox', label: 'PRNs to dispatch' },
-      { to: '/grns', icon: 'download', label: 'Receive from supplier', end: true },
-      { to: '/challans', icon: 'truck', label: 'Delivery challans' },
+      { to: '/store/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/report-center', icon: 'chart', label: 'Reports', head: true },
+      { to: '/store/dispatch', icon: 'truck', label: 'Pack & dispatch', badge: 'dsp', badgeSays: 'PRNs ready to go out' },
+      { to: '/store/fulfil', icon: 'clip', label: 'PRNs to fulfil' },
+      { to: '/grns', icon: 'down', label: 'Receive from suppliers', end: true },
+      { to: '/store/requests', icon: 'cart', label: 'Request material' },
       { to: '/stock', icon: 'box', label: 'Stock' },
-      { to: '/grns/register', icon: 'receipt', label: 'GRN register', more: true },
-      { to: '/store/transfers', icon: 'flow', label: 'Site-to-site requests', more: true },
-      { to: '/movements', icon: 'refresh', label: 'Stock movement', more: true },
-      { to: '/items', label: 'Item master', icon: 'cube', more: true },
-      // reached from a PRN, never from the menu
+      { to: '/store/audit', icon: 'check', label: 'Stock audit' },
+      { to: '/store/losses', icon: 'alert', label: 'Damage & missing' },
+      { to: '/challans', icon: 'receipt', label: 'Challans' },
+      { to: '/items', label: 'Item master', icon: 'book' },
+      // reached from other pages, never from the menu (design: MENUS.STORE)
+      { to: '/grns/', label: 'Goods receipt', hidden: true, up: '/grns' },
+      { to: '/store/prns', label: 'PRNs to dispatch', hidden: true },
+      { to: '/movements', label: 'Stock movement', hidden: true, up: '/stock' },
+      { to: '/store/transfers', label: 'Site-to-site requests', hidden: true },
       { to: '/store/issue', label: 'Dispatch sheet', hidden: true },
       { to: '/store/source', label: 'Ask another site', hidden: true },
       { to: '/alerts', label: 'Alerts', hidden: true },
@@ -263,7 +282,7 @@ const OVERSEE = {
     '/site/consumption', '/site/audit', '/site/sent', '/site/people'],
   // '/grns' itself is the receiving form; it is here so a GRN opened
   // from the register still has somewhere to belong
-  store: ['/store/prns', '/grns', '/grns/register', '/challans', '/stock', '/movements',
+  store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/movements',
     '/store/transfers'],
   procure: 'all',
   billing: 'all',
@@ -724,7 +743,8 @@ const remembered = (key) => { try { return localStorage.getItem(key); } catch { 
 
 function Workspace({ user, access, signOut }) {
   const sections = menuFor(access);
-  const home = sections.some((s) => s.id === 'site') ? '/site/home' : (sections[0]?.screens[0]?.to || '/approvals');
+  const home = sections.some((s) => s.id === 'site') ? '/site/home'
+    : access?.role === 'Store' ? '/store/home' : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
   // The branch picker: a branch id, or 'ALL'. Remembered. It starts on
   // All branches — trial 1 started on whichever branch sorted first
@@ -846,18 +866,28 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/boq" element={<BoqList />} />
                 <Route path="/items" element={<Items />} />
                 <Route path="/clients" element={<Clients />} />
-                <Route path="/store" element={<Navigate to="/store/prns" replace />} />
+                <Route path="/store" element={<Navigate to="/store/home" replace />} />
+                <Route path="/store/home" element={<StoreHome />} />
+                <Route path="/store/fulfil" element={<Fulfil />} />
+                <Route path="/store/fulfil/:id" element={<FulfilPrn />} />
+                <Route path="/store/dispatch" element={<Pack />} />
+                <Route path="/store/dispatch/:siteId" element={<PackTo />} />
+                <Route path="/store/losses" element={<Losses />} />
+                <Route path="/store/losses/:id" element={<Loss />} />
+                <Route path="/store/audit" element={<StockAudit />} />
+                <Route path="/store/requests" element={<StoreRequests />} />
+                <Route path="/stock/:itemId" element={<StoreStockItem />} />
                 <Route path="/store/prns" element={<Prns />} />
                 <Route path="/store/source" element={<SourceFromSitePage />} />
                 <Route path="/store/transfers" element={<StoreTransfers />} />
                 <Route path="/store/issue" element={<IssueSheet />} />
-                <Route path="/grns" element={<Grns />} />
+                <Route path="/grns" element={access.role === 'Store' ? <StoreReceive /> : <Grns />} />
                 <Route path="/grns/register" element={<GrnRegister />} />
                 <Route path="/grns/:id" element={<GrnDetail />} />
-                <Route path="/stock" element={<Stock />} />
+                <Route path="/stock" element={access.role === 'Store' ? <StoreStock /> : <Stock />} />
                 <Route path="/movements" element={<Movements />} />
-                <Route path="/challans" element={<Challans />} />
-                <Route path="/challans/new" element={<Navigate to="/store/prns" replace />} />
+                <Route path="/challans" element={access.role === 'Store' ? <StoreChallans /> : <Challans />} />
+                <Route path="/challans/new" element={<Navigate to="/store/dispatch" replace />} />
                 <Route path="/challans/:id" element={<ChallanDetail />} />
                 <Route path="/site/inbox" element={<SiteReceive />} />
                 <Route path="/site/stock" element={<SiteStock />} />

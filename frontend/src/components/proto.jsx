@@ -199,3 +199,37 @@ export function PersonPick({ value, list, set }) {
     </span>
   );
 }
+
+/* ------------------------------------------------------- folding cards (design/prototype: UI.useFold, UI.FoldHead) */
+/** Which cards are open; a search opens them all until one is folded by hand. */
+export function useFold(q) {
+  const [st, setSt] = useState({});
+  const searching = !!String(q || '').trim();
+  useEffect(() => { setSt({}); }, [String(q || '').trim()]); // eslint-disable-line react-hooks/exhaustive-deps
+  const is = (id) => (st[id] != null ? st[id] : searching);
+  return {
+    is,
+    flip: (id) => setSt({ ...st, [id]: !is(id) }),
+    btn: (ids) => {
+      const open = ids.length && ids.every(is);
+      return ids.length > 1 ? <Btn kind="sm" icon="list" onClick={() => setSt(Object.fromEntries(ids.map((id) => [id, !open])))}>{open ? 'Close all' : 'Open all'}</Btn> : null;
+    },
+  };
+}
+export const FoldHead = ({ open, ctl, id, site, count, onClick }) => (
+  <button type="button" className="pc-tg" aria-expanded={open ? 'true' : 'false'} aria-controls={ctl} title={open ? 'Close' : 'Open to see every line'} onClick={onClick}>
+    <span className="pc-chev" aria-hidden="true"><Icon name="chevr" size={16} /></span><b>{id}</b><span className="pc-site">{site}</span>{count ? <span className="pc-cnt">{count}</span> : null}
+  </button>
+);
+
+/* ------------------------------------------------------- an item's avatar (design/prototype: SCR.avatar) */
+const CAT_COL = ['#2a78d6', '#eb6834', '#1baf7a', '#c98500', '#8a5cf6'];
+const catIx = (s) => { let h = 0; for (const ch of String(s || '')) h = (h * 31 + ch.charCodeAt(0)) % 997; return h; };
+export const Avatar = ({ code, cat, size = 42 }) => {
+  const col = CAT_COL[catIx(cat || code) % CAT_COL.length];
+  return (
+    <span className="iav" aria-hidden="true" style={{ background: `${col}1c`, color: col, width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.3)}px` }}>
+      {String(code || '').split('-')[0].slice(0, 3)}
+    </span>
+  );
+};
