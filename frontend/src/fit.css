@@ -7,3 +7,4 @@ a.nav-item { text-decoration: none; }
 .page-head .pre { font-size: 14px; color: var(--muted); margin-bottom: 6px; }
 .crumb .status, .crumb .tag { align-self: center; }
 .login { place-items: stretch; padding: 0; }  /* the real sign-in is two columns, not the prototype's login chooser */
+.track-row .pill.r { background: linear-gradient(var(--rbg), var(--rbg)), var(--card); }  /* the road line must not show through a red pill */

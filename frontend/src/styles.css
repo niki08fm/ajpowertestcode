@@ -413,8 +413,6 @@ a.ov-tile:hover { border-color: var(--muted); }
 @media (max-width: 980px) {
 .desk-split { grid-template-columns: 1fr; }
 }
-.age { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 7px; border-radius: 3px; color: var(--st-attn); background: var(--ybg); white-space: nowrap; }
-.age.r { color: var(--red); background: var(--rbg); }
 .pins { display: flex; flex-direction: column; gap: 10px; }
 .pins-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .pins-head h2 { font-size: 19px; }
@@ -577,7 +575,6 @@ th { letter-spacing: .06em; }
 .nav-user { margin-top: auto; padding: 12px 10px 4px; border-top: 1px solid var(--navy-line); font-size: 12.5px; color: var(--navy-muted); }
 .nav-user b { display: block; color: var(--navy-ink); font-size: 13.5px; font-weight: 600; }
 .mini .nav-user { display: none; }
-.crumb > span:last-of-type { font-weight: 600; color: var(--ink); }
 @media (max-width: 560px) {
 .figs b { font-size: 20px; }
 }

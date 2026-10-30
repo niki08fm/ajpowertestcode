@@ -109,7 +109,7 @@ export default function PlanningDesk() {
     { key: 'needs', title: 'Needs you', render: () => (
       <div className="card needs">
         <header className="card-h"><h3>Needs you</h3><span className="sp" /><p>Only what is sent back, overdue or waiting on Planning</p></header>
-        {needs.map((n) => (
+        {needs.length > 0 && <div className="need-list">{needs.map((n) => (
           <div key={`${n.k}-${n.site.id}`} className="need">
             <i className={n.tone} />
             <span className="t"><b>{n.title}</b><span>{n.sub}</span></span>
@@ -118,7 +118,7 @@ export default function PlanningDesk() {
               <button type="button" className="btn sm" onClick={() => act({ s: n.site, k: n.k })}>{n.act}</button>
             </span>
           </div>
-        ))}
+        ))}</div>}
         {!needs.length && (
           <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>Nothing is waiting on Planning.</div>
         )}
@@ -127,13 +127,13 @@ export default function PlanningDesk() {
     { key: 'amendDue', title: 'Amendments due', render: () => (
       <div className="card needs">
         <header className="card-h"><h3>Amendments due</h3><span className="sp" /><p>PRNs went past the estimate; the site cannot ask for more on those lines until the BOQ is amended</p></header>
-        {amends.map((r) => (
+        {amends.length > 0 && <div className="need-list">{amends.map((r) => (
           <div key={r.s.id} className="need">
             <i className="r" />
             <span className="t"><b>Amendment due on {r.s.name}</b><span>{r.s.code} · {r.s.client?.name || ''} · {describe(r.s, r.boq).label}</span></span>
             <span className="a"><button type="button" className="btn sm" onClick={() => act(r)}>{ACT[r.k]}</button></span>
           </div>
-        ))}
+        ))}</div>}
         {!amends.length && (
           <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>No BOQ needs an amendment.</div>
         )}
