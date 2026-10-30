@@ -40,7 +40,7 @@ export function groupsOf(section, many) {
   const more = listed.filter((x) => !x.head && x.more);
   return [
     head.length ? ['', head] : null,
-    own.length ? [section.bare && !many ? '' : section.label, own] : null,
+    own.length ? [section.bare && !many ? '' : (section.navCaption || section.label), own] : null,
     more.length ? [section.caption || 'More', more] : null,
   ].filter(Boolean);
 }

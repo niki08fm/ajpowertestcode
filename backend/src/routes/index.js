@@ -49,5 +49,6 @@ router.use('/costs',       require('../modules/costs.routes'));
 router.use('/bills',       require('../modules/bills.routes'));
 router.use('/alerts',      require('../modules/alerts.routes'));
 router.use('/reports',     require('../modules/reports.routes'));
+router.use('/sitedesk',    require('../modules/sitedesk.routes'));
 
 module.exports = router;

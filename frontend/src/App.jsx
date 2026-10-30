@@ -57,6 +57,8 @@ const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ defaul
 const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
 const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
 const Expenses = lazy(() => import('./pages/Expenses'));
+const SiteHome = lazy(() => import('./pages/site/SiteHome'));
+const SitePrns = lazy(() => import('./pages/site/SitePrns'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
@@ -134,16 +136,18 @@ export const SECTIONS = [
   {
     id: 'site',
     label: 'Site',
+    navCaption: 'My site',
     icon: 'helmet',
-    caption: 'Transfers & records',
+    caption: 'More',
     screens: [
-      { to: '/indents', icon: 'clipboard', label: 'PRNs', badge: 'indentsSentBack', badgeSays: 'sent back to the site' },
-      { to: '/site/inbox', icon: 'truck', label: 'Receive deliveries' },
-      { to: '/site/stock', icon: 'box', label: 'Site stock' },
-      { to: '/site/issue', icon: 'person', label: 'Issue to worker' },
-      { to: '/site/returns', icon: 'undo', label: 'Take back from worker' },
-      { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', badgeSays: 'sent back to the site' },
-      { to: '/site/transfers', icon: 'send', label: 'Send to another site', more: true },
+      { to: '/site/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/indents', icon: 'clip', label: 'PRNs', badge: 'indentsSentBack', tone: 'y', badgeSays: 'sent back to the site' },
+      { to: '/site/inbox', icon: 'down', label: 'Receive deliveries' },
+      { to: '/site/stock', icon: 'cube', label: 'Site stock' },
+      { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
+      { to: '/site/transfers', icon: 'swap', label: 'Send to another site' },
+      { to: '/site/issue', icon: 'send', label: 'Issue to worker', more: true },
+      { to: '/site/returns', icon: 'undo', label: 'Take back from worker', more: true },
       { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', more: true },
       { to: '/site/transactions', icon: 'receipt', label: 'Transactions', more: true },
       { to: '/site/consumption', icon: 'chart', label: 'Consumption', more: true },
@@ -695,7 +699,7 @@ const remembered = (key) => { try { return localStorage.getItem(key); } catch { 
 
 function Workspace({ user, access, signOut }) {
   const sections = menuFor(access);
-  const home = sections[0]?.screens[0]?.to || '/approvals';
+  const home = sections.some((s) => s.id === 'site') ? '/site/home' : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
   // The branch picker: a branch id, or 'ALL'. Remembered. It starts on
   // All branches — trial 1 started on whichever branch sorted first
@@ -863,7 +867,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/purchase-orders" element={<PurchaseOrders />} />
                 <Route path="/purchase-orders/:id" element={<PurchaseOrderDetail />} />
                 <Route path="/suppliers" element={<Suppliers />} />
-                <Route path="/indents" element={<Indents />} />
+                <Route path="/indents" element={<SitePrns />} />
+                <Route path="/site/home" element={<SiteHome />} />
                 <Route path="/indents/new" element={<IndentCart />} />
                 <Route path="/indents/:id" element={<IndentDetail />} />
                 <Route path="/indents/:id/edit" element={<IndentCart />} />
