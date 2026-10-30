@@ -1,7 +1,7 @@
 // Screenshot data, CI only: the prototype's sample projects (design/prototype/data.js)
 // typed in through the API as Planning, the GM and Management would, so every
 // Planning stage shows on the screens. Never part of a migration or the app.
-const API = process.env.API || 'http://localhost:4000';
+const API = process.env.API || 'http://localhost:4000/api';
 const PW = process.env.TRIAL_PASSWORD || 'ajpower@123';
 
 async function login(email) {
