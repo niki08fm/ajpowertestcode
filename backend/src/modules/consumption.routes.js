@@ -529,4 +529,53 @@ router.get('/people/:siteId',
   })
 );
 
+
+/**
+ * Who holds what (design/prototype: SCR.People). Everyone this site
+ * store has issued to, what each still holds, and every slip both ways,
+ * newest first. Quantities only — the audit of where the site's material
+ * physically is.
+ */
+router.get('/people/:siteId', wrap(async (req, res) => {
+  const site = await requireSite(req.params.siteId);
+  const keeper = await one(
+    `SELECT u.id, u.name FROM sites s JOIN users u ON u.id = s.keeper_user_id WHERE s.id = ?`, [site.id]);
+  const [held, events] = await Promise.all([
+    many(`SELECT person, item_id, item_code, item_name, uom, issued_qty, returned_qty, open_qty
+            FROM v_person_outstanding WHERE site_id = ? ORDER BY person, item_name`, [site.id]),
+    many(`SELECT e.source, e.doc_id, e.doc_no, e.event_date, e.person, e.purpose, e.item_code, e.item_name, e.uom,
+                 ABS(e.qty) AS qty, u.name AS by_name
+            FROM v_consumption_event e LEFT JOIN users u ON u.id = e.recorded_by
+           WHERE e.site_id = ? ORDER BY e.event_date DESC, e.doc_id DESC, e.item_name`, [site.id]),
+  ]);
+  const slips = new Map();
+  for (const e of events) {
+    const k = `${e.source}:${e.doc_id}`;
+    if (!slips.has(k)) {
+      slips.set(k, { key: k, kind: e.source === 'ISSUE' ? 'issue' : 'return', id: e.doc_id, docNo: e.doc_no,
+        date: e.event_date, person: e.person, by: e.by_name, note: e.purpose, lines: [] });
+    }
+    slips.get(k).lines.push({ code: e.item_code, name: e.item_name, uom: e.uom, qty: Number(e.qty) });
+  }
+  const list = [...slips.values()];
+  const names = [...new Set([...held.map((h) => h.person), ...list.map((x) => x.person)].filter(Boolean))].sort();
+  const people = names.map((person) => {
+    const mine = list.filter((x) => x.person === person);
+    return {
+      person,
+      items: held.filter((h) => h.person === person && Number(h.open_qty) > 0.0005).length,
+      issues: mine.filter((x) => x.kind === 'issue').length,
+      returns: mine.filter((x) => x.kind === 'return').length,
+      last: mine.length ? mine[0].date : null,
+    };
+  });
+  res.json({
+    site, keeper,
+    people,
+    held: held.map((h) => ({ person: h.person, itemId: h.item_id, code: h.item_code, name: h.item_name, uom: h.uom,
+      issued: Number(h.issued_qty), returned: Number(h.returned_qty), holds: Number(h.open_qty) })),
+    slips: list,
+  });
+}));
+
 module.exports = router;

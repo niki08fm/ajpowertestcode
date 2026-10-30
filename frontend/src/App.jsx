@@ -51,8 +51,9 @@ const GrnRegister = lazy(() => import('./pages/Grns').then((m) => ({ default: m.
 const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
 const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteInbox })));
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
-const IssueStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.IssueStock })));
-const ReturnStock = lazy(() => import('./pages/Consumption').then((m) => ({ default: m.ReturnStock })));
+const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
+const ReturnStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.TakeBack })));
+const WhoHolds = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.People })));
 const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
 const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
 const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
@@ -149,12 +150,14 @@ export const SECTIONS = [
       { to: '/site/stock', icon: 'cube', label: 'Site stock' },
       { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/transfers', icon: 'swap', label: 'Send to another site' },
-      { to: '/site/issue', icon: 'send', label: 'Issue to worker', more: true },
-      { to: '/site/returns', icon: 'undo', label: 'Take back from worker', more: true },
-      { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', more: true },
-      { to: '/site/transactions', icon: 'receipt', label: 'Transactions', more: true },
-      { to: '/site/consumption', icon: 'chart', label: 'Consumption', more: true },
-      { to: '/site/audit', icon: 'history', label: 'Audit trail', more: true },
+      // reached from Site stock, Send to another site and Home, not the menu (design: MENUS.SITE)
+      { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true },
+      { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true },
+      { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true },
+      { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true },
+      { to: '/site/transactions', icon: 'receipt', label: 'Transactions', hidden: true },
+      { to: '/site/consumption', icon: 'chart', label: 'Consumption', hidden: true },
+      { to: '/site/audit', icon: 'history', label: 'Audit trail', hidden: true },
     ],
   },
   {
@@ -254,7 +257,7 @@ const OVERSEE = {
   approvals: 'all',
   plan: ['/sites', '/boq', '/clients'],
   site: ['/indents', '/site/inbox', '/site/stock', '/site/expenses', '/site/transactions',
-    '/site/consumption', '/site/audit', '/site/sent'],
+    '/site/consumption', '/site/audit', '/site/sent', '/site/people'],
   // '/grns' itself is the receiving form; it is here so a GRN opened
   // from the register still has somewhere to belong
   store: ['/store/prns', '/grns', '/grns/register', '/challans', '/stock', '/movements',
@@ -846,6 +849,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/sent" element={<SentAndReorder />} />
                 <Route path="/site/issue" element={<IssueStock />} />
                 <Route path="/site/returns" element={<ReturnStock />} />
+                <Route path="/site/people" element={<WhoHolds />} />
                 <Route path="/site/transactions" element={<Transactions />} />
                 <Route path="/site/audit" element={<Audit />} />
                 <Route path="/site/consumption" element={<Consumed />} />

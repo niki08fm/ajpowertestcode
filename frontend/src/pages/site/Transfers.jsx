@@ -36,7 +36,9 @@ export function SendRequests() {
   const [open, setOpen] = useState(null);
   const [send, setSend] = useState(null);
   const r = useApi(siteId ? `/transfers?fromSiteId=${siteId}&show=ALL` : null, [siteId]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Send to another site" sub="Procurement asks your site to send material it holds to another site. Answer, then dispatch it on a challan." />;
+  const nav = useNavigate();
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Send to another site" sub="Procurement asks your site to send material it holds to another site. Answer, then dispatch it on a challan."
+    actions={<Btn icon="sent" onClick={() => nav('/site/sent')}>Sent to other sites</Btn>} />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see what has been asked of it.</Banner></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the requests" /></div></>;
