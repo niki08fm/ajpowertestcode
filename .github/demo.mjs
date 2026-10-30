@@ -125,7 +125,7 @@ await step('central store', async () => {
   const ls = (flow.flow || flow.lines || []).slice(0, 3);
   // the first two in full, the third in part, so the board shows ready and waiting
   await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id,
-    qty: k < 2 ? Number(l.indented_qty || l.qty) : Math.max(1, Math.floor(Number(l.indented_qty || l.qty) / 2)) })) }));
+    qty: k < 2 ? Math.min(20, Number(l.indented_qty || l.qty)) : Math.max(1, Math.min(5, Math.floor(Number(l.indented_qty || l.qty) / 2))) })) }));
   const keeper = await login('store@ajpower.test');
   await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
   } finally { await db.end().catch(() => {}); }
