@@ -154,10 +154,10 @@ export const SECTIONS = [
       { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/transfers', icon: 'swap', label: 'Send to another site' },
       // reached from Site stock, Send to another site and Home, not the menu (design: MENUS.SITE)
-      { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true },
-      { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true },
-      { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true },
-      { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true },
+      { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true, up: '/site/stock' },
+      { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
+      { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true, up: '/site/stock' },
+      { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true, up: '/site/transfers' },
       { to: '/site/transactions', icon: 'receipt', label: 'Transactions', hidden: true },
       { to: '/site/consumption', icon: 'chart', label: 'Consumption', hidden: true },
       { to: '/site/audit', icon: 'history', label: 'Audit trail', hidden: true },
@@ -315,7 +315,7 @@ export function menuFor(access) {
       screens = [...screens.slice(0, at),
         { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
         ...screens.slice(at),
-        { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true },
+        { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true, up: '/approvals' },
         { to: '/alerts', label: 'Alerts', hidden: true }];
     }
     return { ...sec, screens };
@@ -504,7 +504,9 @@ function Shell({ children }) {
     : ['Management', 'Planning', 'Procurement', 'Billing'].includes(user.department) ? `All ${projects} projects`
       : access.overseer ? branchName
         : allSites.length ? allSites.map((x) => x.name).join(', ') : 'No project assigned yet';
-  const topTitle = section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
+  // a screen reached from another page sits under it in the crumb
+  const upTo = screen?.hidden && screen.up ? section.screens.find((x) => x.to === screen.up) : null;
+  const topTitle = upTo ? upTo.label : section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
 
   return (
     <div className="app">
@@ -521,7 +523,7 @@ function Shell({ children }) {
           <div className="crumb">
             <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
             <span className="sep">/</span><b>{topTitle}</b>
-            {crumb && screen && pathname !== screen.to && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}
+            {crumb && screen && (pathname !== screen.to || upTo) && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />

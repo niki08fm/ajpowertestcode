@@ -19,7 +19,7 @@ import { Icon } from '../components/icons';
  */
 function Item({ x, section, active, counts, mini, onPick }) {
   const n = x.badge ? counts[x.badge] || 0 : 0;
-  const on = active?.to === x.to;
+  const on = !!active && (active.to === x.to || active.up === x.to);
   return (
     <NavLink to={x.to} end={x.end} state={{ dept: section.id }} onClick={onPick}
       title={mini ? `${x.label}${n ? ` · ${n}` : ''}` : (n ? `${n} ${x.badgeSays || 'waiting'}` : undefined)}
