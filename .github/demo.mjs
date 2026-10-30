@@ -116,14 +116,16 @@ await step('central store', async () => {
   let site = null;
   for (const e of ['site1', 'site2']) { site = await step(`login ${e}`, () => login(`${e}@ajpower.test`)); if (!site) continue;
     const made = await step(`PRN by ${e}`, () => site.post('/indents', { siteId: kok.id, indentDate: new Date().toISOString().slice(0, 10), neededBy: '2026-11-20', send: true,
-      lines: lines.slice(0, 4).map((l, k) => ({ boqLineId: l.boq_line_id, qty: [120, 20, 6, 8][k] })) }));
+      lines: lines.slice(0, 4).map((l) => ({ boqLineId: l.boq_line_id, qty: Math.max(1, Math.floor(Number(l.balance ?? l.effective_est ?? 2) / 2)) })) }));
     if (made) { site.prn = made.id; break; } }
   const pm = await step('PM login', () => login('projectmanager@ajpower.test'));
   for (const who of [pm, gm, mg]) if (who) await step('approve PRN', () => who.post(`/indents/${site.prn}/decide`, { action: 'APPROVED' }));
   const buyer = await login('procurement@ajpower.test');
   const flow = await buyer.get(`/indents/${site.prn}`);
   const ls = (flow.flow || flow.lines || []).slice(0, 3);
-  await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id, qty: [120, 12, 6][k] })) }));
+  // the first two in full, the third in part, so the board shows ready and waiting
+  await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id,
+    qty: k < 2 ? Number(l.indented_qty || l.qty) : Math.max(1, Math.floor(Number(l.indented_qty || l.qty) / 2)) })) }));
   const keeper = await login('store@ajpower.test');
   await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
   } finally { await db.end().catch(() => {}); }
