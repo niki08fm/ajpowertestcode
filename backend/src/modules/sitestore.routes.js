@@ -42,7 +42,10 @@ router.get('/:siteId/inbox', wrap(async (req, res) => {
                FROM dc_line_indents dli
                JOIN delivery_challan_lines dl ON dl.id = dli.dc_line_id
                JOIN indents i ON i.id = dli.indent_id
-              WHERE dl.dc_id = v.dc_id) AS prns
+              WHERE dl.dc_id = v.dc_id) AS prns,
+            (SELECT GROUP_CONCAT(CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM FORMAT(l.in_transit_qty, 3))), ' ', l.uom, ' ', l.item_name)
+                    ORDER BY l.dc_line_id SEPARATOR '|')
+               FROM v_dc_line_status l WHERE l.dc_id = v.dc_id AND l.in_transit_qty > 0.0005) AS still
        FROM v_dc_status v
       WHERE v.to_site_id = ? AND v.state IN ('IN_TRANSIT','PART_ACK')
       ORDER BY v.days_out DESC, v.dc_date`, [site.id]);
@@ -55,7 +58,10 @@ router.get('/:siteId/inbox', wrap(async (req, res) => {
             v.receipt_state,
             (SELECT GROUP_CONCAT(DISTINCT i.doc_no ORDER BY i.doc_no SEPARATOR ', ')
                FROM purchase_order_indents poi JOIN indents i ON i.id = poi.indent_id
-              WHERE poi.po_id = v.po_id) AS prns
+              WHERE poi.po_id = v.po_id) AS prns,
+            (SELECT GROUP_CONCAT(CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM FORMAT(l.pending_qty, 3))), ' ', l.uom, ' ', l.item_name)
+                    ORDER BY l.po_line_id SEPARATOR '|')
+               FROM v_po_line_status l WHERE l.po_id = v.po_id AND l.pending_qty > 0.0005) AS still
        FROM v_po_status v JOIN purchase_orders po ON po.id = v.po_id
       WHERE po.status = 'APPROVED' AND v.deliver_to_id = ? AND v.pending_qty > 0.0005
       ORDER BY v.expected_date IS NULL, v.expected_date`, [site.id]);
@@ -63,6 +69,7 @@ router.get('/:siteId/inbox', wrap(async (req, res) => {
   // what this site has signed for lately, both ways in
   const signed = await many(
     `SELECT 'DC' AS kind, a.id, d.doc_no, a.ack_date AS on_date, u.name AS by_name, a.note,
+            (SELECT name FROM sites WHERE id = d.from_site_id) AS from_name, d.id AS doc_id,
             (SELECT COALESCE(SUM(al.qty), 0) FROM dc_acknowledgement_lines al
               WHERE al.ack_id = a.id) AS qty
        FROM dc_acknowledgements a
@@ -71,7 +78,7 @@ router.get('/:siteId/inbox', wrap(async (req, res) => {
       WHERE d.to_site_id = ?
       UNION ALL
      SELECT 'GRN' AS kind, g.grn_id AS id, g.doc_no, g.receipt_date AS on_date,
-            g.received_by_name AS by_name, g.note, g.grn_qty AS qty
+            g.received_by_name AS by_name, g.note, g.supplier_name AS from_name, g.grn_id AS doc_id, g.grn_qty AS qty
        FROM v_grn_status g WHERE g.site_id = ?
       ORDER BY on_date DESC, id DESC LIMIT 40`, [site.id, site.id]);
 

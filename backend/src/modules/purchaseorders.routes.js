@@ -5,7 +5,7 @@ const { many, one, run, tx } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
-const { conflict, notFound, badRequest } = require('../lib/errors');
+const { conflict, notFound, badRequest, forbidden } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { releaseForGrn } = require('../lib/dispatch');
 const { plural } = require('../lib/words');
@@ -488,6 +488,11 @@ router.post('/:id/receipts',
     // in another store's order, however convenient that would be — the
     // stock would land on the wrong shelf and the PRN would be answered
     // from a place the material never reached.
+    // a site login signs only for orders sent to one of its own sites
+    if (['Site', 'Project Manager'].includes(req.user?.department)) {
+      const scope = req.access?.siteIds || null;
+      if (scope && !scope.has(Number(po.deliver_to_id))) throw forbidden('This order is not coming to one of your sites');
+    }
     if (req.body.atSiteId && req.body.atSiteId !== po.deliver_to_id) {
       const want = await one(`SELECT name FROM sites WHERE id = ?`, [po.deliver_to_id]);
       const here = await one(`SELECT name FROM sites WHERE id = ?`, [req.body.atSiteId]);

@@ -61,6 +61,7 @@ const SiteHome = lazy(() => import('./pages/site/SiteHome'));
 const SitePrns = lazy(() => import('./pages/site/SitePrns'));
 const SitePrn = lazy(() => import('./pages/site/Prn'));
 const PrnForm = lazy(() => import('./pages/site/PrnForm'));
+const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
@@ -839,7 +840,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/challans" element={<Challans />} />
                 <Route path="/challans/new" element={<Navigate to="/store/prns" replace />} />
                 <Route path="/challans/:id" element={<ChallanDetail />} />
-                <Route path="/site/inbox" element={<SiteInbox />} />
+                <Route path="/site/inbox" element={<SiteReceive />} />
                 <Route path="/site/stock" element={<SiteStock />} />
                 <Route path="/site/transfers" element={<SiteTransfers />} />
                 <Route path="/site/sent" element={<SentAndReorder />} />

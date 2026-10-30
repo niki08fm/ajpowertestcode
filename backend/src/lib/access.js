@@ -82,7 +82,8 @@ const WRITES = [
   // store — and the sending site writes the challan for a transfer
   [/^\/challans(\/|$)/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
   [/^\/transfers(\/|$)/, [ROLES.STORE]],
-  [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE]],
+  // an order delivered straight to a site is signed for at that site
+  [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
   // a new item: Planning adds one too, when a BOQ needs what the
   // master lacks. Changing an existing item stays with the store.
   [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],
