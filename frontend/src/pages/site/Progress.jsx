@@ -19,11 +19,19 @@ const APPROVAL = { SUBMITTED: ['With approval', 'info'], APPROVED: ['Approved', 
  * documents behind any stage of any line. Percentages, not money.
  */
 export default function Progress() {
-  const { siteId } = useApp();
+  const { siteId: sid0, setSite, allSites, access } = useApp();
+  // the GM and Management pick the site here: Progress sits in their own menu, not in a site's
+  const siteId = sid0 && allSites.some((s) => s.id === sid0) ? sid0 : access?.overseer ? allSites[0]?.id : sid0;
   const [find, setFind] = useState('');
   const [open, setOpen] = useState(null);
   const r = useApi(siteId ? `/progress/site/${siteId}/flow` : null, [siteId]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Progress" sub="Each work order line, from what was indented to what was billed. Click a stage on a line for the documents behind it." />;
+  const pick = access?.overseer && allSites.length > 1 ? (
+    <select className="inp tb-f set" aria-label="Site" value={siteId || ''} onChange={(e) => setSite(Number(e.target.value))}>
+      {allSites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+    </select>
+  ) : null;
+  const head = <PageHead back={access?.overseer ? null : { to: '/', label: 'Home' }} title="Progress" actions={pick}
+    sub={access?.overseer ? 'How far each site has got, in percent: indented, received, consumed and billed — overall and line by line.' : 'Each work order line, from what was indented to what was billed. Click a stage on a line for the documents behind it.'} />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see its progress.</Banner></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="progress" /></div></>;

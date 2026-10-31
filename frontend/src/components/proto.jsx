@@ -3,14 +3,25 @@
  * components, with the same markup and class names, so a screen built
  * from them looks exactly as it does in the prototype under proto.css.
  */
-import { cloneElement, useEffect, useState } from 'react';
+import { cloneElement, createContext, useContext, useEffect, useState } from 'react';
 import { Icon } from './icons';
 
-export const Btn = ({ kind = '', icon, onClick, disabled, title, children, type = 'button' }) => (
-  <button type={type} className={`btn ${kind}`} onClick={onClick} disabled={disabled} title={title}>
-    {icon ? <Icon name={icon} size={15} /> : null}{children}
-  </button>
-);
+/**
+ * Read-only: a department's desk as Management and the GM see it
+ * (design/prototype: SCR.Dept, ro). The same numbers; no button that
+ * does the work, no tile or row that goes anywhere.
+ */
+export const RoCtx = createContext(false);
+export const useRo = () => useContext(RoCtx);
+
+export const Btn = ({ kind = '', icon, onClick, disabled, title, children, type = 'button' }) => {
+  if (useContext(RoCtx)) return null;
+  return (
+    <button type={type} className={`btn ${kind}`} onClick={onClick} disabled={disabled} title={title}>
+      {icon ? <Icon name={icon} size={15} /> : null}{children}
+    </button>
+  );
+};
 
 export const Card = ({ title, sub, act, flush, foot, id, children }) => (
   <section className="card" id={id}>
@@ -25,9 +36,12 @@ export const Card = ({ title, sub, act, flush, foot, id, children }) => (
   </section>
 );
 
-export const Tiles = ({ items }) => (
+export const Tiles = ({ items }) => {
+  const ro = useContext(RoCtx);
+  return (
   <div className="tiles">
-    {items.map((t, i) => {
+    {items.filter(Boolean).map((t0, i) => {
+      const t = ro ? { ...t0, go: null } : t0;
       const inner = [
         <span className="l" key="l">{t.label}</span>,
         <span className="v" key="v">{t.value}</span>,
@@ -38,7 +52,8 @@ export const Tiles = ({ items }) => (
         : <div key={i} className={`tile ${t.tone || ''}`}>{inner}</div>;
     })}
   </div>
-);
+  );
+};
 
 export const Banner = ({ tone = 'info', act, children }) => (
   <div className={`banner ${tone}`}><div>{children}</div>{act || null}</div>
@@ -100,7 +115,10 @@ export const Sel = ({ id, value, onChange, options, blank, label, disabled }) =>
 export const Tag = ({ tone, children }) => <span className={`tag ${tone || ''}`}>{children}</span>;
 
 /** A short list on a desk card (design/prototype: SCR.MiniList). rows: { k, t, s, r, tone, go } */
-export function MiniList({ title, sub, rows: all, max = 5, total, all: seeAll, empty }) {
+export function MiniList({ title, sub, rows: all0, max = 5, total, all: seeAll0, empty }) {
+  const ro = useContext(RoCtx);
+  const all = ro ? all0.map((r) => ({ ...r, go: null })) : all0;
+  const seeAll = ro ? null : seeAll0;
   const rows = all.slice(0, max);
   const n = total != null ? total : all.length;
   const act = seeAll ? <Btn kind="sm" onClick={seeAll}>{n > rows.length ? `See all ${n}` : 'See all'}</Btn> : null;
@@ -233,3 +251,69 @@ export const Avatar = ({ code, cat, size = 42 }) => {
     </span>
   );
 };
+
+/** A drawer from the right (design/prototype: UI.Sheet). */
+export function Sheet({ title, pre, sub, wide, onClose, foot, children }) {
+  useEffect(() => {
+    const k = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="sh-h"><div>{pre || null}<h2>{title}</h2>{sub ? <p>{sub}</p> : null}</div><button type="button" className="btn sm" onClick={onClose}>Close</button></header>
+        <div className="sh-b">{children}</div>
+        {foot ? <footer className="sh-f">{foot}</footer> : null}
+      </div>
+    </div>
+  );
+}
+
+/** Where a piece of work is on its road (design/prototype: UI.Steps). */
+export const Steps = ({ steps }) => (
+  <div className="journey">{steps.map((s, i) => <div key={i} className={`jstep ${s.cls || ''}`}><b>{s.label}</b><small>{s.sub}</small></div>)}</div>
+);
+
+const clampW = (v) => Math.max(0, Math.min(100, v || 0));
+const VCLS = { bad: 'bad-t', good: 'good-t', warn: 'warn-t' };
+/** Rows of stacked bars (design/prototype: UI.Bars). rows: { label, sub, segs: [{ cls, w, tip }], value, vsub, vcls, go } */
+export function Bars({ legend, rows }) {
+  const ro = useContext(RoCtx);
+  return (
+    <div>
+      {legend ? <div style={{ padding: '0 20px 10px' }}><Legend items={legend} /></div> : null}
+      {rows.map((r, i) => {
+        const inner = [<span key="a"><b>{r.label}</b>{r.sub ? <small>{r.sub}</small> : null}</span>,
+          <span key="b" className="stack">{r.segs.map((s, j) => <i key={j} className={s.cls} style={{ width: `${clampW(s.w)}%` }} title={s.tip} />)}</span>,
+          <span key="c" className="r"><span className={VCLS[r.vcls] || ''}>{r.value}</span>{r.vsub ? <small>{r.vsub}</small> : null}</span>];
+        return r.go && !ro ? <button key={i} type="button" className="brow" onClick={r.go}>{inner}</button> : <div key={i} className="brow">{inner}</div>;
+      })}
+    </div>
+  );
+}
+
+/** The signatures on a document, level by level (design/prototype: UI.ChainView). trail: lib/approvals trail() */
+export function ChainView({ trail, steps: given, none }) {
+  const D2 = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
+  const waited = (d) => { if (!d) return ''; const n = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 864e5)); return n === 0 ? 'today' : n === 1 ? '1 day' : `${n} days`; };
+  const steps = given || trail?.steps;
+  if (!steps) return <p className="muted">{none || 'Not sent for approval yet.'}</p>;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+      {steps.map((s) => {
+        const state = s.state === 'APPROVED' ? `Signed${s.at ? ` ${D2(s.at)}` : ''}` : s.state === 'RETURNED' ? 'Sent back'
+          : s.state === 'WAITING' ? `Waiting · ${waited(trail?.waitingSince)}` : trail?.status === 'APPROVED' ? 'Signed' : 'After that';
+        return (
+          <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
+            <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || (s.who || []).join(' or ') || 'Nobody active can sign'}</small></span>
+            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'attention' : 'neutral'}>{state}</Tag></div>
+        );
+      })}
+      {(trail?.events || []).length ? (
+        <details><summary className="muted" style={{ cursor: 'pointer', fontSize: '13px' }}>{`History · ${trail.events.length} ${trail.events.length === 1 ? 'entry' : 'entries'}`}</summary>
+          <div style={{ marginTop: '8px' }}>{trail.events.map((e, i) => <div key={i} style={{ fontSize: '13px', padding: '4px 0' }}>{`${D2(e.at)} · `}<b>{e.by}</b>{` · ${e.action === 'APPROVED' ? 'Approved' : e.action === 'RETURNED' ? 'Sent back' : 'Sent'}${e.note ? ` — “${e.note}”` : ''}`}</div>)}</div></details>
+      ) : null}
+    </div>
+  );
+}

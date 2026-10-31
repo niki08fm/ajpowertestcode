@@ -1,357 +1,178 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
-import { api, money, dmy, plural, withBranch } from '../api';
-import {
-  useApi, Card, Field, Empty, Loading, ErrorNote, Modal, Stat, useToast, Status, Code,
-} from '../components/ui';
-import { Icon } from '../components/icons';
-import { AlertList } from './Alerts';
+import { api, withBranch } from '../api';
+import { useApi, Loading, ErrorNote, useToast } from '../components/ui';
+import { Card, Chips, Tag, Btn, KV, Banner, Field, Inp, Area, Sheet, ChainView } from '../components/proto';
+import DataTable from '../components/DataTable';
+import { PhotoStrip } from '../components/Photos';
+import { M, D, inr } from '../lib/fmt';
 
 /**
- * Everything waiting on your decision, in one place.
+ * Approvals (design/prototype: SCR.Approvals, SCR.ApprovalSheet): what is
+ * waiting for your signature, oldest first. Management and the GM also see
+ * where everything else is waiting. A row opens the sheet: the document's
+ * facts and lines, anything past an estimate or an indent, the signatures,
+ * then sign or send it back.
  *
- * Five documents are approved twice — the BOQ, the PRN, the rate
- * comparison, the purchase order and the bill. The site's GM approves
- * level 1 and Management level 2, and the same person may not do both,
- * so a document you approved once does not come back to you for level 2.
- * The Level column says which of the two you are being asked for.
- *
- * Two are decided once. An expense claim is the site's own money and
- * its GM decides it; a transfer request is one site asking another for
- * stock, and only the site being asked can agree to send it.
- *
- * There is no second approval system behind this screen. Each decision
- * is the document's own — the same call its own screen makes — so the
- * document's history records it exactly as if it had been decided there.
- *
- * Oldest on your desk first.
+ * There is no second approval system behind this screen. Each decision is
+ * the document's own call, so its history records it exactly as if it had
+ * been decided on its own page.
  */
-
-const TYPES = {
-  BOQ: { label: 'BOQ', open: () => '/boq' },
-  PRN: { label: 'PRN', open: (r) => `/indents/${r.id}` },
-  COMPARISON: { label: 'Rate comparison', open: (r) => `/comparisons/${r.id}` },
-  PO: { label: 'Purchase order', open: (r) => `/purchase-orders/${r.id}` },
-  BILL: { label: 'RA bill', open: () => '/billing/bills' },
-  EXPENSE: { label: 'Expense claim', open: () => '/site/expenses' },
-  TRANSFER: { label: 'Transfer request', open: () => '/site/transfers' },
-  DAMAGE: { label: 'Damage / missing note', open: (r) => `/store/losses/${r.id}` },
-};
-
-/** What happens after an approval, per document, so the button's consequence is known. */
-const AFTER_APPROVAL = {
-  BOQ: 'The BOQ locks, and the site can raise PRNs against it.',
-  PRN: 'The store sends it from stock, or Procurement orders it.',
-  COMPARISON: 'Procurement can raise a purchase order from the chosen supplier.',
-  PO: 'The order can go to the supplier, and the store can receive against it.',
-  BILL: 'The bill is raised to the client and counts as revenue.',
-};
-
-const TWO_LEVEL = (row) => ({
-  action: 'APPROVED', label: 'Approve', pri: true,
-  consequence: Number(row.level) === 1 && Number(row.levels) > 1
-    ? 'This is level 1 of 2. It then goes to Management for level 2.'
-    : `This is the final approval. ${AFTER_APPROVAL[row.type] || ''}`,
-});
-const SEND_BACK = (row) => ({
-  action: 'RETURNED', label: 'Send back', note: true,
-  consequence: `It goes back to ${row.raisedBy || 'whoever raised it'} with your reason. They can change it and send it again; approval starts again at level 1.`,
-});
-
-/** The decisions each type can take, and what each one does. */
-const DECISIONS = {
-  BOQ: (r) => [TWO_LEVEL(r), SEND_BACK(r)],
-  PRN: (r) => [TWO_LEVEL(r), SEND_BACK(r)],
-  COMPARISON: (r) => [TWO_LEVEL(r), SEND_BACK(r)],
-  PO: (r) => [TWO_LEVEL(r), SEND_BACK(r)],
-  BILL: (r) => [TWO_LEVEL(r), SEND_BACK(r)],
-  EXPENSE: (r) => [
-    { action: 'APPROVED', label: 'Approve', pri: true,
-      consequence: 'The full amount claimed counts as cost for the site.' },
-    { action: 'PART', label: 'Part-approve', amount: true, note: true,
-      consequence: 'Only the amount you allow counts as cost. The rest is disallowed, and the site sees your reason.' },
-    SEND_BACK(r),
-    { action: 'REJECTED', label: 'Reject', note: true, bad: true,
-      consequence: 'The claim is closed. None of it counts as cost, and it cannot be sent again.' },
-  ],
-  DAMAGE: (r) => [
-    { action: 'APPROVE', label: Number(r.level) === 1 ? 'Checked · send to Management' : 'Approve', pri: true,
-      consequence: Number(r.level) === 1 ? 'You have checked it. It goes to Management to approve; the stock changes only then.'
-        : 'The stock comes off (or goes on) the books now, at the store’s rate for the day.' },
-    { action: 'REFUSE', label: 'Refuse', note: true, bad: true,
-      consequence: 'The note is closed. Nothing changes on the books, and the store sees your reason.' },
-  ],
-  TRANSFER: () => [
-    { action: 'ACCEPTED', label: 'Accept', pri: true,
-      consequence: 'Your site agrees to send this material. You then dispatch it on a delivery challan from “Send to another site”.' },
-    { action: 'REJECTED', label: 'Reject', note: true, bad: true,
-      consequence: 'Your site will not send it. The store has to find it another way.' },
-  ],
-};
+export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', DAMAGE: 'Damage / missing note' };
 const ENDPOINT = {
   BOQ: (id) => `/boq/${id}/decide`,
   PRN: (id) => `/indents/${id}/decide`,
-  // the comparison's own /decide picks the winning supplier; this one
-  // approves that choice, which is why it has a name of its own
+  // the comparison's own /decide picks the winner; this approves that choice
   COMPARISON: (id) => `/comparisons/${id}/decide-approval`,
   PO: (id) => `/purchase-orders/${id}/decide`,
   BILL: (id) => `/bills/${id}/decide`,
   EXPENSE: (id) => `/expenses/${id}/decide`,
   TRANSFER: (id) => `/transfers/${id}/decide`,
-  DAMAGE: (id, row) => `/storeops/losses/${id}/${Number(row.level) === 1 ? 'check' : 'decide'}`,
+  DAMAGE: (id, lv) => `/storeops/losses/${id}/${Number(lv) === 1 ? 'check' : 'decide'}`,
 };
-
-/** How long it has sat with you, and when that becomes something to act on. */
-const ageTone = (d) => (d >= 3 ? 'attention' : 'neutral');
-const ageWord = (d) => (d === 0 ? 'Today' : plural(d, 'day'));
+export const dW = (n) => (n <= 0 ? 'today' : `${n}${n === 1 ? ' day' : ' days'}`);
+/** Who sees amounts on a row (design/prototype: SCR.apMoney). */
+export const apMoney = (role) => (a) => role === 'Management' || role === 'General Manager'
+  || (a.type === 'EXPENSE' && (role === 'Project Manager' || role === 'Site')) || (a.type === 'BILL' && role === 'Billing')
+  || ((a.type === 'PO' || a.type === 'COMPARISON') && role === 'Procurement');
+export const AP_COLS = [{ k: 'id', label: 'Document', kind: 'code', sub: 'type' }, { k: 'proj', label: 'Project', sub: 'by' }, { k: 'what', label: 'What' }, { k: 'amt', label: 'Amount', al: 'r' },
+  { k: 'stage', label: 'Stage', render: (r) => <span><Tag tone="info">{r.stage[0]}</Tag><small>{r.with}</small></span> }, { k: 'age', label: 'Waiting', al: 'r' }];
+export const apRows = (list, money, open) => list.map((a) => ({
+  id: a.docNo, type: TYPE[a.type], proj: a.site?.name || a.branch?.name, by: `${a.raisedBy || '—'} · ${D(a.raisedOn)}`, what: a.summary,
+  amt: money(a) && a.amount != null ? M(a.amount) : '—', _s_amt: a.amount,
+  stage: [a.levels > 1 ? `Level ${a.level} of 2` : 'One signature', 'info'], with: `with ${(a.with?.who || []).join(' or ') || '—'}`,
+  age: dW(a.daysWaiting), ageTone: a.daysWaiting > 2 ? 'bad' : '', _s_age: a.daysWaiting, _key: `${a.type}:${a.id}`, onClick: () => open(`${a.type}:${a.id}`),
+}));
 
 export function Approvals() {
-  const { refreshApprovals, access, branchId, branchName } = useApp();
-  // an overseer's picker narrows the inbox to one branch; everyone else
-  // sees everything routed to them
-  const bId = access?.overseer ? branchId : null;
-  // what has gone wrong, shown to the people who oversee before anything else
-  const alerts = useApi(access?.overseer ? withBranch('/alerts', bId) : null, [access?.overseer, bId]);
-  const [type, setType] = useState('');
-  const [deciding, setDeciding] = useState(null);   // { row, decision }
-  const { data, error, loading, reload } = useApi(
-    withBranch(`/approvals${type ? `?type=${type}` : ''}`, bId), [type, bId]);
+  const { access, branchId, refreshApprovals } = useApp();
+  const nav = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  const over = !!access?.overseer;
+  const tab = ['all', 'decided'].includes(sp.get('tab')) && (sp.get('tab') !== 'all' || over) ? sp.get('tab') : 'mine';
+  const openKey = sp.get('open');
+  const [type, setType] = useState('ALL');
+  const bId = over ? branchId : null;
+  const mine = useApi(withBranch('/approvals', bId), [bId]);
+  const all = useApi(over ? withBranch('/approvals?all=1', bId) : null, [bId, over]);
+  const dec = useApi(withBranch('/approvals/decided?days=60', bId), [bId]);
+  const set = (o) => { const n = { tab, open: openKey, ...o }; setSp(Object.fromEntries(Object.entries(n).filter(([k, v]) => v && !(k === 'tab' && v === 'mine'))), { replace: true }); };
+  const open = (k) => set({ open: k });
+  const head = <PageHead title="Approvals" sub="What is waiting for your signature, oldest first. Management and GMs also see where everything else is waiting." />;
+  const err = mine.error || all.error || dec.error;
+  if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { mine.reload(); all.reload(); dec.reload(); }} /></div></>;
+  if (!mine.data || (over && !all.data) || !dec.data) return <>{head}<div className="page-body"><Loading what="what is waiting" /></div></>;
 
-  const done = () => { setDeciding(null); reload(); refreshApprovals?.(); };
-  const me = data?.me;
-
+  const money = apMoney(access.role);
+  const tabs = [{ label: 'Waiting on me', n: mine.data.rows.length, on: tab === 'mine', go: () => { setType('ALL'); set({ tab: 'mine' }); } }];
+  if (over) tabs.push({ label: access.role === 'General Manager' ? 'Everything waiting on my projects' : 'Everything waiting', n: all.data.rows.length, on: tab === 'all', go: () => { setType('ALL'); set({ tab: 'all' }); } });
+  tabs.push({ label: 'Decided by me', n: dec.data.rows.length, on: tab === 'decided', go: () => set({ tab: 'decided' }) });
+  const list = tab === 'all' ? all.data.rows : mine.data.rows;
+  const types = {}; for (const a of list) types[a.type] = (types[a.type] || 0) + 1;
+  const shown = list.filter((a) => type === 'ALL' || a.type === type);
+  const WORD = { APPROVED: 'Approved', ACCEPTED: 'Accepted', RETURNED: 'Sent back', REJECTED: 'Refused', PARTIAL: 'Part approved' };
+  const done = () => { set({ open: null }); mine.reload(); all.reload(); dec.reload(); refreshApprovals?.(); };
   return (
     <>
-      <PageHead title="Waiting on me"
-        sub={`Everything routed to ${me ? me.name : 'you'} by name, ${bId ? `in ${branchName}` : 'from every branch'}. Oldest first.`}
-        actions={<button className="btn" onClick={reload}><Icon name="refresh" size={14} />Refresh</button>} />
+      {head}
       <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-
-        {(alerts.data?.rows || []).length > 0 && (
-          <Card title="Needs attention"
-            sub="Challans not signed for a day after dispatch, short deliveries, PRNs past their needed-by date, and orders past their due date"
-            actions={<Link className="btn sm" to="/alerts">All alerts</Link>}>
-            <AlertList rows={alerts.data.rows.slice(0, 5)} compact />
+        <Chips items={tabs} />
+        {tab !== 'decided' && Object.keys(types).length > 1 ? (
+          <Chips label="Type" items={[{ label: 'All', n: list.length, on: type === 'ALL', go: () => setType('ALL') }].concat(Object.keys(types).map((t) => ({ label: TYPE[t], n: types[t], on: type === t, go: () => setType(t) })))} />
+        ) : null}
+        {tab === 'decided' ? (
+          <Card flush>
+            <DataTable minw={520} empty="Nothing decided in the last 60 days."
+              cols={[{ k: 'doc', label: 'Document', kind: 'code', sub: 'type' }, { k: 'proj', label: 'Project' }, { k: 'what', label: 'What you did' }, { k: 'at', label: 'When' }]}
+              rows={dec.data.rows.map((d, i) => ({ doc: d.docNo, type: TYPE[d.type] || d.type, proj: d.site, what: `${WORD[d.action] || d.action}${d.stage ? ` · ${d.stage.toLowerCase()}` : ''}${d.amount != null ? ` · ${inr(d.amount)} allowed` : ''}${d.note ? ` — “${d.note}”` : ''}`, at: D(d.at), _key: i }))} />
           </Card>
-        )}
-
-        {data && (
-          <Card className="pad">
-            <div className="stats">
-              <Stat n={data.totals.waiting} label="waiting for you" />
-              <Stat n={data.totals.overTwoDays} label="with you more than 2 days"
-                tone={data.totals.overTwoDays ? 'warn' : undefined} />
-              <Stat n={data.totals.oldestDays ? plural(data.totals.oldestDays, 'day') : 'Today'} label="oldest has waited" />
-              {data.totals.value > 0 && <Stat n={money(data.totals.value)} label="value of claims and orders waiting" />}
-            </div>
-          </Card>
-        )}
-
-        <div className="chips" role="group" aria-label="Show one kind of document" style={{ margin: '14px 0' }}>
-          {[['', 'Everything'], ...Object.entries(TYPES).map(([k, v]) => [k, v.label])].map(([k, l]) => (
-            <button key={k || 'all'} type="button" aria-pressed={type === k}
-              className={`btn sm toggle ${type === k ? 'on' : ''}`} onClick={() => setType(k)}>
-              {l}{k && data?.totals.byType[k] ? <span className="n">{data.totals.byType[k]}</span> : null}
-            </button>
-          ))}
-        </div>
-
-        {loading && !data ? <Loading what="what is waiting on you" /> : (
-          <Card>
-            <div className="tw">
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ width: 210 }}>Document</th>
-                    <th>For</th>
-                    <th className="rt" style={{ width: 110 }}>Value</th>
-                    <th style={{ width: 110 }}>You approve</th>
-                    <th style={{ width: 96 }}>With you</th>
-                    <th><span className="vh">Decide</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(data?.rows || []).map((r) => (
-                    <tr key={`${r.type}-${r.id}`}>
-                      <td>
-                        <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>{TYPES[r.type].label}</span>
-                        <Link className="linkish" to={TYPES[r.type].open(r)} style={{ display: 'block' }}>
-                          <Code>{r.docNo}</Code>
-                        </Link>
-                        <small>by {r.raisedBy || '—'} · {dmy(r.raisedOn)}</small>
-                      </td>
-                      <td>
-                        <b>{r.site.name || r.branch.name}</b>
-                        <small>{r.site.name ? `${r.branch.name} · ` : ''}
-                          {r.summary}
-                          {r.neededBy ? ` · needed by ${dmy(r.neededBy)}` : ''}
-                        </small>
-                        {r.flags ? (
-                          <div style={{ marginTop: 4 }}>
-                            <Status tone="attention" icon="alert" label={`${plural(r.flags, 'line')} past the estimate`} />
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="rt mono">{r.amount != null ? money(r.amount) : '—'}</td>
-                      <td>{r.stage || <span style={{ color: 'var(--muted)' }}>One decision</span>}</td>
-                      <td><Status tone={ageTone(r.daysWaiting)} icon="clock" label={ageWord(r.daysWaiting)} /></td>
-                      <td className="rt" style={{ whiteSpace: 'nowrap' }}>
-                        {DECISIONS[r.type](r).map((d) => (
-                          <button key={d.action} type="button" style={{ marginLeft: 6 }}
-                            className={`btn sm ${d.pri ? 'pri' : ''} ${d.bad ? 'bad' : ''}`}
-                            onClick={() => setDeciding({ row: r, decision: d })}>{d.label}</button>
-                        ))}
-                      </td>
-                    </tr>
-                  ))}
-                  {!(data?.rows || []).length && (
-                    <tr><td colSpan={6}>
-                      <Empty icon="check" title={type ? `No ${TYPES[type].label.toLowerCase()}s are waiting for you` : 'Nothing is waiting for you'}>
-                        What arrives here: a PRN, BOQ, bill or expense claim from a site you are GM of;
-                        a rate comparison or purchase order for Management; a transfer your site is asked to send.
-                      </Empty>
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+        ) : (
+          <Card flush foot="Oldest on the desk first. Click a row to read it, then sign or send it back.">
+            <DataTable key={tab + type} filters={['proj']} cols={AP_COLS} rows={apRows(shown, money, open)} empty={tab === 'mine' ? 'Nothing is waiting on you.' : 'Nothing is waiting.'} minw={860} />
           </Card>
         )}
       </div>
-
-      {deciding && (
-        <Decide row={deciding.row} decision={deciding.decision}
-          onClose={() => setDeciding(null)} onDone={done} />
-      )}
+      {openKey ? <ApprovalSheet k={openKey} onClose={() => set({ open: null })} onDone={done} onOpen={(to) => { set({ open: null }); nav(to); }} /> : null}
     </>
   );
 }
 
-function Decide({ row, decision, onClose, onDone }) {
+/** The old address of "Decided by me" lands on its tab. */
+export const Decided = () => <Navigate to="/approvals?tab=decided" replace />;
+
+/**
+ * One document to read and sign (design/prototype: SCR.ApprovalSheet).
+ * k is "TYPE:id". onOpen(path) leaves for the full document.
+ */
+export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
   const toast = useToast();
+  const { access } = useApp();
+  const [type, id] = k.split(':');
+  const r = useApi(`/approvals/sheet/${type}/${id}`, [k]);
   const [note, setNote] = useState('');
-  const [amount, setAmount] = useState(row.amount != null ? String(row.amount) : '');
+  const [amt, setAmt] = useState('');
   const [busy, setBusy] = useState(false);
-
-  const needsNote = decision.note && decision.action !== 'PART';
-  const amountBad = decision.amount
-    && !(Number(amount) >= 0 && Number(amount) < Number(row.amount));
-  const ready = !busy && (!needsNote || note.trim()) && !amountBad;
-
-  const go = async () => {
+  if (r.error) return <Sheet title={id} onClose={onClose}><ErrorNote error={r.error} onRetry={r.reload} /></Sheet>;
+  if (!r.data) return <Sheet title="…" onClose={onClose}><Loading what="the document" /></Sheet>;
+  const d = r.data;
+  const run = async (body, word) => {
     setBusy(true);
     try {
-      const body = decision.action === 'PART'
-        ? { action: 'APPROVED', amount: Number(amount), note: note.trim() || undefined }
-        : { action: decision.action, note: note.trim() || undefined };
-      const r = await api.post(ENDPOINT[row.type](row.id, row), body);
-      const DONE = { APPROVED: 'approved', PART: 'part-approved', RETURNED: 'sent back',
-        REJECTED: 'rejected', ACCEPTED: 'accepted', APPROVE: 'approved', REFUSE: 'refused' };
-      toast(r?.message || `${row.docNo} ${DONE[decision.action]}`, 'ok');
-      onDone();
+      const res = await api.post(ENDPOINT[type](id, d.level), body);
+      toast(res?.message || `${d.docNo} ${word}.`, 'ok');
+      onDone?.();
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
-
-  return (
-    <Modal title={`${decision.label}: ${row.docNo}`}
-      sub={`${TYPES[row.type].label} · ${row.site.name || row.branch.name} · with you ${ageWord(row.daysWaiting).toLowerCase()}`}
-      onClose={onClose}
-      footer={
+  const n = note.trim();
+  let foot = null;
+  if (d.can) {
+    if (type === 'EXPENSE') {
+      foot = (
         <>
-          <button className="btn" onClick={onClose}>Go back</button>
-          <button className={`btn ${decision.bad ? 'bad' : 'pri'}`} disabled={!ready} onClick={go}>
-            {busy ? 'Saving…' : decision.label}
-          </button>
+          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn>
+          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'refused')}>Refuse</Btn>
+          <span className="sp" />
+          <Btn disabled={!(Number(amt) > 0) || !n || busy} onClick={() => run({ action: 'APPROVED', amount: Number(amt), note: n }, 'part approved')}>Part approve</Btn>
+          <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{`Approve ${inr(d.amount)}`}</Btn>
         </>
-      }>
-      <p style={{ margin: '0 0 10px' }}>
-        <b>{row.summary}</b>
-        {row.amount != null && <> · claimed <b className="mono">{money(row.amount)}</b></>}
-      </p>
-      <p className="consequence">{decision.consequence}</p>
-      {decision.amount && (
-        <Field label="Amount allowed" bad={amountBad}
-          hint={amountBad ? `Must be less than the ${money(row.amount)} claimed — for the full amount, use Approve` : 'The rest of the claim is disallowed'}>
-          <input className="inp mono" type="number" min="0" step="0.01" inputMode="decimal" value={amount} autoFocus
-            onChange={(e) => setAmount(e.target.value)} />
-        </Field>
-      )}
-      {decision.note && (
-        <Field label={needsNote ? 'Reason' : 'Reason (optional)'}
-          hint={needsNote ? 'Required — whoever raised it sees this' : 'Whoever raised it sees this'}>
-          <textarea className="inp" rows={3} value={note} autoFocus={!decision.amount}
-            onChange={(e) => setNote(e.target.value)} />
-        </Field>
-      )}
-    </Modal>
-  );
-}
-
-/** What I have decided, read back from each document's own history. */
-export function Decided() {
-  const { access, branchId } = useApp();
-  const bId = access?.overseer ? branchId : null;
-  const [days, setDays] = useState(60);
-  const { data, error, loading, reload } = useApi(
-    withBranch(`/approvals/decided?days=${days}`, bId), [days, bId]);
-  const WORD = {
-    APPROVED: ['done', 'Approved'], ACCEPTED: ['done', 'Accepted'],
-    RETURNED: ['attention', 'Sent back'], REJECTED: ['stopped', 'Rejected'],
-  };
+      );
+    } else if (type === 'DAMAGE') {
+      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REFUSE', note: n }, 'refused')}>Refuse</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVE', note: n || undefined }, 'approved')}>{d.level === 1 ? 'Checked · send to Management' : 'Approve the write-off'}</Btn></>;
+    } else if (type === 'TRANSFER') {
+      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'rejected')}>Reject</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'ACCEPTED' }, 'accepted')}>Accept</Btn></>;
+    } else {
+      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{d.level < d.levels ? `Sign level ${d.level} of ${d.levels}` : 'Approve'}</Btn></>;
+    }
+  }
+  const who = (d.waiting || []).join(' or ') || 'the approver';
   return (
-    <>
-      <PageHead title="Decided by me" sub="Read back from each document's own history, newest first" />
-      <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-        <div className="searchbar">
-          <Field label="Period">
-            <select className="inp" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-              <option value={60}>Last 60 days</option>
-              <option value={365}>Last year</option>
-            </select>
-          </Field>
-        </div>
-        {loading && !data ? <Loading what="your decisions" /> : (
-          <Card>
-            <div className="tw">
-              <table>
-                <thead>
-                  <tr><th style={{ width: 190 }}>Document</th>
-                    <th>For</th><th style={{ width: 170 }}>Your decision</th>
-                    <th className="rt" style={{ width: 120 }}>Allowed</th><th style={{ width: 130 }}>When</th></tr>
-                </thead>
-                <tbody>
-                  {(data?.rows || []).map((r, i) => {
-                    const [tone, word] = WORD[r.action] || ['neutral', r.action];
-                    return (
-                      <tr key={`${r.type}-${r.id}-${i}`}>
-                        <td>
-                          <span style={{ fontSize: 12.5, color: 'var(--muted)', fontWeight: 600 }}>{TYPES[r.type]?.label || r.type}</span>
-                          <Link className="linkish" style={{ display: 'block' }} to={TYPES[r.type].open(r)}><Code>{r.docNo}</Code></Link>
-                        </td>
-                        <td>{r.site}{r.note && <small>“{r.note}”</small>}</td>
-                        <td>
-                          <Status tone={tone} label={word} />
-                          {r.stage && <small>{r.stage}</small>}
-                        </td>
-                        <td className="rt mono">{r.amount != null ? money(r.amount) : '—'}</td>
-                        <td className="mono">{dmy(r.at)}</td>
-                      </tr>
-                    );
-                  })}
-                  {!(data?.rows || []).length && (
-                    <tr><td colSpan={5}><Empty title="You decided nothing in this period" /></td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-      </div>
-    </>
+    <Sheet title={d.docNo} pre={<Tag tone="info">{d.typeName}</Tag>} sub={d.sub} onClose={onClose} foot={foot}>
+      <KV items={d.kv} />
+      {d.text ? <p style={{ margin: 0 }}>{d.text}</p> : null}
+      {d.photos ? <div className="ph-field"><span className="lbl">Bill · check the amount against it</span><PhotoStrip list={d.photos} title={d.docNo} empty="No photo — this claim was sent before bill photos were required." /></div> : null}
+      {d.banners.map((b, i) => <Banner key={i} tone={b.tone}>{b.text}</Banner>)}
+      {d.tables.map((t, i) => (
+        <Card key={i} title={t.title} sub={t.sub} flush><DataTable tools={!!t.tools && t.rows.length > 5} cols={t.cols} rows={t.rows} minw={t.minw} /></Card>
+      ))}
+      {d.plan ? (
+        <Card title={d.plan.title} sub={d.plan.sub}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{d.plan.places.map((p) => <div key={p.name}><b>{p.name}</b> <span className="muted">{`· ${p.items}`}</span></div>)}</div>
+          {d.plan.note ? <p className="muted" style={{ margin: '10px 0 0', fontSize: '13px' }}>{d.plan.note}</p> : null}
+        </Card>
+      ) : null}
+      {type !== 'EXPENSE' && type !== 'TRANSFER' ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
+      {d.can ? (
+        <>
+          {type === 'EXPENSE' ? <Field label="Part approve: amount to allow (₹)"><Inp num value={amt} onChange={(v) => setAmt(v.replace(/[^0-9.]/g, ''))} /></Field> : null}
+          <Field label={type === 'EXPENSE' ? 'Reason · needed to cut, refuse or send back' : type === 'TRANSFER' ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
+        </>
+      ) : (
+        <Banner tone="info">{!d.pending ? 'This has been decided.' : d.signedMe ? `You signed level 1. The second signature has to be somebody else: ${who}.` : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>
+      )}
+      {d.open && !(type === 'EXPENSE' && !['Site', 'Project Manager', 'General Manager', 'Management'].includes(access.role)) ? (
+        <div><button type="button" className="btn link" onClick={() => (onOpen ? onOpen(d.open) : null)}>{`Open the full ${d.typeName} →`}</button></div>
+      ) : null}
+    </Sheet>
   );
 }

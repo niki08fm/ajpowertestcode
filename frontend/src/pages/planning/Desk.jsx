@@ -5,7 +5,7 @@ import { canWrite, withBranch } from '../../api';
 import { useApi, Loading, Status, useToast } from '../../components/ui';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { Icon } from '../../components/icons';
-import { Tiles, MiniList } from '../../components/proto';
+import { Tiles, MiniList, useRo } from '../../components/proto';
 import { M } from '../../lib/fmt';
 
 const ISSUE_KIND = { RETURNED: 'BOQ sent back', AMEND: 'Over the BOQ', NOWO: 'No work order', NOBOQ: 'No BOQ', DRAFT: 'BOQ not finished' };
@@ -40,6 +40,7 @@ const feedTone = (a) => (/return|sent back/i.test(a) ? 'r'
   : /approved|signed|locked|created/i.test(a) ? 'g' : /amend/i.test(a) ? 'y' : '');
 
 export default function PlanningDesk() {
+  const ro = useRo();
   const { user, branchName, branchId, board } = useApp();
   const nav = useNavigate();
   const toast = useToast();
@@ -164,12 +165,12 @@ export default function PlanningDesk() {
 
   return (
     <>
-      <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
+      {ro ? null : <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
         title={`${greeting()}, ${user.name.split(' ')[0]}`}
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
           {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}
-        </>} />
+        </>} />}
       <div className="page-body">
         {!board.loaded ? <Loading what="your sites" />
           : <Desk uid={user.id} home="plan" parts={parts} customizing={customizing} onDone={() => setCustomizing(false)} />}

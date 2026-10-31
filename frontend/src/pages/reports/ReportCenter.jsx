@@ -6,6 +6,7 @@ import { Card, Empty, Chips } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { withBranch } from '../../api';
 import { pref, AREA_IC } from './prefs';
+import { ConsolForm } from '../mgmt/Consol';
 
 /**
  * The Report center (design/prototype: SCR.ReportCenter). Find a report,
@@ -15,7 +16,7 @@ import { pref, AREA_IC } from './prefs';
  * it may see.
  */
 export default function ReportCenter() {
-  const { user, branchId } = useApp();
+  const { user, branchId, access } = useApp();
   const nav = useNavigate();
   const uid = user.id;
   const r = useApi(withBranch('/reports', branchId), [branchId]);
@@ -87,6 +88,7 @@ export default function ReportCenter() {
             <input type="search" value={q0} placeholder={`Find a report — ${reps.length} open to you`} aria-label="Find a report" onChange={(e) => setQ(e.target.value)} />
           </label>
         </div>
+        {access?.overseer && !q && cat === 'All' ? <ConsolForm /> : null}
         <Chips items={[{ label: 'All', n: reps.length, on: cat === 'All', go: () => setCat('All') }]
           .concat(areas.map((a) => ({ label: a, n: reps.filter((x) => x.area === a).length, on: cat === a, go: () => setCat(a) })))} />
         {!q && cat === 'All' && mine.length ? (

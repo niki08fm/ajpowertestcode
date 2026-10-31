@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Modal } from './ui';
 import { Icon } from './icons';
+import { RoCtx } from './proto';
 
 /**
  * A Home made of parts, as in the redesign: each login starts with a
@@ -36,7 +37,9 @@ export default function Desk({ uid, home, parts, customizing, onDone }) {
   const flip = (key, on) => set(on
     ? shown.filter((k) => k !== key)
     : parts.map((p) => p.key).filter((k) => k === key || shown.includes(k)));
-  const visible = parts.filter((p) => shown.includes(p.key));
+  const ro = useContext(RoCtx);
+  // read-only, as Management sees a department's desk: every part but the signatures
+  const visible = ro ? parts.filter((p) => p.key !== 'mine') : parts.filter((p) => shown.includes(p.key));
 
   const pick = (p) => {
     const on = shown.includes(p.key);
@@ -56,7 +59,7 @@ export default function Desk({ uid, home, parts, customizing, onDone }) {
         ))}
         {!visible.length && <div className="empty" style={{ flex: '1 1 100%' }}>Nothing is on your desk. Use Customize to add parts.</div>}
       </div>
-      {customizing && (
+      {customizing && !ro && (
         <Modal title="Customize My desk"
           sub="Your desk starts short on purpose. Add a part when you want it every day; everything here also has its own page."
           onClose={onDone}

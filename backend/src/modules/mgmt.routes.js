@@ -38,7 +38,10 @@ router.use((req, _res, next) => {
 
 const branchOf = (q) => (q.branchId ? Number(q.branchId) : undefined);
 
-router.get('/months', wrap(async (_req, res) => res.json(await mg.months())));
+router.get('/months', validate(z.object({ branchId: ID.optional() }), 'query'), wrap(async (req, res) => {
+  const sites = await mg.sitesFor(req.user, { branchId: branchOf(req.query) });
+  res.json({ ...(await mg.months()), sites: sites.map((s) => ({ id: s.id, name: s.name, branchId: s.branch_id })) });
+}));
 
 router.get('/fin', validate(z.object({ month: MONTH.optional(), siteId: ID.optional(), branchId: ID.optional() }), 'query'),
   wrap(async (req, res) => {

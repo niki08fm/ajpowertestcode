@@ -72,6 +72,13 @@ for (const u of who) {
           try { const x = JSON.parse(fs.readFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, 'utf8')); links.push(...(x.procurement || [])); } catch { /* no demo */ }
           links.push('/procure/prns?tab=sr', '/procure/prns?tab=prog', '/report-center');
         }
+        // Management's and Billing's pages reached from other pages (the demo wrote their links)
+        if (tag === 'd' && (links.includes('/mgmt/fin') || links.includes('/billing/bills'))) {
+          try {
+            const x = JSON.parse(fs.readFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, 'utf8'));
+            links.push(...(links.includes('/mgmt/fin') ? (x.mgmt || []) : (x.billing || [])));
+          } catch { /* no demo */ }
+        }
         if (tag === 'd' && links.includes('/site/stock')) {
           links.push('/site/sent', '/site/people', '/site/issue', '/site/returns', '/indents/new', '/report-center/prnpending', '/report-center/stocksum', '/report-center/person');
         }
@@ -90,8 +97,11 @@ for (const u of who) {
             const row = href === '/boq' ? await page.$('table.t tr.go') : await page.$('button:has-text("BOQ")');
             if (row) { await row.click(); await page.waitForTimeout(1500); await shot(`${slug(href)}-boq-open`); await page.keyboard.press('Escape'); await page.waitForTimeout(300); }
           }
+          // the statement face of Management's views
+          const stmt = tag === 'd' && await page.$('.mg-sw button:has-text("Statement"):visible');
+          if (stmt) { await stmt.click(); await shot(`${slug(href) || 'home'}-statement`); }
           // the add dialogs, as the prototype draws them
-          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request', 'Where it lies', 'Add a supplier', 'Close…']) {
+          for (const label of ['Add an item', 'Add a client', 'New store', 'New expense claim', 'Report damaged or missing stock', 'New request', 'Where it lies', 'Add a supplier', 'Close…', 'Add a login']) {
             const b = tag === 'd' && await page.$(`button:has-text("${label}"):visible`);
             if (b) { await b.click(); await shot(`${slug(href) || 'home'}-${slug(label)}`); await page.keyboard.press('Escape'); }
           }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useRo } from './proto';
 import { Icon } from './icons';
 import { money } from '../api';
 
@@ -71,7 +72,9 @@ function Menu({ icon, label: text, on, open, toggle, children }) {
   );
 }
 
-export default function DataTable({ cols, rows: all = [], tools, filters, empty, minw, init = {}, visual, onState, pick }) {
+export default function DataTable({ cols, rows: all0 = [], tools, filters, empty, minw, init = {}, visual, onState, pick }) {
+  const ro = useRo();
+  const all = useMemo(() => (ro ? all0.map((r) => ({ ...r, onClick: undefined })) : all0), [ro, all0]);
   const [q, setQ] = useState(init.q || '');
   const [flt, setFlt] = useState(init.flt || {});
   const [sort, setSort] = useState(init.sort || null);

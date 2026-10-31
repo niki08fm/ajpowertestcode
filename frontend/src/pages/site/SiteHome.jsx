@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast, useDialog } from '../../components/ui';
-import { Btn, Card } from '../../components/proto';
+import { Btn, Card, useRo } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { D } from '../../lib/fmt';
@@ -19,6 +19,7 @@ const ageOf = (x) => (x.late ? `${x.late} ${x.late === 1 ? 'day' : 'days'} late`
  * receive, soonest needed first. Quantities only.
  */
 export default function SiteHome() {
+  const ro = useRo();
   const { user, site, siteId } = useApp();
   const nav = useNavigate();
   const toast = useToast();
@@ -27,8 +28,8 @@ export default function SiteHome() {
   const head = (
     <PageHead title={`${greeting()}, ${String(user.name || '').split(' ')[0]}`} sub={`${today()} · ${site ? site.name : 'your sites'}`} />
   );
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="your site" /></div></>;
+  if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="your site" /></div></>;
   const d = r.data;
   const toRcv = d.incoming.filter((x) => x.ok).length;
   const pm = user.department === 'Project Manager';
@@ -52,7 +53,7 @@ export default function SiteHome() {
   const many = !siteId;
   return (
     <>
-      {head}
+      {ro ? null : head}
       <div className="page-body">
         <div className="home-acts">
           {acts.map((o) => (

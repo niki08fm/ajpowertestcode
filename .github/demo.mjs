@@ -180,9 +180,51 @@ await step('procurement', async () => {
   if (left.todo[0]) links.push(`/procure/prns/${left.todo[0].prn.id}`);
   links.push(`/procure/stock/${items[0].id}`);
 });
+// ------------------------------------------------------------ billing and management
+// RA-1 of Kokapet raised (one line billed past its indent, so the flag
+// shows), RA-2 sent for approval and waiting on the GM, and an expense
+// claim with its bill photo waiting too — so Billing's screens, the
+// approval sheet and Management's views all show work.
+const billLinks = []; const mgmtLinks = [];
+await step('billing', async () => {
+  const biller = await login('billing@ajpower.test');
+  const mg2 = await step('Management 2 login', () => login('management2@ajpower.test'));
+  const ps = await biller.get('/billdesk/projects');
+  const kok = ps.rows.find((x) => x.name === 'Kokapet towers');
+  if (!kok) return;
+  billLinks.push(`/billing/projects/${kok.id}`);
+  mgmtLinks.push(`/mgmt/projects/${kok.id}`, ...['prns', 'dlv', 'bills', 'boq', 'docs'].map((x) => `/mgmt/projects/${kok.id}?tab=${x}`), `/mgmt/fin?project=${kok.id}`);
+  const sh = await biller.get(`/billdesk/sheet/${kok.id}`);
+  const ind = sh.lines.filter((l) => l.ind > 0);
+  const today = new Date().toISOString().slice(0, 10);
+  const pick = (ind.length ? ind : sh.lines).slice(0, 3);
+  const ra1 = await step('RA-1', () => biller.post('/bills', { siteId: kok.id, billDate: today, raise: true,
+    lines: pick.map((l, k) => ({ woLineId: l.woLineId, qty: Math.max(1, Math.round((k === 0 ? l.ind + 2 : Math.max(l.ind, 1)) * 1000) / 1000) })) }));
+  if (ra1) {
+    for (const who of [gm, mg, mg2]) if (who) await step('sign RA-1', () => who.post(`/bills/${ra1.id}/decide`, { action: 'APPROVED' }));
+    billLinks.push(`/billing/bills/${ra1.id}`);
+  }
+  const rest = (await biller.get(`/billdesk/sheet/${kok.id}`)).lines.slice(3, 6);
+  const ra2 = await step('RA-2', () => biller.post('/bills', { siteId: kok.id, billDate: today, raise: true,
+    lines: rest.map((l) => ({ woLineId: l.woLineId, qty: Math.max(1, Math.round((l.ind || 2) * 1000) / 1000) })) }));
+  if (ra2) { billLinks.push(`/billing/bills/${ra2.id}`); mgmtLinks.push(`/approvals?open=BILL:${ra2.id}`); }
+  billLinks.push(`/billing/sheet/${kok.id}`);
+  // an expense claim with its bill photo, waiting on the GM
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const site = await step('site login', () => login('site1@ajpower.test'));
+  const cats = site ? await site.get('/expenses/categories').catch(() => []) : [];
+  const cat = (cats.rows || cats || [])[0];
+  if (site && cat) {
+    const ex = await step('expense', () => site.post('/expenses', { siteId: kok.id, spentOn: today, categoryId: cat.id, description: 'Tempo hire for cable drums from the store', paidTo: 'Ramu Transport', billNo: 'RT/118', amount: 2400, photos: [{ name: 'bill.png', type: 'image/png', src: png }], send: true }));
+    if (ex) mgmtLinks.push(`/approvals?open=EXPENSE:${ex.id}`);
+  }
+  mgmtLinks.push('/approvals?tab=all', '/approvals?tab=decided', '/mgmt/fin?by=site', '/mgmt/tracker?tab=closed', '/mgmt/tracker?type=PRN',
+    ...['PLAN', 'SITE', 'STORE', 'PROC', 'BILL'].map((d) => `/mgmt/depts/${d}`),
+    ...['pl', 'cost', 'material', 'pending'].map((k) => `/mgmt/consol?kind=${k}`));
+});
 await step('links', async () => {
   const fs = await import('node:fs');
-  fs.writeFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, JSON.stringify({ procurement: links }));
+  fs.writeFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, JSON.stringify({ procurement: links, billing: billLinks, mgmt: mgmtLinks }));
 });
 console.log('demo: done');
 // an open connection must never keep the job waiting

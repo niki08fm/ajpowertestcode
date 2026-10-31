@@ -129,3 +129,30 @@ Production rules for every rebuilt screen:
   the orders then place themselves, one purchase order per delivery
   address (the prototype draws one order with several addresses), each
   signed by the GM of the project it serves, then Management.
+
+- Management and the GM ✅ Home (to do at a glance, waiting on you, projects
+  worst first, money this month, pending across the company; portfolio
+  numbers, departments, needs attention, where approvals are waiting, and
+  billed and cost by month under Customize); Approvals (waiting on me,
+  everything waiting, decided by me, and the approval sheet for all eight
+  kinds of paper); Tracker (pending and history, by type and by age);
+  Financials (month, site, site by site, visual and statement, PDF/Excel);
+  Projects and one project (overview, PRNs, deliveries, bills, BOQ
+  progress, documents); Progress for the GM; Material (the store and the
+  sites); Departments with each department's own desk read-only; Report
+  center with the consolidated report (P&L, cost, material, pending);
+  Logins and access (switch a login on or off, add a login, the role
+  matrix). Backend: /mgmt, lib/mgmt.js, /approvals?all=1 and
+  /approvals/sheet, lib/apsheet.js.
+- Billing ✅ Home (left to bill, with approval, drafts, raised this month;
+  left to bill by project, open RA bills; the chart and needs you under
+  Customize); Projects (a card per project with its next RA bill); one
+  project's billing overview; the bill sheet (indented till date, previous
+  RA bill, billed till date, left to bill, this bill, with flags); RA bills
+  and one bill with its approval. Billing has no ceiling: a line past the
+  indent or the contract is flagged, never refused (CLAUDE.md invariant 4).
+  Backend: /billdesk, POST /bills/check.
+- Not yet: the role matrix is read from the rules in lib/access.js and is
+  not edited on the screen (the prototype's Save only showed a message);
+  the Material page links to the detail reports that exist so far, and the
+  rest arrive with the Report center.

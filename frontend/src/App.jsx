@@ -28,7 +28,22 @@ const Alerts = lazy(() => import('./pages/Alerts'));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
 const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
-const ManagementHome = lazy(() => import('./pages/home/ManagementHome'));
+const MgmtHome = lazy(() => import('./pages/mgmt/MgmtHome'));
+const MgmtFin = lazy(() => import('./pages/mgmt/Fin'));
+const MgmtTracker = lazy(() => import('./pages/mgmt/Tracker'));
+const MgmtMaterial = lazy(() => import('./pages/mgmt/Material'));
+const MgmtProjects = lazy(() => import('./pages/mgmt/Projects'));
+const MgmtProject = lazy(() => import('./pages/mgmt/Projects').then((m) => ({ default: m.Project })));
+const MgmtDepts = lazy(() => import('./pages/mgmt/Depts'));
+const MgmtDept = lazy(() => import('./pages/mgmt/Depts').then((m) => ({ default: m.Dept })));
+const MgmtAccess = lazy(() => import('./pages/mgmt/Access'));
+const MgmtConsol = lazy(() => import('./pages/mgmt/Consol'));
+const BillHome = lazy(() => import('./pages/billing/BillHome'));
+const BillProjects = lazy(() => import('./pages/billing/BillProjects'));
+const BillProject = lazy(() => import('./pages/billing/BillProjects').then((m) => ({ default: m.BillProject })));
+const BillSheet = lazy(() => import('./pages/billing/BillSheet'));
+const RaBills = lazy(() => import('./pages/billing/Bills'));
+const RaBill = lazy(() => import('./pages/billing/Bills').then((m) => ({ default: m.Bill })));
 const Sites = lazy(() => import('./pages/planning/Sites'));
 const NewSite = lazy(() => import('./pages/planning/NewSite'));
 const SiteDetail = lazy(() => import('./pages/planning/SiteDetail'));
@@ -91,9 +106,6 @@ const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
 const ProfitLoss = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ProfitLoss })));
-const Billing = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Billing })));
-const BillingSheet = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingSheet })));
-const Bills = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Bills })));
 const Challans = lazy(() => import('./pages/Challans').then((m) => ({ default: m.Challans })));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
 const Indents = lazy(() => import('./pages/Indents'));
@@ -103,7 +115,6 @@ const SourceFromSitePage = lazy(() => import('./pages/Transfers').then((m) => ({
 const StoreTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.StoreTransfers })));
 const IndentCart = lazy(() => import('./pages/IndentCart'));
 const IndentDetail = lazy(() => import('./pages/IndentDetail'));
-const Users = lazy(() => import('./pages/Users'));
 const HowWorkMoves = lazy(() => import('./pages/Help').then((m) => ({ default: m.HowWorkMoves })));
 const Glossary = lazy(() => import('./pages/Help').then((m) => ({ default: m.Glossary })));
 
@@ -126,13 +137,29 @@ export const useApp = () => useContext(AppCtx);
  */
 export const SECTIONS = [
   {
-    // Management's and the GM's Home (the redesign); no caption in the menu
-    id: 'home',
-    label: 'Home',
-    icon: 'home',
-    bare: true,
+    // Management and the GM (design/prototype: MENUS.MGMT, MENUS.GM): Home,
+    // Approvals, Tracker; then the business (Management) or their projects
+    // (the GM); Logins and access under Admin, for Management only
+    id: 'mgmt',
+    label: 'Management',
+    navCaption: 'See the business',
+    caption: 'Admin',
+    icon: 'grid',
     screens: [
-      { to: '/home', icon: 'home', label: 'Home', end: true },
+      { to: '/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
+      { to: '/mgmt/tracker', icon: 'clock', label: 'Tracker', head: true },
+      { to: '/mgmt/fin', icon: 'wallet', label: 'Financials' },
+      { to: '/mgmt/projects', icon: 'building', label: 'Projects' },
+      { to: '/site/progress', icon: 'trend', label: 'Progress', gm: true },
+      { to: '/mgmt/material', icon: 'box', label: 'Material' },
+      { to: '/mgmt/depts', icon: 'grid', label: 'Departments' },
+      { to: '/report-center', icon: 'chart', label: 'Report center' },
+      { to: '/admin/users', icon: 'users', label: 'Logins and access', more: true, mgmtOnly: true },
+      // reached from other pages, never from the menu
+      { to: '/mgmt/consol', label: 'Consolidated report', hidden: true, up: '/report-center' },
+      { to: '/approvals/decided', label: 'Decided by me', hidden: true, up: '/approvals' },
+      { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
   {
@@ -238,12 +265,18 @@ export const SECTIONS = [
     ],
   },
   {
+    // design/prototype: MENUS.BILL — Home, Report center; Billing: Projects, RA bills
     id: 'billing',
     label: 'Billing',
     icon: 'receipt',
     screens: [
-      { to: '/billing', icon: 'receipt', label: 'Bill a site', end: true },
-      { to: '/billing/bills', icon: 'book', label: 'RA bills' },
+      { to: '/billing/home', icon: 'home', label: 'Home', head: true, end: true },
+      { to: '/report-center', icon: 'chart', label: 'Report center', head: true },
+      { to: '/billing', icon: 'building', label: 'Projects', end: true },
+      { to: '/billing/bills', icon: 'receipt', label: 'RA bills' },
+      // reached from other pages, never from the menu
+      { to: '/billing/projects', label: 'Billing overview', hidden: true, up: '/billing' },
+      { to: '/billing/sheet', label: 'Bill sheet', hidden: true, up: '/billing' },
     ],
   },
   {
@@ -306,13 +339,14 @@ const OVERSEE = {
   store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/movements',
     '/store/transfers'],
   procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons', '/purchase-orders'],
-  billing: 'all',
-  reports: 'all',
+  billing: ['/billing', '/billing/bills', '/billing/projects'],
   help: 'all',
 };
 const MENU = {
-  Management: { home: 'all', ...OVERSEE, admin: 'all' },
-  'General Manager': { home: 'all', ...OVERSEE },
+  // the department screens are reached from Management's own pages and
+  // drawn under them; the menu itself is the prototype's (MENUS.MGMT, MENUS.GM)
+  Management: { mgmt: 'all', ...OVERSEE },
+  'General Manager': { mgmt: 'all', ...OVERSEE },
   Planning: { plan: 'all', help: 'all' },
   // the site answers transfer requests from its Approvals
   // a site answers transfer requests on Send to another site, as in the prototype
@@ -336,11 +370,21 @@ export function menuFor(access) {
   return SECTIONS.filter((sec) => pick[sec.id]).map((sec) => {
     const want = pick[sec.id];
     let screens = want === 'all' ? sec.screens : sec.screens.filter((x) => want.includes(x.to));
-    // chosen for an overseer: nothing under a caption, and a form for
-    // doing the work stays off the menu
+    // chosen for an overseer: the department's screens are reached from
+    // Management's own pages, not the menu, and a form for doing the work
+    // is not reached at all
     if (want !== 'all') {
-      screens = screens.map((x) => ({ ...x, more: false,
-        hidden: x.hidden || DOING.some((re) => re.test(x.to)) }));
+      screens = screens.map((x) => ({ ...x, more: false, hidden: true }));
+    }
+    if (sec.id === 'mgmt') {
+      const gm = access?.role === 'General Manager';
+      screens = screens.filter((x) => !(x.mgmtOnly && gm)).map((x) => (x.gm && !gm ? { ...x, hidden: true } : x));
+      // the GM's menu runs Projects, Progress, Financials, Material, Departments, Report center
+      if (gm) {
+        const order = ['/home', '/approvals', '/mgmt/tracker', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
+        screens = [...screens].sort((a, b) => (order.indexOf(a.to) + 1 || 99) - (order.indexOf(b.to) + 1 || 99));
+      }
+      return { ...sec, navCaption: gm ? 'My projects' : sec.navCaption, screens };
     }
     // issuing is the store keeper's, so only a keeper is offered it
     // (taking material back is any site person's, as the server allows)
@@ -348,7 +392,7 @@ export function menuFor(access) {
       screens = screens.filter((x) => x.to !== '/site/issue');
     }
     // progress line by line is the project manager's (design: MENUS.PM)
-    if (access?.role !== 'Project Manager') screens = screens.filter((x) => !x.pm);
+    if (access?.role !== 'Project Manager') screens = screens.filter((x) => !x.pm || x.hidden);
     // the project manager's menu is Home, Approvals, Reports, then My site
     // Procurement signs damage and missing notes and sees its orders' approvals (design: MENUS.PROC)
     if (access?.role === 'Procurement' && sec.id === 'procure') {
@@ -555,7 +599,7 @@ function Shell({ children }) {
     ord: procBoard.data?.ord || 0,
     short: procBoard.data?.short || 0,
   };
-  const viewOnly = access.overseer && !['home', 'approvals', 'admin', 'help'].includes(section.id);
+  const viewOnly = access.overseer && !['mgmt', 'home', 'approvals', 'admin', 'help'].includes(section.id);
 
   const roleLabel = user.department;
   const projects = board.sites.length || allSites.length;
@@ -784,7 +828,8 @@ const remembered = (key) => { try { return localStorage.getItem(key); } catch { 
 function Workspace({ user, access, signOut }) {
   const sections = menuFor(access);
   const home = sections.some((s) => s.id === 'site') ? '/site/home'
-    : access?.role === 'Store' ? '/store/home' : access?.role === 'Procurement' ? '/procure/home' : (sections[0]?.screens[0]?.to || '/approvals');
+    : access?.role === 'Store' ? '/store/home' : access?.role === 'Procurement' ? '/procure/home'
+      : access?.role === 'Billing' ? '/billing/home' : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
   // The branch picker: a branch id, or 'ALL'. Remembered. It starts on
   // All branches — trial 1 started on whichever branch sorted first
@@ -883,7 +928,15 @@ function Workspace({ user, access, signOut }) {
               <Suspense fallback={<Loading what="the screen" />}>
               <Routes>
                 <Route path="/" element={<Navigate to={home} replace />} />
-                <Route path="/home" element={<ManagementHome />} />
+                <Route path="/home" element={access.overseer ? <MgmtHome /> : <Navigate to={home} replace />} />
+                <Route path="/mgmt/tracker" element={<MgmtTracker />} />
+                <Route path="/mgmt/fin" element={<MgmtFin />} />
+                <Route path="/mgmt/material" element={<MgmtMaterial />} />
+                <Route path="/mgmt/projects" element={<MgmtProjects />} />
+                <Route path="/mgmt/projects/:id" element={<MgmtProject />} />
+                <Route path="/mgmt/depts" element={<MgmtDepts />} />
+                <Route path="/mgmt/depts/:dept" element={<MgmtDept />} />
+                <Route path="/mgmt/consol" element={<MgmtConsol />} />
                 {/* Planning's own desk (the console design). It is the
                     Planning login's first screen; anyone else who lands
                     here goes to their own first screen. */}
@@ -941,9 +994,13 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/audit" element={<Audit />} />
                 <Route path="/site/consumption" element={<Consumed />} />
                 <Route path="/site/expenses" element={<SiteExpenses />} />
-                <Route path="/billing" element={<Billing />} />
-                <Route path="/billing/bills" element={<Bills />} />
-                <Route path="/billing/site/:siteId" element={<BillingSheet />} />
+                <Route path="/billing/home" element={<BillHome />} />
+                <Route path="/billing" element={<BillProjects />} />
+                <Route path="/billing/projects/:siteId" element={<BillProject />} />
+                <Route path="/billing/sheet/:siteId" element={<BillSheet />} />
+                <Route path="/billing/bills" element={<RaBills />} />
+                <Route path="/billing/bills/:id" element={<RaBill />} />
+                <Route path="/billing/site/:siteId" element={<Navigate to="/billing" replace />} />
                 <Route path="/report-center" element={<ReportCenter />} />
                 <Route path="/report-center/:id" element={<ReportPage />} />
                 <Route path="/reports/expense" element={<ExpenseReport />} />
@@ -979,7 +1036,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/indents/new" element={<PrnForm />} />
                 <Route path="/indents/:id" element={<SitePrn />} />
                 <Route path="/indents/:id/edit" element={<PrnForm />} />
-                <Route path="/admin/users" element={<Users />} />
+                <Route path="/admin/users" element={<MgmtAccess />} />
                 <Route path="/help" element={<HowWorkMoves />} />
                 <Route path="/help/glossary" element={<Glossary />} />
                 <Route path="*" element={(

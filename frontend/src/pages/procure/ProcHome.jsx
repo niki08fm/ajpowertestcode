@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
-import { Card, Tiles, Legend, MiniList } from '../../components/proto';
+import { Card, Tiles, Legend, MiniList, useRo } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { D, M } from '../../lib/fmt';
@@ -32,6 +32,7 @@ const Bars = ({ legend, rows }) => (
  * open PRN, orders in flight and the buying numbers can be added.
  */
 export default function ProcHome() {
+  const ro = useRo();
   const nav = useNavigate();
   const { user, branchId, branchName } = useApp();
   const [customizing, setCustomizing] = useState(false);
@@ -44,8 +45,8 @@ export default function ProcHome() {
       <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
     </div>
   );
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="your home" /></div></>;
+  if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="your home" /></div></>;
   const d = r.data;
   const iss = (al.data?.rows || []);
   const cues = () => (
@@ -94,7 +95,7 @@ export default function ProcHome() {
   );
   return (
     <>
-      {head}
+      {ro ? null : head}
       <div className="page-body">
         <Desk uid={user?.id} home="proc" customizing={customizing} onDone={() => setCustomizing(false)} parts={[
           { key: 'cues', title: 'To do at a glance', render: cues },

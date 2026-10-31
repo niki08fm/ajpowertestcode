@@ -37,3 +37,7 @@ a.nav-item { text-decoration: none; }
 .osheet .foot-row td { border-bottom: 1px solid var(--line); padding: 8px 18px 12px 84px; }
 .vstack { display: flex; flex-direction: column; gap: 16px; }
 .vstack > .card + .card { margin-top: 0; }
+/* a department's desk read-only, inside Management's page (design: SCR.Dept, ro) */
+.ro-desk > .page-body, .ro-desk .page-body { padding: 0; max-width: none; }
+.ro-desk .lcard, .ro-desk .mi, .ro-desk .tile, .ro-desk .brow, .ro-desk tr.go, .ro-desk a, .ro-desk .track-row .go { pointer-events: none; }
+.ro-desk .track-row .go { visibility: hidden; }

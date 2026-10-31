@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
-import { Btn, Tag, Banner } from '../../components/proto';
+import { Btn, Tag, Banner, useRo } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { D } from '../../lib/fmt';
 import { MarkLoss, itemsText, ageText, daysSince, q, useStoreQs } from './common';
@@ -29,6 +29,7 @@ const LCard = ({ go, title, sub, chips }) => (
  * approval, and what is running short. Nothing to customize.
  */
 export default function StoreHome() {
+  const ro = useRo();
   const { user } = useApp();
   const nav = useNavigate();
   const qs = useStoreQs();
@@ -38,8 +39,8 @@ export default function StoreHome() {
   const hour = now.getHours();
   const head = <PageHead title={`${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${(user?.name || '').split(' ')[0]}`}
     sub={`${DAYS[now.getDay()]} ${now.getDate()} ${MON[now.getMonth()]}, ${now.getFullYear()}${r.data ? ` · ${r.data.store.name}` : ''}`} />;
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="the board" /></div></>;
+  if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="the board" /></div></>;
   const d = r.data;
   const t = new Date().toISOString().slice(0, 10);
   const lineText = (ls) => itemsText(ls.map((x) => `${q(x.qty, x.uom)} ${x.name}`));
@@ -59,7 +60,7 @@ export default function StoreHome() {
   );
   return (
     <>
-      {head}
+      {ro ? null : head}
       <div className="page-body">
         <div className="home-acts">{[
           { t: 'Pack & dispatch', s: 'PRNs ready to go out', icon: 'truck', pri: true, n: ready.length, go: () => nav('/store/dispatch') },
