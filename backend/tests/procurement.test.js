@@ -399,10 +399,14 @@ describe('procurement', () => {
   test('and both indents show their share of it received', async (t) => {
     if (!live) return t.skip('no database');
     const a = (await api(`/indents/${S.inda}`)).body;
-    assert.equal(a.pipeline.stage, 'PART_RECEIVED');
     assert.equal(Math.round(Number(a.flow[0].received_qty)), 42, '70 of 100, of which 60 was A');
+    // the receipt releases what arrived to the PRNs in order of need: A, needed
+    // first, is covered in full at the store and waits there for the store to send it
+    assert.equal(Number(a.pipeline.ready_qty), 60, 'all of A is set aside at the store');
+    assert.equal(a.pipeline.stage, 'AT_STORE');
     const b = (await api(`/indents/${S.indb}`)).body;
     assert.equal(Math.round(Number(b.flow[0].received_qty)), 28);
+    assert.equal(Number(b.pipeline.ready_qty), 10, 'and B gets the 10 left over');
   });
 
   test('cannot receive more than is still owed', async (t) => {
@@ -641,7 +645,8 @@ describe('procurement', () => {
     const r = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store, toSiteId: S.sitea, dcDate: '2026-09-25',
       vehicleNo: 'TS09 AB 1234', dispatch: true,
-      lines: [{ itemId: S.box, qty: 60 }] } });
+      // from a store only what Procurement released may go: each line names its PRN
+      lines: [{ indentId: S.inda, itemId: S.box, qty: 60 }] } });
     assert.equal(r.status, 201);
     assert.equal(r.body.state, 'IN_TRANSIT');
     S.dc = r.body.id;
@@ -719,9 +724,10 @@ describe('procurement', () => {
     if (!live) return t.skip('no database');
     const r = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store, toSiteId: S.siteb, dcDate: '2026-09-28',
-      lines: [{ itemId: S.box, qty: 999 }] } });
+      lines: [{ indentId: S.indb, itemId: S.box, qty: 999 }] } });
     assert.equal(r.status, 409);
-    assert.match(r.body.error.message, /the store holds 40/);
+    // refused before the shelf is even counted: no more than is ready for the PRN may go
+    assert.match(r.body.error.message, /ready to send, so 999 cannot go|the store holds 40/);
   });
 
   test('each ledger belongs to the place the movement happened', async (t) => {
@@ -810,17 +816,25 @@ describe('procurement', () => {
       await signOff(api, `/indents/${r.body.id}/decide`);
       S.pair.push(r.body.id);
     }
+    // The 40 on the shelf are all set aside for B by now, and set-aside stock
+    // goes to no other PRN. 35 more come in free (a stock correction), and
+    // Procurement releases 15 and 20 of them to the pair: only then may they go.
+    await pool.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on)
+                      VALUES (?, ?, 35, 112, 'ADJUST', 'ADJUST', 'ADJ/TEST', '2026-09-29')`, [S.store, S.box]);
+    const ins = await api('/procurement/instructions', { method: 'POST', body: { lines: [
+      { indentId: S.pair[0], itemId: S.box, qty: 15 }, { indentId: S.pair[1], itemId: S.box, qty: 20 }] } });
+    assert.equal(ins.status, 201, JSON.stringify(ins.body));
 
     const sheet = (await api(`/store/issue?branchId=1&indentIds=${S.pair.join(',')}`)).body;
     assert.equal(sheet.lines.length, 2, 'a row each, because what is answered matters');
-    assert.ok(sheet.lines.every((l) => Number(l.storeQty) === 40),
-      'and one shelf between them, shown once');
+    assert.ok(sheet.lines.every((l) => Number(l.storeQty) === 75),
+      'and one shelf between them, shown once (B\'s 40 and the 35 that came in)');
 
     const over = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store, toSiteId: S.sitea, dcDate: '2026-09-30',
       lines: [{ indentId: S.pair[0], itemId: S.box, qty: 30 }] } });
     assert.equal(over.status, 409);
-    assert.match(over.body.error.message, /still owed 15/);
+    assert.match(over.body.error.message, /15 of PRN\/[\d-]+\/\d+ is ready to send, so 30 cannot go/);
 
     const r = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store, toSiteId: S.sitea, dcDate: '2026-09-30',
@@ -842,7 +856,8 @@ describe('procurement', () => {
 
   test('a PRN shows how much of itself has been sent', async (t) => {
     if (!live) return t.skip('no database');
-    const prns = (await api('/store/prns?branchId=1')).body;
+    // the store's list opens on what is ready to send; still to deliver is its own view
+    const prns = (await api('/store/prns?branchId=1&show=PENDING')).body;
     const first = prns.rows.find((r) => r.indent_id === S.pair[0]);
     assert.equal(Number(first.issued_qty), 15, 'sent');
     assert.equal(Number(first.in_transit_qty), 15, 'and still on the road');
@@ -860,34 +875,44 @@ describe('procurement', () => {
     assert.equal(r.status, 201);
     S.store2 = r.body.id;
 
-    const ids = S.pair.join(',');
-    const central = (await api(`/store/issue?branchId=1&indentIds=${ids}&storeId=${S.store}`)).body;
-    const yard = (await api(`/store/issue?branchId=1&indentIds=${ids}&storeId=${S.store2}`)).body;
-    assert.equal(central.store.id, S.store);
-    assert.equal(yard.store.id, S.store2, 'the sheet answers for the shelf you picked');
+    // a fresh PRN, with 5 released to it at the central store
+    const lines = (await api(`/indents/boq/${S.boqa}/lines`)).body;
+    const box = lines.find((l) => l.item_id === S.box);
+    const p = await api('/indents', { method: 'POST', body: {
+      siteId: S.sitea, indentDate: '2026-10-01', neededBy: '2026-10-08',
+      lines: [{ boqLineId: box.boq_line_id, qty: 5 }], send: true } });
+    await signOff(api, `/indents/${p.body.id}/decide`);
+    S.one = p.body.id;
+    await pool.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on)
+                      VALUES (?, ?, 5, 112, 'ADJUST', 'ADJUST', 'ADJ/TEST', '2026-10-01')`, [S.store, S.box]);
+    const ins = await api('/procurement/instructions', { method: 'POST', body: { lines: [{ indentId: S.one, itemId: S.box, qty: 5 }] } });
+    assert.equal(ins.status, 201, JSON.stringify(ins.body));
 
-    assert.ok(central.lines.every((l) => Number(l.storeQty) === 5),
-      'what the central store has left after the last lorry');
-    assert.ok(yard.lines.every((l) => Number(l.storeQty) === 0), 'the yard holds none of it');
-    assert.deepEqual(
-      central.lines.map((l) => Number(l.toDeliverQty)),
-      yard.lines.map((l) => Number(l.toDeliverQty)),
-      'the requirement belongs to the site, not to whichever shelf answers it');
+    const central = await api(`/store/issue?branchId=1&indentIds=${S.one}&storeId=${S.store}`);
+    assert.equal(central.status, 200, JSON.stringify(central.body));
+    assert.equal(central.body.store.id, S.store, 'the sheet answers for the shelf you picked');
+    assert.equal(Number(central.body.lines[0].toDeliverQty), 5, 'what the PRN is still owed');
+
+    // what was released at the central store goes from there: the yard has nothing to send for it
+    const yard = await api(`/store/issue?branchId=1&indentIds=${S.one}&storeId=${S.store2}`);
+    assert.equal(yard.status, 400);
+    assert.match(yard.body.error.message, /Nothing is ready to send/);
 
     const bad = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store2, toSiteId: S.sitea, dcDate: '2026-10-01',
-      lines: [{ indentId: S.pair[0], itemId: S.box, qty: 5 }] } });
+      lines: [{ indentId: S.one, itemId: S.box, qty: 5 }] } });
     assert.equal(bad.status, 409);
-    assert.match(bad.body.error.message, /the store holds 0/);
+    assert.match(bad.body.error.message, /0 of PRN\/[\d-]+\/\d+ is ready to send|the store holds 0/);
 
-    const nope = await api(`/store/issue?branchId=1&indentIds=${ids}&storeId=${S.sitea}`);
+    const nope = await api(`/store/issue?branchId=1&indentIds=${S.one}&storeId=${S.sitea}`);
     assert.equal(nope.status, 404, 'a site is not a shelf you can issue from');
   });
 
   test('a PRN is everyone\'s to fulfil, but the shelf is not', async (t) => {
     if (!live) return t.skip('no database');
-    const a = (await api(`/store/prns?branchId=1&storeId=${S.store}`)).body;
-    const b = (await api(`/store/prns?branchId=1&storeId=${S.store2}`)).body;
+    // still to deliver, every store sees the same PRNs
+    const a = (await api(`/store/prns?branchId=1&storeId=${S.store}&show=PENDING`)).body;
+    const b = (await api(`/store/prns?branchId=1&storeId=${S.store2}&show=PENDING`)).body;
     assert.deepEqual(a.rows.map((r) => r.indent_id), b.rows.map((r) => r.indent_id),
       'every store sees every PRN');
     assert.ok(a.totals.canSend > 0);

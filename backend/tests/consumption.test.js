@@ -86,6 +86,7 @@ describe('issue and return', () => {
       siteId: S.site, indentDate: '2026-09-05',
       lines: [{ boqLineId: box.boq_line_id, qty: 100 }], send: true } });
     await signOff(api, `/indents/${ind.body.id}/decide`);
+    S.ind = ind.body.id;
 
     const sup = await api('/suppliers', { method: 'POST', body: { name: 'Polycab Distributors' } });
     const po = await api('/purchase-orders', { method: 'POST', body: {
@@ -101,7 +102,8 @@ describe('issue and return', () => {
 
     const dc = await api('/challans', { method: 'POST', body: {
       fromSiteId: S.store, toSiteId: S.site, dcDate: '2026-09-20', dispatch: true,
-      lines: [{ itemId: S.box, qty: 100 }] } });
+      // from a store only what Procurement released may go: each line names its PRN
+      lines: [{ indentId: S.ind, itemId: S.box, qty: 100 }] } });
     const open = (await api(`/challans/${dc.body.id}/pending`)).body;
     await api(`/challans/${dc.body.id}/acknowledge`, { method: 'POST', body: {
       ackDate: '2026-09-21', lines: [{ dcLineId: open.lines[0].dc_line_id, qty: 100 }] } });
