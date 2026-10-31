@@ -30,6 +30,8 @@ function errorHandler(err, req, res, _next) {
       code: err.code || 'INTERNAL',
       message: status >= 500 ? 'Something went wrong on our side' : err.message,
       ...(err.extra ? { detail: err.extra } : {}),
+      // the test suites run with auth off; there a database error says what it was
+      ...(status >= 500 && process.env.AUTH === 'off' && err.sqlMessage ? { sql: err.sqlMessage } : {}),
     },
   });
 }

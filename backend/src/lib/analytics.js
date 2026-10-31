@@ -179,7 +179,7 @@ async function ageing(siteIds, o = {}) {
 /** What has been bought, by category, valued at the last price paid (design: AN.categorySpend). */
 async function categorySpend() {
   const rows = await many(
-    `SELECT it.id, it.name, COALESCE(c.name, 'Other') AS cat, SUM(m.qty) AS q
+    `SELECT it.id, ANY_VALUE(it.name) AS name, ANY_VALUE(COALESCE(c.name, 'Other')) AS cat, SUM(m.qty) AS q
        FROM stock_movements m JOIN items it ON it.id = m.item_id LEFT JOIN item_categories c ON c.id = it.category_id
       WHERE m.kind = 'GRN' AND m.qty > 0 GROUP BY it.id`);
   const rt = await rates(rows.map((r) => r.id));

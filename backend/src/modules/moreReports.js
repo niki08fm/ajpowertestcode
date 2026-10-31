@@ -365,7 +365,7 @@ const MORE_REPORTS = [
       const ps = sites.filter(live); const IN = ids(ps);
       const [est, ind, rx, used, hand] = await Promise.all([
         many(`SELECT site_id, item_id, ANY_VALUE(item_name) AS name, ANY_VALUE(item_code) AS code, ANY_VALUE(uom) AS uom, SUM(effective_est) AS est,
-                     MAX(CASE WHEN ceiling_qty IS NOT NULL AND committed_qty > ceiling_qty + 0.0005 THEN 1 ELSE 0 END) AS over
+                     MAX(CASE WHEN ceiling_qty IS NOT NULL AND committed_qty > ceiling_qty + 0.0005 THEN 1 ELSE 0 END) AS over_n
                 FROM v_boq_line_status WHERE site_id IN (?) AND boq_status = 'LOCKED' AND is_ra = 0 GROUP BY site_id, item_id`, [IN]),
         many(`SELECT i.site_id, il.item_id, SUM(il.qty) AS q FROM indent_lines il JOIN indents i ON i.id = il.indent_id
                WHERE i.status = 'APPROVED' AND i.site_id IN (?) GROUP BY i.site_id, il.item_id`, [IN]),
@@ -384,7 +384,7 @@ const MORE_REPORTS = [
         const r = N(R.get(key)?.q); const u = Math.max(0, N(U.get(key)?.q));
         return {
           proj: name.get(sid) || '—', item: it.name || '—', code: it.code || '', est: e.name ? q(e.est, e.uom) : '—',
-          ind: z(I.get(key)?.q, it.uom), indTone: Number(e.over) ? 'bad' : '', rx: z(r, it.uom), iss: z(u, it.uom),
+          ind: z(I.get(key)?.q, it.uom), indTone: Number(e.over_n) ? 'bad' : '', rx: z(r, it.uom), iss: z(u, it.uom),
           hand: q(Math.max(0, N(h.q)), it.uom), use: [pct(u, r), `${pct(u, r)}% used`], _s_use: pct(u, r), _key: key,
         };
       }).sort((a, b) => a.proj.localeCompare(b.proj) || a.item.localeCompare(b.item));

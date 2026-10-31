@@ -122,38 +122,43 @@ describe('report center', () => {
       Management: ['contract', 'billing', 'cost', 'purchase', 'stock', 'expense'], 'General Manager': ['contract', 'billing', 'cost', 'purchase', 'stock', 'expense'],
       'Project Manager': ['expense'], Planning: ['contract'], Site: ['expense'], Store: ['stock'], Procurement: ['purchase', 'stock'], Billing: ['contract', 'billing'],
     };
+    // every problem is listed at once, so one run shows them all
+    const bad = [];
+    const check = (ok, msg) => { if (!ok) bad.push(msg); };
     const seen = new Set();
     for (const dept of Object.keys(MONEY)) {
       const u = users.find((x) => x.department === dept);
       if (!u) continue;
       const list = await api('/reports', u.id);
-      assert.equal(list.status, 200, dept);
-      for (const rep of list.body.reports) {
+      check(list.status === 200, `${dept}: the list answers ${list.status}`);
+      for (const rep of list.body.reports || []) {
         seen.add(rep.id);
+        check(rep.rows !== null, `${dept} · ${rep.id}: no row count, so the report failed`);
         const one = await api(`/reports/${rep.id}?from=2026-01-01&to=2030-12-31`, u.id);
-        assert.equal(one.status, 200, `${dept} · ${rep.id}: ${JSON.stringify(one.body).slice(0, 300)}`);
-        assert.ok(Array.isArray(one.body.rows) && Array.isArray(one.body.cols), `${dept} · ${rep.id}`);
-        for (const c of one.body.cols) assert.ok(!c.money || MONEY[dept].includes(c.money), `${dept} · ${rep.id} · ${c.k} is ${c.money}`);
-        for (const tl of one.body.tiles || []) assert.ok(!tl.money || MONEY[dept].includes(tl.money), `${dept} · ${rep.id} · tile ${tl.label}`);
-        if (one.body.share) assert.ok(MONEY[dept].includes('stock'), `${dept} · ${rep.id} · the share card is stock value`);
+        if (one.status !== 200) { bad.push(`${dept} · ${rep.id}: ${one.status} ${JSON.stringify(one.body).slice(0, 200)}`); continue; }
+        check(Array.isArray(one.body.rows) && Array.isArray(one.body.cols), `${dept} · ${rep.id}: rows and columns`);
+        for (const c of one.body.cols) check(!c.money || MONEY[dept].includes(c.money), `${dept} · ${rep.id} · ${c.k} is ${c.money}`);
+        for (const tl of one.body.tiles || []) check(!tl.money || MONEY[dept].includes(tl.money), `${dept} · ${rep.id} · tile ${tl.label}`);
+        if (one.body.share) check(MONEY[dept].includes('stock'), `${dept} · ${rep.id} · the share card is stock value`);
       }
       const tr = await api('/reports/trends', u.id);
-      assert.equal(tr.status, 200, dept);
-      for (const tab of tr.body.tabs) {
+      check(tr.status === 200, `${dept}: the chart tabs answer ${tr.status}`);
+      for (const tab of tr.body.tabs || []) {
         const one = await api(`/reports/trends/${tab}`, u.id);
-        assert.equal(one.status, 200, `${dept} · trends ${tab}: ${JSON.stringify(one.body).slice(0, 300)}`);
+        if (one.status !== 200) { bad.push(`${dept} · trends ${tab}: ${one.status} ${JSON.stringify(one.body).slice(0, 200)}`); continue; }
         if (tab === 'material' && !MONEY[dept].includes('stock')) {
-          assert.equal(one.body.money, false, `${dept} · material is in quantities`);
-          assert.ok(!JSON.stringify(one.body).includes('₹'), `${dept} · material carries no money`);
+          check(one.body.money === false, `${dept} · material is in quantities`);
+          check(!JSON.stringify(one.body).includes('₹'), `${dept} · material carries no money`);
         }
       }
     }
     for (const id of ['pl', 'expense', 'expenses', 'issues', 'approvals', 'ageing', 'stuck', 'reconcile', 'prn', 'challans', 'stock', 'movement',
       'stockall', 'grn', 'purchase', 'supplier', 'pending', 'spend', 'category', 'cmp', 'unordered', 'bills', 'billable', 'wip']) {
-      assert.ok(seen.has(id), `${id} is open to someone`);
+      check(seen.has(id), `${id} is open to someone`);
     }
     const ps = await api('/reports/trends/position', PLANNING);
-    assert.equal(ps.status, 403, 'Planning has no charts');
+    check(ps.status === 403, 'Planning has no charts');
+    assert.deepEqual(bad, []);
   });
 
   test('every stock movement narrows to one place', async (t) => {
