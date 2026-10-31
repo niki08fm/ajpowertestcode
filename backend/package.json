@@ -8,6 +8,7 @@
     "dev": "node src/db/setup.js && node --watch src/index.js",
     "start": "node src/db/setup.js && node src/index.js",
     "db:reset": "node src/db/setup.js --fresh",
+    "db:status": "node src/db/status.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js"
   },
   "dependencies": {
