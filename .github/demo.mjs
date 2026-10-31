@@ -222,6 +222,19 @@ await step('billing', async () => {
     ...['PLAN', 'SITE', 'STORE', 'PROC', 'BILL'].map((d) => `/mgmt/depts/${d}`),
     ...['pl', 'cost', 'material', 'pending'].map((k) => `/mgmt/consol?kind=${k}`));
 });
+// ------------------------------------------------------------ a site store keeper
+// A Site login who only keeps Kokapet's store, made through Logins and access,
+// so the keeper's own menu and Home show (design/prototype: the KEEPER role).
+await step('store keeper', async () => {
+  if (!mg) return;
+  const all = await mg.get('/admin/users').catch(() => null);
+  const list = all?.rows || all?.users || all || [];
+  let k = Array.isArray(list) ? list.find((u) => u.email === 'sitestore1@ajpower.test') : null;
+  if (!k) k = await mg.post('/admin/users', { name: 'Sunil Yadav', email: 'sitestore1@ajpower.test', department: 'Site', password: PW });
+  const ps = await plan.get('/sites');
+  const kok = (ps.rows || ps || []).find((x) => x.name === 'Kokapet towers');
+  if (k?.id && kok) await mg.put(`/admin/users/${k.id}/sites`, { sites: [{ siteId: kok.id, as: 'KEEPER' }] });
+});
 await step('links', async () => {
   const fs = await import('node:fs');
   fs.writeFileSync(`${process.env.GITHUB_WORKSPACE || '..'}/demo-links.json`, JSON.stringify({ procurement: links, billing: billLinks, mgmt: mgmtLinks }));

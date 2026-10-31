@@ -126,8 +126,22 @@ router.get('/home', validate(query, 'query'), wrap(async (req, res) => {
       date: due, late: p.status === 'APPROVED' && due && due < today ? days(due, today) : 0, ok: p.status === 'APPROVED',
       what: itemsText(ls), prns: prnsOf(ls) };
   }).filter(Boolean));
+  // the keeper's last issue and take-back slips (design: SiteHome, Recent slips)
+  const ev = req.access?.keeperOf?.length ? await many(
+    `SELECT source, doc_id, doc_no, event_date, site_id, person, item_name, uom, qty FROM v_consumption_event
+      WHERE ${IN ? 'site_id IN (?)' : '1 = 1'} AND (source, doc_id) IN (SELECT s2, doc_id FROM (
+        SELECT source AS s2, doc_id, MAX(created_at) AS at FROM v_consumption_event ${IN ? 'WHERE site_id IN (?)' : ''}
+         GROUP BY source, doc_id ORDER BY at DESC LIMIT 8) z)
+      ORDER BY event_date DESC, doc_id DESC`, IN ? [IN, IN] : []) : [];
+  const slips = [];
+  for (const e of ev) {
+    let x = slips.find((y) => y.kind === e.source && y.id === e.doc_id);
+    if (!x) { x = { kind: e.source, id: e.doc_id, docNo: e.doc_no, date: iso(e.event_date), person: e.person || '—', lines: [] }; slips.push(x); }
+    x.lines.push({ name: e.item_name, uom: e.uom, qty: Math.abs(Number(e.qty) || 0) });
+  }
   res.json({
     incoming,
+    slips: slips.slice(0, 8).map((x) => ({ ...x, what: itemsText(x.lines), lines: undefined })),
     open: prns.filter((r) => r.order === 2).sort((a, b) => (a.neededBy < b.neededBy ? -1 : 1)),
     returned: prns.filter((r) => r.status === 'RETURNED'),
     drafts: prns.filter((r) => r.status === 'DRAFT' && r.mine),

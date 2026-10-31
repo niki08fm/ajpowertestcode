@@ -7,7 +7,7 @@ import fs from 'node:fs';
 
 const BASE = process.env.APP_URL || 'http://localhost:4173';
 const PASS = process.env.TRIAL_PASSWORD || 'ajpower@123';
-const EMAILS = (process.env.SHOT_USERS || 'management1,generalmanager,planning,site1,store,procurement,billing,projectmanager').split(',');
+const EMAILS = (process.env.SHOT_USERS || 'management1,generalmanager,planning,site1,sitestore1,store,procurement,billing,projectmanager').split(',');
 const PEOPLE = (process.env.SHOT_PEOPLE || 'Anil Menon,Kavya Reddy,Suresh Rao,Ravi Kumar,Sunil Yadav,Imran Sheikh,Prakash Jain,Lakshmi Devi,Meera Iyer').split(',');
 fs.mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch();

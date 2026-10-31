@@ -328,6 +328,15 @@ export function menuFor(access) {
       }
       return { ...sec, navCaption: gm ? 'My projects' : sec.navCaption, screens };
     }
+    // a login that only keeps site stores: Home, Reports, then Site store —
+    // Store, Receive deliveries, Send to another site (design: MENUS.KEEPER)
+    if (sec.id === 'site' && access?.keeperOnly) {
+      const keep = ['/site/home', '/report-center', '/site/stock', '/site/inbox', '/site/transfers'];
+      screens = screens.filter((x) => x.hidden ? x.to !== '/site/sent' && x.to !== '/purchase-orders/' : keep.includes(x.to))
+        .map((x) => (x.to === '/site/stock' ? { ...x, label: 'Store', icon: 'cube' } : x))
+        .sort((a, b) => (keep.indexOf(a.to) + 1 || 99) - (keep.indexOf(b.to) + 1 || 99));
+      return { ...sec, navCaption: 'Site store', screens };
+    }
     // issuing is the store keeper's, so only a keeper is offered it
     // (taking material back is any site person's, as the server allows)
     if (sec.id === 'site' && !(access.keeperOf || []).length) {
@@ -543,7 +552,7 @@ function Shell({ children }) {
   };
   const viewOnly = access.overseer && !['mgmt', 'home', 'approvals', 'admin', 'help'].includes(section.id);
 
-  const roleLabel = user.department;
+  const roleLabel = access?.keeperOnly ? 'Store keeper' : user.department;
   const projects = board.sites.length || allSites.length;
   const scopeLabel = site ? site.name : store ? store.name
     : ['Management', 'Planning', 'Procurement', 'Billing'].includes(user.department) ? `All ${projects} projects`
@@ -575,7 +584,7 @@ function Shell({ children }) {
             )}
           </div>
           <Scope section={section} site={site} store={store} branches={branches}
-            allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore}
+            allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore} keeper={!!access?.keeperOnly}
             branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
           <Bell userId={user.id} alertsLink={alerted} alertCount={alertCount} notes={notes} />
           <Profile user={user} roleLabel={roleLabel} theme={theme} setTheme={setTheme}
@@ -592,7 +601,7 @@ function Shell({ children }) {
             {!reachable(sections, access, pathname)
               ? <NotYours home={sections[0]?.screens[0]?.to || '/'} />
               : choosing
-                ? <Chooser kind={section.id} sites={branchSites} stores={branchStores} branches={branches}
+                ? <Chooser kind={section.id} keeper={!!access?.keeperOnly} sites={branchSites} stores={branchStores} branches={branches}
                     onPick={(id) => (section.id === 'site' ? setSite(id) : setStore(id))} />
                 : children}
           </AppCtx.Provider>
@@ -612,7 +621,7 @@ function Shell({ children }) {
  * a branch picker that changes nothing.
  */
 function Scope({
-  section, site, store, branches, allSites, allStores, setSite, setStore, branchSel, setBranch, overseer,
+  section, site, store, branches, allSites, allStores, setSite, setStore, branchSel, setBranch, overseer, keeper,
 }) {
   if (section.scope === 'none') return null;
   const shown = overseer && branchSel !== 'ALL' ? branches.filter((b) => b.id === branchSel) : branches;
@@ -630,8 +639,8 @@ function Scope({
     (e) => setBranch(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value)),
     [<option key="ALL" value="ALL">All branches</option>, ...branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)]);
   if (section.id === 'site' && site) {
-    return (<>{overseer && branchPick}{(overseer || allSites.length > 1) && pick('building', 'Site', site.id,
-      (e) => setSite(Number(e.target.value)), grouped(allSites, (x) => x.branch.id, (x) => x.name), '200px')}</>);
+    return (<>{overseer && branchPick}{(overseer || allSites.length > 1) && pick(keeper ? 'store' : 'building', keeper ? 'Store' : 'Site', site.id,
+      (e) => setSite(Number(e.target.value)), grouped(allSites, (x) => x.branch.id, (x) => (keeper ? `${x.name} site store` : x.name)), '200px')}</>);
   }
   if (section.id === 'store' && store) {
     return (<>{overseer && branchPick}{(overseer || allStores.length > 1) && pick('store', 'Store', store.id,

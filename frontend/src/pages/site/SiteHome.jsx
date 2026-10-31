@@ -16,11 +16,14 @@ const ageOf = (x) => (x.late ? `${x.late} ${x.late === 1 ? 'day' : 'days'} late`
  * The site's Home (design/prototype: SiteHome): the three things a site
  * does (raise a PRN, receive deliveries, follow its PRNs), what was sent
  * back or left as a draft, deliveries on their way, and the PRNs still to
- * receive, soonest needed first. Quantities only.
+ * receive, soonest needed first. Quantities only. A login that only keeps
+ * the site store gets the keeper's Home instead: issue, take back and
+ * receive, deliveries coming beside the recent slips, and no PRNs.
  */
 export default function SiteHome() {
   const ro = useRo();
-  const { user, site, siteId } = useApp();
+  const { user, site, siteId, access } = useApp();
+  const keeper = !!access?.keeperOnly;
   const nav = useNavigate();
   const toast = useToast();
   const ask = useDialog();
@@ -33,7 +36,11 @@ export default function SiteHome() {
   const d = r.data;
   const toRcv = d.incoming.filter((x) => x.ok).length;
   const pm = user.department === 'Project Manager';
-  const acts = [
+  const acts = keeper ? [
+    { t: 'Issue to a worker', s: 'Material out of the store, against a name', icon: 'send', pri: true, go: () => nav('/site/issue') },
+    { t: 'Take back', s: 'What a worker brings back', icon: 'undo', go: () => nav('/site/returns') },
+    { t: 'Receive deliveries', s: 'Challans and direct POs', icon: 'down', n: toRcv, go: () => nav('/site/inbox') },
+  ] : [
     { t: 'Raise a PRN', s: 'Ask for material against the BOQ', icon: 'plus', pri: true, go: () => nav('/indents/new') },
     { t: 'Receive deliveries', s: 'Challans and direct POs', icon: 'down', n: toRcv, go: () => nav('/site/inbox') },
     pm ? { t: 'Approvals', s: 'PRNs from your site team', icon: 'inbox', go: () => nav('/approvals') }
@@ -64,7 +71,7 @@ export default function SiteHome() {
             </button>
           ))}
         </div>
-        {d.drafts.length || d.returned.length ? (
+        {!keeper && (d.drafts.length || d.returned.length) ? (
           <div className="card needs">
             <header className="card-h"><h3>{d.returned.length ? 'Sent back and drafts' : d.drafts.length === 1 ? 'Your draft PRN' : 'Your draft PRNs'}</h3><span className="sp" /><p>Finish and send, or delete a draft you do not need</p></header>
             <div className="need-list">
@@ -78,6 +85,7 @@ export default function SiteHome() {
             </div>
           </div>
         ) : null}
+        <div className={keeper ? 'home-2' : undefined} style={keeper ? undefined : { display: 'contents' }}>
         <div className="card needs">
           <header className="card-h"><h3>Deliveries coming</h3><span className="sp" /><Btn kind="sm" onClick={() => nav('/site/inbox')}>All deliveries</Btn></header>
           {d.incoming.length ? (
@@ -88,7 +96,18 @@ export default function SiteHome() {
             </div>
           ) : <div className="empty" style={{ textAlign: 'left' }}>Nothing is on its way to your site.</div>}
         </div>
-        <Card title="PRNs still to receive" sub="Soonest needed first" flush act={<Btn kind="sm" onClick={() => nav('/indents')}>All PRNs</Btn>}>
+        {keeper ? (
+          <div className="card needs">
+            <header className="card-h"><h3>Recent slips</h3><span className="sp" /><Btn kind="sm" onClick={() => nav('/report-center/person')}>Person audit</Btn></header>
+            {(d.slips || []).length ? (
+              <div className="need-list">
+                {d.slips.map((x) => need(`${x.kind}${x.id}`, x.kind === 'ISSUE' ? 'n' : 'g', `${x.kind === 'ISSUE' ? 'Issued to' : 'Taken back from'} ${x.person}`, `${x.docNo} · ${x.what}`, D(x.date), null))}
+              </div>
+            ) : <div className="empty" style={{ textAlign: 'left' }}>Nothing issued yet.</div>}
+          </div>
+        ) : null}
+        </div>
+        {keeper ? null : <Card title="PRNs still to receive" sub="Soonest needed first" flush act={<Btn kind="sm" onClick={() => nav('/indents')}>All PRNs</Btn>}>
           <DataTable tools={false} minw={760} empty="Every PRN has been received in full."
             cols={[{ k: 'id', label: 'PRN', kind: 'code', sub: 'raised' }].concat(many ? [{ k: 'proj', label: 'Site' }] : [])
               .concat([{ k: 'st', label: 'Status', kind: 'tag' }, { k: 'pct', label: 'Received', kind: 'bar' }, { k: 'pend', label: 'Still to come' }, { k: 'need', label: 'Needed by' }])}
@@ -98,7 +117,7 @@ export default function SiteHome() {
               need: `${D(p.neededBy)}${p.late ? ' · late' : ''}`, needTone: p.late ? 'bad' : '', _s_need: p.neededBy, _key: p.id,
               onClick: () => nav(`/indents/${p.id}`),
             }))} />
-        </Card>
+        </Card>}
       </div>
     </>
   );

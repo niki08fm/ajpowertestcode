@@ -17,7 +17,7 @@ import {
  * Grouped by branch, with the branch's own heading, so a team working in
  * Pune never has to read past Hyderabad's sites to find its own.
  */
-export function Chooser({ kind, sites, stores, branches, onPick }) {
+export function Chooser({ kind, keeper, sites, stores, branches, onPick }) {
   const [q, setQ] = useState('');
   const isSite = kind === 'site';
   const all = isSite ? sites : stores;
@@ -34,8 +34,8 @@ export function Chooser({ kind, sites, stores, branches, onPick }) {
   return (
     <>
       <PageHead
-        title={isSite ? 'Which site are you working on?' : 'Which store are you working in?'}
-        sub={isSite
+        title={isSite ? (keeper ? 'Which site store are you working in?' : 'Which site are you working on?') : 'Which store are you working in?'}
+        sub={isSite && keeper ? 'Everything you do is for one site store. Pick it once — you can switch from the top bar any time.' : isSite
           ? 'Everything under Site is answered for one site. Pick it once — you can switch from the top bar any time.'
           : 'Everything under Store is answered for one store. Pick it once — you can switch from the top bar any time.'} />
       <div className="page-body">
@@ -64,7 +64,7 @@ export function Chooser({ kind, sites, stores, branches, onPick }) {
               <h2>{b.name} <small>{here.length} {isSite ? 'site' : 'store'}{here.length === 1 ? '' : 's'}</small></h2>
               <div className="choose-grid">
                 {here.map((x) => (isSite
-                  ? <SiteCard key={x.id} site={x} onPick={onPick} />
+                  ? <SiteCard key={x.id} site={x} keeper={keeper} onPick={onPick} />
                   : <StoreCard key={x.id} store={x} onPick={onPick} />))}
               </div>
             </section>
@@ -79,16 +79,16 @@ export function Chooser({ kind, sites, stores, branches, onPick }) {
   );
 }
 
-function SiteCard({ site, onPick }) {
+function SiteCard({ site, keeper, onPick }) {
   const boq = site.boq;
   return (
     <button type="button" className="choose-card" onClick={() => onPick(site.id)}>
       <span className="code">{site.code}</span>
-      <b>{site.name}</b>
+      <b>{keeper ? `${site.name} site store` : site.name}</b>
       <span className="who">{site.client?.name || 'No client'}</span>
       {site.location && <span className="where">{site.location}</span>}
       <span className="foot">
-        {site.head && <span>Project engineer · {site.head.name}</span>}
+        {keeper ? <span>You keep its store</span> : site.head && <span>Project engineer · {site.head.name}</span>}
         {boq
           ? <Status tone={boq.state === 'AMENDMENT_DUE' ? 'attention' : boq.state === 'LOCKED' ? 'done' : 'neutral'}
               icon={boq.state === 'LOCKED' ? 'lock' : undefined}

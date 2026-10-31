@@ -94,8 +94,14 @@ Production rules for every rebuilt screen:
   (Pending PRNs, PRN summary by item, Received at site, Still to receive,
   Stock summary, Item history, Current stock, Consumption, Person audit) with
   the prototype's filters and charts. The Site menu is the prototype's.
-- Site, left for the store-keeper stage: a separate keeper menu (Store,
-  Receive deliveries, Send to another site) when the login only keeps a store.
+- Site store keeper ✅ a Site login that only keeps site stores (it keeps
+  at least one, and is not head, project manager or team on any site whose
+  store it does not keep) is a store keeper: its menu is Home, Reports, then
+  Site store — Store, Receive deliveries, Send to another site; its Home
+  leads with Issue, Take back and Receive deliveries, with deliveries coming
+  beside its recent slips; the site picker says "site store"; the profile
+  says Store keeper. The server refuses it PRNs, reorders and expenses
+  (lib/access.js, `keeperOnly`), as the prototype's KEEPER role does.
 
 - Central store ✅ Home as a live board (going out, coming in, damage &
   missing, running short); PRNs to fulfil (by PRN or by item) and a PRN as
@@ -109,8 +115,8 @@ Production rules for every rebuilt screen:
   slips; the store reports (opening to closing, item history, GRN book,
   challans sent, challan status, damage, missing). Backend: /storeops and
   migration 040 (additive).
-- Store, left for Procurement: store requests show "Ordered" and
-  "Received" once Procurement buys against them.
+- Store requests show "Ordered", "Part received" and "Received in full" once
+  Procurement buys against them.
 
 - Procurement ✅ Home (to do at a glance, short in the store, needs you;
   stock check, orders in flight and buying numbers under Customize); PRNs

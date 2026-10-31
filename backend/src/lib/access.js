@@ -100,6 +100,9 @@ const WRITES = [
   [/^\/bills(\/|$)/, [ROLES.BILLING]],
 ];
 
+/** What a Site login that only keeps a store may not write (design/prototype: mustRole without KEEPER). */
+const KEEPER_NOT = [/^\/indents(\/|$)/, /^\/expenses(\/|$)/, /^\/transfers\/site\/\d+\/reorder$/];
+
 /** Reads closed to everyone but the roles named. */
 const READS = [
   [/^\/admin\//, [ROLES.MANAGEMENT]],
@@ -137,7 +140,7 @@ async function scopeOf(user) {
   // a project manager oversees the projects they manage, and reaches
   // any site they also work on the way a Site login would.
   // independent reads: one round trip's wait, not three
-  const [keeperRows, own, stores] = await Promise.all([
+  const [keeperRows, own, stores, other] = await Promise.all([
     keeperP,
     role === ROLES.GM
       ? many(`SELECT id FROM sites WHERE gm_user_id = ? AND site_type = 'SITE'`, [user.id])
@@ -148,10 +151,21 @@ async function scopeOf(user) {
                  OR id IN (SELECT site_id FROM site_team WHERE user_id = ?))`,
         [user.id, user.id, user.id, user.id]),
     many(`SELECT id FROM sites WHERE site_type = 'STORE'`),
+    // any part on a site besides keeping its store (Logins and access puts a
+    // keeper on the site's team too, so a team place on a site they keep is theirs)
+    role === ROLES.SITE
+      ? many(`SELECT id FROM sites WHERE site_type = 'SITE'
+                AND (head_user_id = ? OR pm_user_id = ?
+                     OR (id IN (SELECT site_id FROM site_team WHERE user_id = ?) AND NOT (keeper_user_id <=> ?)))`,
+      [user.id, user.id, user.id, user.id])
+      : [],
   ]);
+  const keeperOf = keeperRows.map((r) => Number(r.id));
   return scopes.set(user.id, {
     siteIds: new Set([...own, ...stores].map((r) => Number(r.id))),
-    keeperOf: keeperRows.map((r) => Number(r.id)),
+    keeperOf,
+    // a Site login that only keeps site stores (design/prototype: the KEEPER role)
+    keeperOnly: role === ROLES.SITE && keeperOf.length > 0 && !other.length,
   });
 }
 
@@ -233,6 +247,12 @@ async function enforce(req, res, next) {
       if (outside.length) throw forbidden('That site is not one of yours');
     }
 
+    // a store keeper keeps the site store: receiving, issuing, taking back and
+    // sending to another site. PRNs, reorders and expenses are the site team's.
+    if (write && scope.keeperOnly && KEEPER_NOT.some((re) => re.test(req.path))) {
+      throw forbidden('A store keeper keeps the site store; PRNs and expenses are the site team\'s');
+    }
+
     // only the site's store keeper hands out its material
     if (write && req.path === '/consumption/issues') {
       const site = await one(`SELECT keeper_user_id, name FROM sites WHERE id = ?`, [req.body?.siteId]);
@@ -265,11 +285,13 @@ const describe = (user, scope) => ({
   overseer: OVERSEERS.includes(user.department),
   siteIds: scope.siteIds ? [...scope.siteIds] : null,
   keeperOf: scope.keeperOf,
+  keeperOnly: !!scope.keeperOnly,
   // every write rule, in the server's order, with this login's verdict,
   // so a button asks the same question the server will. Only the
   // allowed patterns would not do: first match wins, and /indents/:id/decide
   // is caught by the approvals rule before the site's /indents rule.
-  writes: WRITES.slice(1).map(([re, roles]) => [re.source, roles.includes(user.department)]),
+  writes: (scope.keeperOnly ? KEEPER_NOT.map((re) => [re.source, false]) : [])
+    .concat(WRITES.slice(1).map(([re, roles]) => [re.source, roles.includes(user.department)])),
 });
 
 module.exports = { ROLES, ALL_ROLES, OVERSEERS, WRITES, canWrite, scopeOf, enforce, describe };
