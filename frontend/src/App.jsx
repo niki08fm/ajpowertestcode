@@ -330,14 +330,13 @@ export const titleOf = (to) => {
  * `all` is every screen of the section; a list names the ones shown.
  */
 const OVERSEE = {
-  approvals: 'all',
   plan: ['/sites', '/boq', '/clients'],
   site: ['/indents', '/site/inbox', '/site/stock', '/site/expenses', '/site/transactions',
     '/site/consumption', '/site/audit', '/site/sent', '/site/people'],
   // '/grns' itself is the receiving form; it is here so a GRN opened
   // from the register still has somewhere to belong
   store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/movements',
-    '/store/transfers'],
+    '/store/transfers', '/store/requests'],
   procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons', '/purchase-orders'],
   billing: ['/billing', '/billing/bills', '/billing/projects'],
   help: 'all',

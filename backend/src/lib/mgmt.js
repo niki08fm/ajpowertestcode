@@ -226,7 +226,7 @@ async function tracker(user, { branchId, siteId } = {}) {
   }
   for (const x of exps) {
     const s = siteOf.get(Number(x.site_id));
-    const base = { type: 'EXP', id: x.doc_no, key: `EXP${x.id}`, where: s?.name, value: x.status === 'APPROVED' ? x.cost_amount : x.claimed_amount, since: x.submitted_at || x.spent_on, go: '/site/expenses' };
+    const base = { type: 'EXP', id: x.doc_no, key: `EXP${x.id}`, where: s?.name, value: x.status === 'APPROVED' ? x.cost_amount : x.claimed_amount, since: x.submitted_at || x.spent_on, go: x.status === 'SUBMITTED' ? `/approvals?open=EXPENSE:${x.id}` : `/mgmt/projects/${x.site_id}?tab=docs` };
     if (['APPROVED', 'REJECTED'].includes(x.status)) {
       push({ ...base, open: false, closed: x.decided_at || x.spent_on, stage: x.status === 'REJECTED' ? 'Refused' : N(x.cost_amount) < N(x.claimed_amount) ? 'Part approved' : 'Approved', tone: x.status === 'REJECTED' ? 'neutral' : 'done' });
       continue;
