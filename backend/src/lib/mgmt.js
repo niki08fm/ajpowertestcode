@@ -15,6 +15,8 @@ const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? Strin
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const IN = (ids) => (ids.length ? ids : [0]);
+/** 5 Nov, as the screens write a date */
+const dm = (d) => { const s = iso(d); return s ? `${Number(s.slice(8, 10))} ${MON[Number(s.slice(5, 7)) - 1]}` : '—'; };
 
 /** The months shown: from the start of the financial year (or the first activity, if earlier) to this month. */
 async function months() {
@@ -203,7 +205,7 @@ async function tracker(user, { branchId, siteId } = {}) {
     const late = x.status === 'APPROVED' && !!x.expected_date && iso(x.expected_date) < today;
     const pc = N(x.ordered_qty) ? Math.round((N(x.received_qty) / N(x.ordered_qty)) * 100) : 0;
     const stage = x.status === 'SUBMITTED' ? 'Waiting for approval' : x.status === 'RETURNED' ? 'Sent back' : x.status === 'DRAFT' ? 'Draft'
-      : N(x.received_qty) <= 0.0005 ? (late ? 'Late · nothing received' : `Ordered · due ${iso(x.expected_date) || '—'}`) : `${pc}% received${late ? ' · late' : ''}`;
+      : N(x.received_qty) <= 0.0005 ? (late ? 'Late · nothing received' : `Ordered · due ${dm(x.expected_date)}`) : `${pc}% received${late ? ' · late' : ''}`;
     push({ ...base, open: true, stage, tone: late ? 'stopped' : x.status === 'SUBMITTED' ? 'info' : 'attention',
       who: x.status === 'SUBMITTED' ? waitingOn(c, c?.site_id ? anySite.get(Number(c.site_id)) : null, mgmt) : x.status === 'APPROVED' ? `Supplier · ${x.sup}` : 'Procurement',
       late, since: x.status === 'SUBMITTED' && c ? c.waiting_since : x.po_date });
