@@ -90,6 +90,7 @@ const PrnForm = lazy(() => import('./pages/site/PrnForm'));
 const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
+const Trends = lazy(() => import('./pages/reports/Trends'));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
 const SiteTransfers = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SendRequests })));
 const SentAndReorder = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SentElsewhere })));
@@ -940,6 +941,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing/bills/:id" element={<RaBill />} />
                 <Route path="/billing/site/:siteId" element={<Navigate to="/billing" replace />} />
                 <Route path="/report-center" element={<ReportCenter />} />
+                <Route path="/report-center/trends" element={<Trends />} />
                 <Route path="/report-center/:id" element={<ReportPage />} />
                 {/* the old Expense report and Profit & loss: Financials and the Report center replace them */}
                 <Route path="/reports/pl" element={<Navigate to={access.overseer ? '/mgmt/fin' : '/report-center'} replace />} />

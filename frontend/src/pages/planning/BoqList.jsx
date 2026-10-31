@@ -6,7 +6,7 @@ import { AmendSheet, BoqHistory } from './BoqAmend';
 import { NewItem } from './Items';
 import { api, qty, qtyRa, canWrite, plural } from '../../api';
 import {
-  useApi, Card, Empty, Loading, ErrorNote, Meter, Modal, Field, ItemPicker, useToast, Banner, Code,
+  useApi, Card, Loading, ErrorNote, Modal, Field, ItemPicker, useToast, Banner, Code,
   Status, useDialog,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
@@ -37,12 +37,7 @@ function boqWords(b) {
   return { k, tone: 'neutral', label: 'Draft', hint: 'Being prepared; not sent for approval' };
 }
 
-const policyWords = (allow, pct) => (!allow ? 'Not allowed (hard stop)'
-  : Number(pct) ? `Allowed, up to ${Number(pct)}%` : 'Allowed, no ceiling');
 
-const CHIPS = [['All', null], ['Draft', 'DRAFT'], ['Sent back', 'RETURNED'],
-  ['Awaiting approval', 'SUBMITTED'], ['Amendment due', 'AMEND'], ['Locked', 'LOCKED']];
-const OPEN = { AMEND: 'Amend', RETURNED: 'Fix and resend', DRAFT: 'Continue', SUBMITTED: 'Open', LOCKED: 'Open' };
 
 /* ===================================================================
    The list: BOQs, and the work orders still waiting for one.

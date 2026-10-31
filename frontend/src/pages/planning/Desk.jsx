@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { canWrite, withBranch } from '../../api';
-import { useApi, Loading, Status, useToast } from '../../components/ui';
+import { canWrite } from '../../api';
+import { Loading, useToast } from '../../components/ui';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { Icon } from '../../components/icons';
 import { Tiles, MiniList, useRo } from '../../components/proto';
@@ -30,14 +30,6 @@ const greeting = () => {
 const today = () => new Date().toLocaleDateString('en-IN', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
-const clock = (t) => {
-  const d = new Date(t);
-  const same = d.toDateString() === new Date().toDateString();
-  const hm = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return same ? hm : `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })} ${hm}`;
-};
-const feedTone = (a) => (/return|sent back/i.test(a) ? 'r'
-  : /approved|signed|locked|created/i.test(a) ? 'g' : /amend/i.test(a) ? 'y' : '');
 
 export default function PlanningDesk() {
   const ro = useRo();

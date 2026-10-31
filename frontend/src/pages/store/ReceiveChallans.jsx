@@ -9,7 +9,6 @@ import { ReceiveGrn } from '../Grns';
 import { D } from '../../lib/fmt';
 import { useStoreQs, daysSince, plural, DcPapers } from './common';
 
-const itemsText = (s) => (s || '').split('|').filter(Boolean).join(', ');
 
 /**
  * Receive from suppliers (design/prototype: SCR.Grn). Orders delivering to

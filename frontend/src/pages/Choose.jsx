@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHead } from '../App';
 import {
-  Empty, Tag, Status,
+  Empty, Status,
 } from '../components/ui';
 
 /**

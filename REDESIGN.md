@@ -153,9 +153,7 @@ Production rules for every rebuilt screen:
   indent or the contract is flagged, never refused (CLAUDE.md invariant 4).
   Backend: /billdesk, POST /bills/check.
 - Not yet: the role matrix is read from the rules in lib/access.js and is
-  not edited on the screen (the prototype's Save only showed a message);
-  the Material page links to the detail reports that exist so far, and the
-  rest arrive with the Report center.
+  not edited on the screen (the prototype's Save only showed a message).
 
 - Old screens removed: Pending PRNs and To buy, the rate comparison and
   purchase order lists, the old store screens (PRNs to dispatch, dispatch
@@ -166,3 +164,27 @@ Production rules for every rebuilt screen:
   desks. Each old address redirects to the screen that replaced it. The
   pages for one challan, comparison, GRN or purchase order stay, because
   PRNs, projects, Approvals and alerts open them.
+
+- Report center ✅ every register in the prototype, each open only to the
+  logins the prototype names and cut to the money each may see: Profit and
+  loss, Expense report, Site expense register; Delays and issues, Approval
+  turnaround, Document ageing, Where value is stuck; Material
+  reconciliation; the PRN register (open or fully received) and the
+  delivery challan register with each challan's papers; Store stock
+  position, Every stock movement (with the Where filter), Stock everywhere
+  (with the share card: stores, sites, on the road), the GRN register;
+  Purchase register, Supplier performance, Orders pending and late, Spend
+  by project, Spend by item category, Rate comparison history, PRN lines
+  not yet ordered; RA bill register, Billable against billed, Used at site
+  not billed. Charts and trends (Position, Cost and margin, Procurement,
+  Material) at /report-center/trends, reached from the Report center by
+  Procurement as in the prototype (Management and the GM have all four
+  tabs at the same address). Backend: modules/moreReports.js,
+  lib/analytics.js, GET /reports/trends/:tab.
+- Money in the reports is counted the way Financials counts it: material is
+  what reached the site at its stamped rate, site expenses the approved
+  amounts, and every margin is before labour (labour is not in the system
+  yet, so its column shows a dash). Project status now counts cost the same
+  way. Material sitting in a queue (Where value is stuck, the material
+  flow) is valued at store rates: the last rate it came into a store at,
+  else the last price paid, else the item's standard rate.

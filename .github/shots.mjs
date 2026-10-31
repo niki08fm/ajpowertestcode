@@ -79,6 +79,14 @@ for (const u of who) {
             links.push(...(links.includes('/mgmt/fin') ? (x.mgmt || []) : (x.billing || [])));
           } catch { /* no demo */ }
         }
+        // the Report center's registers and Charts and trends
+        if (tag === 'd' && links.includes('/mgmt/fin')) {
+          links.push('/report-center/trends?tab=position', '/report-center/trends?tab=money', '/report-center/trends?tab=buying', '/report-center/trends?tab=material',
+            '/report-center/pl', '/report-center/stuck', '/report-center/ageing', '/report-center/issues', '/report-center/approvals', '/report-center/stockall', '/report-center/movement');
+        }
+        if (tag === 'd' && links.includes('/procure/prns')) links.push('/report-center/trends', '/report-center/stockall', '/report-center/unordered', '/report-center/purchase');
+        if (tag === 'd' && links.includes('/billing/bills')) links.push('/report-center/wip', '/report-center/billable', '/report-center/bills');
+        if (tag === 'd' && links.includes('/site/stock')) links.push('/report-center/prn', '/report-center/challans', '/report-center/expenses', '/report-center/trends');
         if (tag === 'd' && links.includes('/site/stock')) {
           links.push('/site/sent', '/site/people', '/site/issue', '/site/returns', '/indents/new', '/report-center/prnpending', '/report-center/stocksum', '/report-center/person');
         }

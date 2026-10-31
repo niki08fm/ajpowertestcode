@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
-import { Btn, Tag, Banner, useRo } from '../../components/proto';
+import { Btn, Tag, useRo } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { D } from '../../lib/fmt';
 import { MarkLoss, itemsText, ageText, daysSince, q, useStoreQs } from './common';

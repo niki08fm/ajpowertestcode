@@ -89,6 +89,15 @@ export default function ReportCenter() {
           </label>
         </div>
         {access?.overseer && !q && cat === 'All' ? <ConsolForm /> : null}
+        {access?.role === 'Procurement' && !q && cat === 'All' ? (
+          <div className="rgrid"><div className="rcard">
+            <button type="button" className="rc-open" onClick={() => nav('/report-center/trends')}>
+              <span className="rc-ic"><Icon name="trend" size={18} /></span>
+              <span className="rc-t"><b>Charts and trends</b><small>Buying, stock and material over the months, drawn as charts. Click any chart for the rows behind it.</small></span>
+              <Icon name="chevr" size={16} />
+            </button>
+          </div></div>
+        ) : null}
         <Chips items={[{ label: 'All', n: reps.length, on: cat === 'All', go: () => setCat('All') }]
           .concat(areas.map((a) => ({ label: a, n: reps.filter((x) => x.area === a).length, on: cat === a, go: () => setCat(a) })))} />
         {!q && cat === 'All' && mine.length ? (

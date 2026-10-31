@@ -184,6 +184,30 @@ export function Chart({ groups: g0 = [], series = [''], horizontal, max, unit, t
   );
 }
 
+/**
+ * A flow left to right (design/prototype: UI.Spine): each stage's bar is its
+ * share of the first, and a drop between two stages is what sits still.
+ * steps: [{ k, name, sub, v, go }]
+ */
+export function Spine({ steps, fmt = (v) => String(Math.round(v)) }) {
+  const ro = useContext(RoCtx);
+  const top = Math.max(1, steps[0] ? steps[0].v : 1);
+  return (
+    <div className="spine">{steps.map((s, i) => {
+      const p = Math.round((s.v / top) * 100); const drop = i ? steps[i - 1].v - s.v : 0;
+      const inner = [
+        <span key="b" className="sp-bar"><i style={{ '--p': `${Math.max(2, Math.min(100, p))}%`, background: i === steps.length - 1 ? 'var(--c3)' : 'var(--c1)' }} /></span>,
+        <b key="n" className="sp-n">{s.name}</b>, <small key="s" className="muted">{s.sub || ''}</small>,
+        <span key="v" className="sp-v">{fmt(s.v)}</span>,
+        <small key="p" className="sp-p">{i ? `${p}% of indented${drop > 0 ? ` · ${fmt(drop)} less than before` : ''}` : 'where it starts'}</small>,
+      ];
+      return s.go && !ro
+        ? <button key={s.k || i} type="button" className="sp-s" onClick={s.go}>{inner}</button>
+        : <div key={s.k || i} className="sp-s">{inner}</div>;
+    })}</div>
+  );
+}
+
 /* ------------------------------------------------------- report filters (design/prototype: DateRange, PersonPick) */
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };

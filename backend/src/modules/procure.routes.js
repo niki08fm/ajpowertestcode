@@ -780,3 +780,4 @@ router.get('/stock/:itemId', validate(branchQ, 'query'), wrap(async (req, res) =
 
 module.exports = router;
 module.exports.counts = counts;
+module.exports.storeRowsFor = storeRowsFor;

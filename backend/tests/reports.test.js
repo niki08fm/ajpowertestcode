@@ -89,7 +89,8 @@ describe('report center', () => {
       const one = await api(`/reports/${id}?from=2026-01-01&to=2030-12-31&kind=ALL&item=ALL`, SITE);
       assert.equal(one.status, 200, id);
       assert.ok(Array.isArray(one.body.rows), id);
-      assert.ok(!JSON.stringify(one.body.rows).includes('₹'), `${id} carries no money`);
+      // the site expense register is the one place a site login sees money (its own claims)
+      if (id !== 'expenses') assert.ok(!JSON.stringify(one.body).includes('₹'), `${id} carries no money`);
     }
     const p = await api('/reports/prnpending', SITE);
     assert.deepEqual(p.body.kinds.map((k) => k[0]), ['ALL', 'line']);
@@ -112,6 +113,58 @@ describe('report center', () => {
     }
     const g = await api('/reports/grnbook', STORE);
     assert.equal(g.body.kinds[0][0], 'ALL', 'the suppliers are the kinds');
+  });
+
+  test('every report and every chart tab opens for every login, cut to its money', async (t) => {
+    if (!live) return t.skip('no database');
+    const [users] = await pool.query(`SELECT id, department FROM users WHERE is_active = 1 ORDER BY id`);
+    const MONEY = {
+      Management: ['contract', 'billing', 'cost', 'purchase', 'stock', 'expense'], 'General Manager': ['contract', 'billing', 'cost', 'purchase', 'stock', 'expense'],
+      'Project Manager': ['expense'], Planning: ['contract'], Site: ['expense'], Store: ['stock'], Procurement: ['purchase', 'stock'], Billing: ['contract', 'billing'],
+    };
+    const seen = new Set();
+    for (const dept of Object.keys(MONEY)) {
+      const u = users.find((x) => x.department === dept);
+      if (!u) continue;
+      const list = await api('/reports', u.id);
+      assert.equal(list.status, 200, dept);
+      for (const rep of list.body.reports) {
+        seen.add(rep.id);
+        const one = await api(`/reports/${rep.id}?from=2026-01-01&to=2030-12-31`, u.id);
+        assert.equal(one.status, 200, `${dept} · ${rep.id}: ${JSON.stringify(one.body).slice(0, 300)}`);
+        assert.ok(Array.isArray(one.body.rows) && Array.isArray(one.body.cols), `${dept} · ${rep.id}`);
+        for (const c of one.body.cols) assert.ok(!c.money || MONEY[dept].includes(c.money), `${dept} · ${rep.id} · ${c.k} is ${c.money}`);
+        for (const tl of one.body.tiles || []) assert.ok(!tl.money || MONEY[dept].includes(tl.money), `${dept} · ${rep.id} · tile ${tl.label}`);
+        if (one.body.share) assert.ok(MONEY[dept].includes('stock'), `${dept} · ${rep.id} · the share card is stock value`);
+      }
+      const tr = await api('/reports/trends', u.id);
+      assert.equal(tr.status, 200, dept);
+      for (const tab of tr.body.tabs) {
+        const one = await api(`/reports/trends/${tab}`, u.id);
+        assert.equal(one.status, 200, `${dept} · trends ${tab}: ${JSON.stringify(one.body).slice(0, 300)}`);
+        if (tab === 'material' && !MONEY[dept].includes('stock')) {
+          assert.equal(one.body.money, false, `${dept} · material is in quantities`);
+          assert.ok(!JSON.stringify(one.body).includes('₹'), `${dept} · material carries no money`);
+        }
+      }
+    }
+    for (const id of ['pl', 'expense', 'expenses', 'issues', 'approvals', 'ageing', 'stuck', 'reconcile', 'prn', 'challans', 'stock', 'movement',
+      'stockall', 'grn', 'purchase', 'supplier', 'pending', 'spend', 'category', 'cmp', 'unordered', 'bills', 'billable', 'wip']) {
+      assert.ok(seen.has(id), `${id} is open to someone`);
+    }
+    const ps = await api('/reports/trends/position', PLANNING);
+    assert.equal(ps.status, 403, 'Planning has no charts');
+  });
+
+  test('every stock movement narrows to one place', async (t) => {
+    if (!live) return t.skip('no database');
+    const all = await api('/reports/movement', MANAGEMENT);
+    assert.equal(all.status, 200);
+    assert.equal(all.body.options.place[0][0], 'ALL');
+    const st = await api('/reports/movement?place=STORE', MANAGEMENT);
+    assert.equal(st.status, 200);
+    assert.ok(st.body.rows.length <= all.body.rows.length);
+    assert.equal((await api('/reports/movement?place=nowhere', MANAGEMENT)).status, 400);
   });
 
   test('a report that is not yours, or does not exist', async (t) => {

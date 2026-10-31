@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { api, money, qtyRa, isRaText, today, ApiError, withBranch, plural, dmy, canWrite } from '../../api';
+import { api, money, isRaText, today, ApiError, withBranch, plural, dmy, canWrite } from '../../api';
 import { useApi, Empty, useToast, Loading, Modal } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import { ClientModal } from './Clients';
@@ -31,7 +31,6 @@ const StepHead = ({ at }) => (
 const UNITS = ['m', 'nos', 'set', 'kg', 'lot', 'sqm', 'cum', 'ls'];
 
 const blankLine = (uom) => ({ description: '', uom, qty: '', supplyRate: '', instRate: '' });
-const lineTotal = (l) => (Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0));
 // RA, rate only: the client agreed a rate and no quantity. Typed as
 // "RA" or as 0; saved as 0. A blank quantity is not RA, it is missing.
 const isRa = (l) => isRaText(l.qty) || (String(l.qty).trim() !== '' && Number(l.qty) === 0);
@@ -71,7 +70,6 @@ function NewSite() {
   });
   const [lines, setLines] = useState([]);
   const [imported, setImported] = useState(null);
-  const [hot, setHot] = useState(false);
 
   useEffect(() => {
     if (step === 2 && !lines.length && defaultUom) setLines([blankLine(defaultUom)]);
@@ -142,7 +140,6 @@ function NewSite() {
     </div>
   );
 
-  const set = (k) => (e) => setP((x) => ({ ...x, [k]: e.target.value }));
   // people are offered by the job they do: site logins run a site, the
   // GM (or Management) answers for it
   // (everyone, if nobody of that kind has a login yet)
@@ -151,8 +148,6 @@ function NewSite() {
   const gms = pick(users.filter((u) => u.department === 'General Manager' || u.department === 'Management'));
   // only a Project Manager login can sign PRNs, so nobody else is offered
   const pms = users.filter((u) => u.department === 'Project Manager');
-  const free = users.filter((u) => !p.team.includes(u.id)
-    && ![p.headUserId, p.pmUserId, p.keeperUserId, p.gmUserId].map(Number).includes(u.id));
 
   const totals = useMemo(() => lines.reduce((a, l) => ({
     supply: a.supply + (Number(l.qty) || 0) * (Number(l.supplyRate) || 0),
@@ -161,15 +156,6 @@ function NewSite() {
 
   const dup = p.name.trim().length > 2 && (allSites || []).find((s) => norm(s.name) === norm(p.name));
   const endBad = p.targetCompletion && p.startDate && p.targetCompletion < p.startDate;
-  const checks = [
-    [p.name.trim().length > 2 && !dup, 'A name no other site has'],
-    [!!p.clientId, 'A client of this branch'],
-    [!!p.headUserId && !!p.keeperUserId, 'A project engineer and a store keeper'],
-    [!!p.pmUserId, 'The project manager'],
-    [!!p.gmUserId, 'The general manager'],
-    [!endBad, 'Completion after the start date'],
-    [step === 2 && lines.some((l) => l.description.trim()), 'The work order lines'],
-  ];
 
   const check = () => {
     if (p.name.trim().length < 3) return 'Give the site a name';

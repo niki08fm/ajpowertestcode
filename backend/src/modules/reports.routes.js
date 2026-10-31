@@ -47,6 +47,10 @@ const iso = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : d ? Strin
 const D = (d, year) => { const x = iso(d); if (!x) return '—'; const p = x.split('-'); return `${Number(p[2])} ${MON[Number(p[1]) - 1]}${year ? ` ${p[0]}` : ''}`; };
 const Q = (v) => (Math.round(N(v) * 1000) / 1000).toLocaleString('en-IN');
 const pct = (a, b) => (N(b) ? Math.round((N(a) / N(b)) * 100) : 0);
+const projectGo = (req, id) => {
+  const r = roleOf(req);
+  return r === 'MGMT' || r === 'GM' ? `/mgmt/projects/${id}` : r === 'BILL' ? `/billing/projects/${id}` : `/sites/${id}`;
+};
 const col = (k, label, o = {}) => ({ k, label, ...o });
 
 const STAGE = {
@@ -105,7 +109,11 @@ const REPORTS = [
         many(`SELECT i.site_id, SUM(f.indented_qty) AS indented, SUM(f.at_site_qty) AS at_site
                 FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
                WHERE i.site_id IN (?) AND i.status = 'APPROVED' AND i.kind = 'DEMAND' GROUP BY i.site_id`, [IN]),
-        many(`SELECT site_id, SUM(amount) AS cost FROM v_cost_event WHERE site_id IN (?) GROUP BY site_id`, [IN]),
+        // cost as Financials counts it: material that reached the site, and approved site expenses
+        many(`SELECT site_id, SUM(v) AS cost FROM (
+                SELECT site_id, SUM(qty * rate) AS v FROM stock_movements WHERE kind IN ('GRN','DC_IN') AND qty > 0 AND site_id IN (?) GROUP BY site_id
+                UNION ALL SELECT site_id, SUM(cost_amount) AS v FROM v_site_expense WHERE status = 'APPROVED' AND site_id IN (?) GROUP BY site_id) z
+              GROUP BY site_id`, [IN, IN]),
         // health is the project's, not the viewer's: every kind of alert counts,
         // within the sites this login sees
         require('./alerts.routes').alertsFor({ user: { department: 'Management' }, access: req.access }).catch(() => []),
@@ -147,9 +155,9 @@ const REPORTS = [
           ind: [p.indPct, `${p.indPct}% of BOQ`], site: [p.sitePct, `${p.sitePct}%`],
           contract: M(p.contract), billed: M(p.billed), cost: p.live ? M(p.cost) : '—', margin: p.live ? M(p.margin) : '—',
           marginTone: p.margin < 0 ? 'bad' : 'good', iss: p.iss || '—', finish: D(p.s.target_completion, true),
-          _s_finish: iso(p.s.target_completion), _go: `/sites/${p.s.id}`, _key: p.s.id,
+          _s_finish: iso(p.s.target_completion), _s_margin: p.margin, _go: projectGo(req, p.s.id), _key: p.s.id,
         })),
-        foot: 'Material indented and at site are shares of the contract value at work-order rates.',
+        foot: 'Material indented and at site are shares of the contract value at work-order rates. Cost is material that reached the site and approved site expenses, before labour.',
       };
     },
   },
@@ -260,6 +268,11 @@ for (const r of require('./siteReports').SITE_REPORTS) {
 for (const r of require('./storeReports').STORE_REPORTS) {
   REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
 }
+// cost and margin, delays, the PRN and challan registers, stock, buying and billing
+const MORE = require('./moreReports');
+for (const r of MORE.MORE_REPORTS) {
+  REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
+}
 for (const id of ['prnitems', 'stocknow', 'incoming']) {
   const r = REPORTS.find((x) => x.id === id);
   if (r) r.roles = r.roles.filter((x) => x !== 'STORE');
@@ -278,6 +291,7 @@ const query = z.object({
   item: z.string().trim().regex(/^(ALL|\d+)$/).optional(),
   person: z.string().trim().max(160).optional(),
   kind: z.string().trim().max(20).optional(),
+  place: z.string().trim().regex(/^(ALL|STORE|\d+)$/).optional(),
 });
 
 /** Take out what this login may not see, and say what was taken out. */
@@ -287,8 +301,9 @@ function shown(out, role) {
     .filter((c) => c.money && !sees.includes(c.money)).map((c) => c.money))];
   const cols = (out.cols || []).filter((c) => !c.money || sees.includes(c.money));
   const keep = new Set(cols.map((c) => c.k).concat(cols.map((c) => c.sub).filter(Boolean)));
+  // a sort key goes with its column: a hidden money column leaves no figure behind
   const rows = (out.rows || []).map((r) => Object.fromEntries(Object.entries(r)
-    .filter(([k]) => k.startsWith('_') || keep.has(k) || keep.has(k.replace(/^_s_|Tone$/g, '')))));
+    .filter(([k, v]) => v !== undefined && (k.startsWith('_s_') ? keep.has(k.slice(3)) : k.startsWith('_') || keep.has(k) || keep.has(k.replace(/Tone$/, ''))))));
   return { ...out, tiles: (out.tiles || []).filter((t) => !t.money || sees.includes(t.money)), cols, rows, hidden };
 }
 
@@ -300,6 +315,17 @@ router.get('/', validate(query, 'query'), wrap(async (req, res) => {
     areas: AREAS.filter((a) => list.some((r) => r.area === a)),
     reports: list.map((r, i) => ({ id: r.id, area: r.area, title: r.title, desc: r.desc, filters: r.filters, rows: counts[i] })),
   });
+}));
+
+/** Charts and trends (design/prototype: screens-trends.js): the tabs this login has, and one tab's figures. */
+router.get('/trends', wrap(async (req, res) => {
+  res.json({ tabs: MORE.TRENDS_FOR[roleOf(req)] || [] });
+}));
+router.get('/trends/:tab', validate(query, 'query'), wrap(async (req, res) => {
+  const tabs = MORE.TRENDS_FOR[roleOf(req)] || [];
+  if (!tabs.includes(req.params.tab)) throw forbidden('This chart is not part of your login');
+  const sites = await sitesFor(req, req.query);
+  res.json({ tab: req.params.tab, tabs, ...(await MORE.trends(req, req.params.tab, req.query, sites, shown)) });
 }));
 
 router.get('/:id', validate(query, 'query'), wrap(async (req, res) => {

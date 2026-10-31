@@ -8,6 +8,7 @@ import { withBranch } from '../../api';
 import { reportPdf, reportXlsx, saveFile } from '../../lib/reportFiles';
 import { pref } from './prefs';
 import { DcPapers } from '../store/common';
+import { ShareCard } from '../procure/common';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const todayLabel = () => { const d = new Date(); return `${d.getDate()} ${MON[d.getMonth()]}`; };
@@ -20,7 +21,7 @@ const MONEY_NAME = { contract: 'contract value', billing: 'billing', cost: 'cost
  * columns, kept under a name in this browser and listed under My
  * reports). The rows come from the server, already cut to this login.
  */
-const F0 = { project: 'ALL', from: '', to: '', item: 'ALL', person: '', kind: 'ALL' };
+const F0 = { project: 'ALL', place: 'ALL', from: '', to: '', item: 'ALL', person: '', kind: 'ALL' };
 const D = (x) => { if (!x) return ''; const p = x.split('-'); return `${Number(p[2])} ${MON[Number(p[1]) - 1]} ${p[0]}`; };
 
 export default function ReportPage() {
@@ -40,7 +41,7 @@ function Report({ id, v, given }) {
   const [f, setF0] = useState(() => ({ ...F0, ...(saved?.f || {}), ...given }));
   const setF = (o) => setF0({ ...f, ...o });
   const [pick, setPick] = useState(null);
-  const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
+  const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.place !== 'ALL' ? `place=${f.place}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
     f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : '',
     access?.role === 'Store' && storeId ? `storeId=${storeId}` : ''].filter(Boolean).join('&');
   const path = withBranch(`/reports/${id}${q ? `?${q}` : ''}`, branchId);
@@ -79,10 +80,11 @@ function Report({ id, v, given }) {
 
   const has = (k) => out.filters.includes(k);
   const site = out.sites.find((s) => String(s.id) === String(f.project));
-  const where = site ? site.name : 'All your sites';
+  const placeName = f.place !== 'ALL' ? (out.options?.place || []).find((o) => o[0] === String(f.place))?.[1] : null;
+  const where = site ? site.name : placeName || 'All your sites';
   const itemName = (out.options?.item || []).find((o) => o[0] === String(f.item))?.[1];
-  const fileName = `${out.title}${site ? ` - ${site.name}` : ''}${f.person ? ` - ${f.person}` : ''}${f.from || f.to ? ` - ${f.from || 'start'} to ${f.to || 'today'}` : ''}`;
-  const nf = (f.project !== 'ALL' ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.item !== 'ALL' ? 1 : 0) + (f.person ? 1 : 0) + (f.kind !== 'ALL' ? 1 : 0);
+  const fileName = `${out.title}${site ? ` - ${site.name}` : ''}${placeName ? ` - ${placeName}` : ''}${f.person ? ` - ${f.person}` : ''}${f.from || f.to ? ` - ${f.from || 'start'} to ${f.to || 'today'}` : ''}`;
+  const nf = (f.project !== 'ALL' ? 1 : 0) + (f.place !== 'ALL' ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.item !== 'ALL' ? 1 : 0) + (f.person ? 1 : 0) + (f.kind !== 'ALL' ? 1 : 0);
   const download = async (kind) => {
     setDl(false);
     try {
@@ -127,6 +129,11 @@ function Report({ id, v, given }) {
               {out.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           ) : null}
+          {has('place') && out.options?.place ? (
+            <select className={`inp tb-f ${f.place !== 'ALL' ? 'set' : ''}`} value={f.place} aria-label="place" onChange={(e) => setF({ place: e.target.value })}>
+              {out.options.place.map((o) => <option key={o[0]} value={o[0]}>{o[1]}</option>)}
+            </select>
+          ) : null}
           {has('kind') && out.kinds ? (
             <select className={`inp tb-f ${f.kind !== 'ALL' ? 'set' : ''}`} value={f.kind} aria-label="kind" onChange={(e) => setF({ kind: e.target.value })}>
               {out.kinds.map((k) => <option key={k[0]} value={k[0]}>{k[1]}</option>)}
@@ -156,6 +163,7 @@ function Report({ id, v, given }) {
           </Btn>
         </div>
         {out.tiles && out.tiles.length ? <Tiles items={out.tiles} /> : null}
+        {out.share ? <ShareCard share={out.share} picked={pick} onPick={setPick} /> : null}
         {out.chart ? (() => {
           const hay = out.rows.map((x) => out.cols.map((c) => { const val = x[c.k]; return Array.isArray(val) ? val.join(' ') : val == null ? '' : String(val); }).join(' ').toLowerCase());
           const pickable = out.chart.horizontal && out.chart.groups.some((g) => hay.some((h) => h.includes(String(g.label).toLowerCase())));
