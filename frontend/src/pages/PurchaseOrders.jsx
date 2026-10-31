@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useApp, PageHead } from '../App';
 import { api, qty, money, dmy, canWrite, plural } from '../api';
 import { downloadCsv } from '../download';
 import {
@@ -10,6 +9,16 @@ import {
 import { Icon } from '../components/icons';
 import { poStage, eventWord, eventTone, withWhom } from '../vocab';
 import { ReceiveGrn } from './Grns';
+
+/**
+ * Purchase orders: two approvals, then the delivery.
+ *
+ * One column says where an order is, whether that is its approvals or
+ * its delivery — which is what makes a single filter useful. A partly
+ * delivered order stays open until it is fully received; there is no
+ * closing one short.
+ */
+export const PoTag = ({ stage }) => <Status is={poStage(stage)} />;
 
 /** Who has the order and what happens next, in words. */
 function poNext(data) {

@@ -3,11 +3,73 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../App';
 import { api, qty, units, dmy, today, canWrite, plural } from '../api';
 import { downloadCsv, printDoc } from '../download';
-import { useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status, DateField, DocHead, NextStep } from '../components/ui';
+import {
+  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status,
+  DateField, DocHead, NextStep,
+} from '../components/ui';
 import { PrnLink } from '../components/StorePrn';
 import { downloadChallanPdf } from '../components/challanPdf';
 import { Icon } from '../components/icons';
 import { dcState, prnStage } from '../vocab';
+
+/**
+ * Delivery challans.
+ *
+ * Dispatching and receiving are two events. What is dispatched leaves
+ * the store at once; what arrives becomes the site's stock only when the
+ * site confirms receipt. The difference is on the road — it belongs to
+ * nobody, and it stays on the screen until somebody accounts for it.
+ */
+export const DcTag = ({ state }) => <Status is={dcState(state)} />;
+
+/** History rows written before the wording was settled, said the new way. */
+const EVENT_WORD = {
+  'Acknowledged in full': 'Received in full',
+  'Part acknowledged': 'Part received',
+  Drafted: 'Saved as draft',
+};
+
+/**
+ * Where a challan has got to, left to right.
+ *
+ * A lorry goes through four states and it should be readable at a
+ * glance which one it is in.
+ */
+function DcSteps({ dc }) {
+  const acked = Number(dc.acked_qty);
+  const sent = Number(dc.sent_qty);
+  const left = Number(dc.in_transit_qty);
+  const gone = dc.status !== 'DRAFT' && dc.status !== 'CANCELLED';
+  const done = gone && left <= 0.0005 && acked > 0;
+
+  const steps = [
+    { label: 'Raised', at: dc.created_by_name, done: true },
+    { label: 'Dispatched', at: dc.dispatched_at ? dmy(dc.dispatched_at) : null, done: gone },
+    {
+      label: done ? 'Received' : 'Being received',
+      at: gone ? `${qty(acked)} of ${qty(sent)}` : null,
+      done: acked > 0,
+    },
+    {
+      label: 'Completed',
+      at: done ? 'Nothing left on the road' : gone ? `${qty(left)} not yet received` : null,
+      done,
+    },
+  ];
+  const now = steps.filter((x) => x.done).length - 1;
+
+  return (
+    <div className="steps">
+      {steps.map((x, i) => (
+        <div key={x.label}
+          className={`step ${x.done ? 'done' : ''} ${i === now && !done ? 'now' : ''}`}>
+          <b>{x.label}</b>
+          <small>{x.at || '—'}</small>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /* ===================================================================
    One challan: what went, and what the site has received.

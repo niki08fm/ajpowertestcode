@@ -1,9 +1,182 @@
+import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useApp, PageHead } from '../App';
-import { api, qty, units, dmy, canWrite, plural } from '../api';
-import { downloadCsv } from '../download';
-import { useApi, Card, Empty, Loading, ErrorNote, Banner, Meter, useToast, Code, Status, DocHead, NextStep } from '../components/ui';
+import { api, qty, units, dmy, today, canWrite, plural } from '../api';
+import { downloadCsv, printDoc } from '../download';
+import {
+  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status,
+  DateField, DocHead, NextStep,
+} from '../components/ui';
 import { Icon } from '../components/icons';
+
+/**
+ * Goods receipt notes.
+ *
+ * A GRN is not a form somebody fills in afterwards. It is what
+ * receiving a delivery produces: you say what came off the lorry, the
+ * stock goes in, and the GRN exists. So this screen is two halves — the
+ * purchase orders still to receive, and the GRNs already created — and
+ * the only action on it is receiving.
+ */
+
+/* ===================================================================
+   Receiving against a purchase order. This is what writes the GRN.
+   =================================================================== */
+/**
+ * The GRN as a receipt: what came off this lorry, signed for by the
+ * store and by whoever delivered it. The driver takes a copy away as
+ * proof of what was handed over. Ordered and still-owed stay off it —
+ * the note claims only what arrived.
+ */
+export function printGrn(g) {
+  printDoc({
+    title: 'Goods Receipt Note',
+    docNo: g.doc_no,
+    sub: `Received at ${g.site_name}`,
+    meta: [
+      ['Received on', dmy(g.receipt_date)],
+      ['Supplier', g.supplier_name],
+      ["Supplier's challan / invoice", g.supplier_dc || '—'],
+      ['Against PO', g.po_no],
+      ['Received by', g.received_by_name || '—'],
+      g.note ? ['Remark', g.note] : null,
+    ],
+    columns: [
+      { label: 'Item code' }, { label: 'Item' }, { label: 'Unit' },
+      { label: 'Received', rt: true },
+    ],
+    rows: g.lines.map((l) => [l.item_code, l.item_name, l.uom, qty(l.qty)]),
+    totals: ['', '', 'Total', qty(g.grn_qty)],
+    note: 'Received the goods listed above from the supplier\'s vehicle, in the quantities shown, '
+      + 'subject to inspection. One copy for the store, one for the driver.',
+    signs: ['Received by (store)', 'Delivered by (driver / supplier)'],
+    footer: g.status === 'CONFIRMED'
+      ? 'This material is in stock.'
+      : 'DRAFT — this material is not in stock yet.',
+  });
+}
+
+export function ReceiveGrn({ poId, at, atSiteId, onClose, onDone }) {
+  const toast = useToast();
+  const { data, loading } = useApi(`/purchase-orders/${poId}/pending`, [poId]);
+  const [got, setGot] = useState({});
+  const [head, setHead] = useState({ receiptDate: today(), supplierDc: '', note: '' });
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);     // the GRN just created
+
+  const lines = (data?.lines || []).filter((l) => Number(got[l.po_line_id]) > 0);
+
+  const printForDriver = async () => {
+    try { printGrn(await api.get(`/grns/${done.id}`)); } catch (e) { toast(e.message, 'bad'); }
+  };
+  const total = lines.reduce((t, l) => t + Number(got[l.po_line_id]), 0);
+
+  const save = async () => {
+    if (!lines.length) return toast('Type what actually came off the lorry', 'bad');
+    setBusy(true);
+    try {
+      const r = await api.post(`/purchase-orders/${poId}/receipts`, {
+        receiptDate: head.receiptDate,
+        atSiteId: atSiteId || undefined,
+        supplierDc: head.supplierDc || undefined,
+        note: head.note || undefined,
+        lines: lines.map((l) => ({ poLineId: l.po_line_id, qty: Number(got[l.po_line_id]) })),
+      });
+      toast(r.poState === 'RECEIVED'
+        ? `${r.docNo} created — the purchase order is received in full`
+        : `${r.docNo} created — ${qty(r.pendingQty)} still to receive on this order`, 'ok');
+      // stay open: the driver is standing there waiting for his copy
+      setDone(r);
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+    return undefined;
+  };
+
+  if (loading) return <Modal wide title="Receive from supplier" onClose={onClose}><Loading what="the purchase order" /></Modal>;
+
+  if (done) {
+    return (
+      <Modal title={`${done.docNo} created`} onClose={() => onDone(done)}
+        footer={<>
+          <button className="btn" onClick={() => onDone(done)}>Done</button>
+          <button className="btn pri" onClick={printForDriver}><Icon name="print" size={14} />Print receipt for the driver</button>
+        </>}>
+        <Banner kind="ok">
+          {qty(total)} received against {data.docNo} and recorded on <b>{done.docNo}</b>.{' '}
+          {done.poState === 'RECEIVED'
+            ? 'The purchase order is now received in full.'
+            : `${qty(done.pendingQty)} is still to come on this order — the next delivery gets its own GRN.`}
+        </Banner>
+        <p style={{ margin: 0, color: 'var(--muted)' }}>
+          Print the receipt and sign it with the driver: one copy stays with the store, one goes with him
+          as proof of what was handed over.
+        </p>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal wide title={`Receive against ${data.docNo}`}
+      sub={`${data.supplier} · into ${at || data.receivedAtName}`}
+      onClose={onClose}
+      footer={<>
+        <button className="btn" onClick={onClose}>Cancel</button>
+        <span className="sp" />
+        <button className="btn" onClick={() => setGot(Object.fromEntries(
+          data.lines.map((l) => [l.po_line_id, String(l.pending_qty)])))}>Fill in: everything arrived</button>
+        <button className="btn pri" disabled={busy || !lines.length} onClick={save}>
+          {busy ? 'Saving…' : total > 0 ? `Receive ${units(total)}` : 'Receive'}
+        </button>
+      </>}>
+      <Banner kind="info">
+        What you receive goes into stock at <b>{at || data.receivedAtName}</b> at the rate this
+        purchase order agreed, and a GRN is created for it. Anything short keeps the order open
+        until it arrives.
+      </Banner>
+      <div className="row2">
+        <DateField label="Received on" value={head.receiptDate} max={today()}
+          onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} />
+        <Field label="Supplier's challan or invoice number" hint="As printed on the supplier's own paper">
+          <input className="inp code" spellCheck={false} autoComplete="off" value={head.supplierDc}
+            onChange={(e) => setHead((h) => ({ ...h, supplierDc: e.target.value }))} />
+        </Field>
+      </div>
+      <div className="tw">
+        <table className="osheet">
+          <thead>
+            <tr>
+              <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
+              <th className="rt" style={{ width: 88 }}>Ordered</th>
+              <th className="rt" style={{ width: 110 }}>Still to receive</th>
+              <th className="rt" style={{ width: 110 }}>Arrived now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.lines.map((l) => (
+              <tr key={l.po_line_id}
+                style={Number(got[l.po_line_id]) > 0 ? { background: 'var(--brand-soft)' } : undefined}>
+                <td><Code>{l.item_code}</Code></td>
+                <td>{l.item_name}</td><td>{l.uom}</td>
+                <td className="rt mono">{qty(l.ordered_qty)}</td>
+                <td className="rt mono"><b>{qty(l.pending_qty)}</b></td>
+                <td><input className="inp rt" type="number" min="0" step="any" placeholder="0" inputMode="decimal"
+                  aria-label={`Quantity of ${l.item_name} that arrived`}
+                  value={got[l.po_line_id] ?? ''}
+                  onChange={(e) => setGot((x) => ({ ...x, [l.po_line_id]: e.target.value }))} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ marginTop: 14 }}>
+        <Field label="Note">
+          <input className="inp" value={head.note}
+            onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))}
+            placeholder="e.g. two drums damaged, sent back with the driver" />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
 
 /* ===================================================================
    One GRN, read end to end.

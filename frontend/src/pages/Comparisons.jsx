@@ -1,11 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { useApp, PageHead } from '../App';
 import { api, qty, money, dmy, canWrite, plural } from '../api';
 import { downloadCsv } from '../download';
-import { useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, useToast, Code, Status, DocHead, NextStep } from '../components/ui';
+import {
+  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, useToast, Code, Status,
+  DocHead, NextStep,
+} from '../components/ui';
 import { Icon } from '../components/icons';
 import { withWhom } from '../vocab';
+
+/**
+ * Rate comparison.
+ *
+ * A rate is not a price. The discount comes off, the freight goes on,
+ * and the supplier who quoted lowest is regularly not the one it is
+ * cheapest to buy from. This sheet reports both, and says so plainly
+ * when they differ — which is the only reason it exists.
+ *
+ * Choosing a supplier is not the end: the choice is approved twice
+ * (Management, both levels) before an order can be raised from it.
+ * Trial 1 offered "Raise the order" the moment a supplier was chosen,
+ * which the server then refused, and hid it once the sheet was
+ * approved. Here the button appears exactly when it will work.
+ */
+const STATUS = {
+  DRAFT: { tone: 'neutral', icon: 'draft', label: 'Comparing', hint: 'Quotes are being entered. No supplier chosen yet.' },
+  DECIDED: { tone: 'info', icon: 'clock', label: 'Supplier chosen · awaiting approval', hint: 'An order can be raised once both approvals are done.' },
+  APPROVED: { tone: 'done', icon: 'check', label: 'Approved', hint: 'An order can be raised from it.' },
+};
+const cmpStatus = (s) => STATUS[s] || { tone: 'neutral', label: s };
 
 /* ===================================================================
    The comparison itself.
