@@ -81,9 +81,15 @@ Production rules for every rebuilt screen:
   amendments, Lines past the estimate (PDF/Excel, pins, saved versions),
   site page (flow, setting-up steps, PRNs, amendments, BOQ change log,
   activity log, site details, change the team).
-- Planning, still to do: the BOQ sheet with ranked makes (preference 1, 2,
-  3), the work order and BOQ document views with PDF/Excel, New site,
-  Clients, Stores and Item master in the prototype's markup.
+- Planning ✅ also: the BOQ sheet with makes in order of preference
+  (Preference 1, 2, 3; migration 038 — this app's own addition, the
+  prototype has one make); the work order and the BOQ as documents, PDF and
+  Excel, from the work-order sheet on the site page, the BOQ window when it
+  is not being edited, and a project's Documents tab for Management and the
+  GM (lib/planDocs.js, laid out as the prototype's woPdf, woXlsx, boqPdf and
+  boqXlsx; the work order carries rates only for logins that see contract
+  money); New site, Clients, Stores and Item master in the prototype's
+  markup.
 - Site ✅ Home; PRNs (list, the PRN page, raise and change with make
   preference 1 by default); Receive deliveries (challans and direct POs);
   Site stock with an item's ledger; Expenses with photos of the bill (a claim

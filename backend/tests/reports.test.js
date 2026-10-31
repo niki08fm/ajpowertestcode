@@ -14,7 +14,7 @@ const { setup } = require('../src/db/setup');
 const env = require('../src/config/env');
 const { resetTransactional } = require('./reset');
 
-let server; let base; let live = false;
+let server; let base; let live = false; let testSiteId = null;
 const api = (path, user) => fetch(base + path, { headers: { 'X-User-Id': String(user) } })
   .then(async (r) => ({ status: r.status, body: await r.json() }));
 const PLANNING = 1; const MANAGEMENT = 5;
@@ -27,6 +27,7 @@ before(async () => {
   await resetTransactional(pool);
   const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-User-Id': String(PLANNING) }, body: JSON.stringify(body) }).then((r) => r.json());
   const site = await post('/sites', { name: 'Report Test Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 5 });
+  testSiteId = site.id;
   await post('/work-orders', { siteId: site.id, woDate: '2026-06-01', lines: [{ description: 'LT panel', uom: 'nos', qty: 2, supplyRate: 100000, instRate: 5000 }] });
 });
 after(async () => { if (server) server.close(); await pool.end(); });
@@ -170,6 +171,15 @@ describe('report center', () => {
     assert.equal(st.status, 200);
     assert.ok(st.body.rows.length <= all.body.rows.length);
     assert.equal((await api('/reports/movement?place=nowhere', MANAGEMENT)).status, 400);
+  });
+
+  test('the work order answers with what its document heads with', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await api(`/work-orders/site/${testSiteId}`, PLANNING);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.site.name, 'Report Test Site');
+    assert.ok('gm' in r.body.site && 'client' in r.body.site);
+    assert.equal(r.body.lines[0].amended, 0, 'nothing amended yet');
   });
 
   test('a report that is not yours, or does not exist', async (t) => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
-import { useApi, Loading, ErrorNote, Modal } from '../../components/ui';
+import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Card, Tiles, Tag, Btn, Chips, Banner, MiniList, Steps } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
@@ -9,6 +9,8 @@ import { BoqSheet } from '../planning/BoqList';
 import { BillTable } from '../billing/common';
 import { M, D, inr, num, pct, days, todayIso } from '../../lib/fmt';
 import { dW } from './common';
+import { DocMenu } from '../store/common';
+import { woDocs, woDocsFor, boqDocsFor } from '../../lib/planDocs';
 
 const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late' };
 const OWNER_OF = { SHORT_DELIVERY: 'Store', NOT_SIGNED: 'Site', PRN_LATE: 'Procurement', PRN_NOT_ORDERED: 'Procurement', PO_LATE: 'Procurement' };
@@ -67,8 +69,10 @@ export default function Projects() {
 /** The client's work order, line by line. */
 function WoSheet({ siteId, onClose }) {
   const r = useApi(`/work-orders/site/${siteId}`);
+  const toast = useToast();
   return (
-    <Modal wide title={r.data ? `Work order ${r.data.clientWoNo || r.data.docNo}` : 'Work order'} sub={r.data ? `Ours ${r.data.docNo} · ${r.data.lineCount} lines · ${M(r.data.value)}` : ''} onClose={onClose}>
+    <Modal wide title={r.data ? `Work order ${r.data.clientWoNo || r.data.docNo}` : 'Work order'} sub={r.data ? `Ours ${r.data.docNo} · ${r.data.lineCount} lines · ${M(r.data.value)}` : ''} onClose={onClose}
+      footer={r.data ? <><DocMenu kind="" label="Download" items={woDocs(r.data, true, toast)} /><span className="sp" /><Btn onClick={onClose}>Close</Btn></> : null}>
       {r.error ? <ErrorNote error={r.error} /> : !r.data ? <Loading what="the work order" /> : (
         <DataTable tools={r.data.lines.length > 8} minw={640}
           cols={[{ k: 'sno', label: 'Sl no' }, { k: 'd', label: 'Description' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'r', label: 'Rate', al: 'r', sub: 'rs' }, { k: 'v', label: 'Value', al: 'r' }]}
@@ -94,6 +98,7 @@ export function Project() {
   const [sp, setSp] = useSearchParams();
   const { branches } = useApp();
   const r = useApi(`/mgmt/projects/${id}`, [id]);
+  const toast = useToast();
   const [doc, setDoc] = useState(null);
   const [prS, setPr] = useState('open');
   const [dcS, setDc] = useState('coming');
@@ -141,7 +146,7 @@ export function Project() {
     <article className="pj-doc">
       <div className="pj-doc-h"><span className="pj-doc-ic"><Icon name={o.icon} size={20} /></span><span className="t"><b>{o.title}</b><small>{o.no}</small></span><Tag tone={o.tone}>{o.state}</Tag></div>
       <dl className="pj-doc-f">{o.facts.map((f) => <div key={f[0]}><dt>{f[0]}</dt><dd>{f[1]}</dd></div>)}</dl>
-      <div className="pj-doc-a">{o.open ? <Btn kind="sm pri" icon="eye" onClick={o.open}>Open</Btn> : null}{o.empty ? <span className="muted" style={{ fontSize: '13px' }}>{o.empty}</span> : null}</div>
+      <div className="pj-doc-a">{o.open ? <Btn kind="sm pri" icon="eye" onClick={o.open}>Open</Btn> : null}{o.dl ? <DocMenu label="Download" items={o.dl} /> : null}{o.empty ? <span className="muted" style={{ fontSize: '13px' }}>{o.empty}</span> : null}</div>
     </article>
   );
   const branch = (branches || []).find((b) => b.id === x.branchId);
@@ -230,11 +235,11 @@ export function Project() {
             <div className="pj-docs">
               {docCard({ icon: 'list', title: 'Work order', no: x.woNo ? `${x.woNo} · ours ${x.ourWo || '—'}` : 'Not entered yet', state: !x.woNo ? 'Not entered' : d.wo.editable ? 'Can be corrected' : 'Locked', tone: !x.woNo ? 'neutral' : d.wo.editable ? 'attention' : 'done',
                 facts: [['Client', x.client || '—'], ['Lines', String(d.wo.lines)], ['Contract value', M(x.contract)], ['Amended lines', String(d.wo.amended)]],
-                open: x.woNo ? () => setDoc('wo') : null, empty: x.woNo ? '' : 'Planning enters it from the client’s work order.' })}
+                open: x.woNo ? () => setDoc('wo') : null, dl: x.woNo ? woDocsFor(x.id, true, toast) : null, empty: x.woNo ? '' : 'Planning enters it from the client’s work order.' })}
               {docCard({ icon: 'grid', title: 'BOQ', no: d.boq ? `${d.boq.no} · against ${x.woNo || '—'}` : 'Not started yet', state: !boqWord ? 'Not started' : boqWord === 'LOCKED' ? 'Approved' : BOQ_WORD[boqWord].replace(/^./, (c) => c.toUpperCase()),
                 tone: { LOCKED: 'done', SUBMITTED: 'info', RETURNED: 'stopped', DRAFT: 'neutral' }[boqWord] || 'neutral',
                 facts: [['Prepared by', d.boq?.by || '—'], ['Level 1 · GM', d.boq?.l1 || '—'], ['Level 2 · Management', d.boq?.l2 || '—'], ['Allowance · amendments', `${d.boq ? (d.boq.overAllow ? (d.boq.overPct ? `${d.boq.overPct}%` : 'No limit') : 'Hard stop') : '—'} · ${d.boq?.amends || 0}`]],
-                open: d.boq ? () => setDoc('boq') : null, empty: d.boq ? '' : 'Planning prepares it once the work order is in.' })}
+                open: d.boq ? () => setDoc('boq') : null, dl: d.boq && x.boqId ? boqDocsFor(x.boqId, toast) : null, empty: d.boq ? '' : 'Planning prepares it once the work order is in.' })}
             </div>
             <div className="half">
               <Card title="Purchase orders for this project" flush>

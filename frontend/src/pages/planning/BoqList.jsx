@@ -12,6 +12,8 @@ import {
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
 import { Tiles } from '../../components/proto';
+import { DocMenu } from '../store/common';
+import { boqDocs } from '../../lib/planDocs';
 
 /** A BOQ row's state, one word: the same words the Sites screen uses. */
 const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
@@ -461,6 +463,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
         title={locked ? data.docNo : `Prepare ${data.docNo}`}
         sub={`${data.site.name} · ${data.client || ''} · against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
         onClose={close}
+        footer={!editable ? <><DocMenu kind="" label="Download the BOQ" items={boqDocs(data, toast)} /><span className="sp" /><button type="button" className="btn" onClick={close}>Close</button></> : undefined}
         actions={(
           <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {editable && (() => {

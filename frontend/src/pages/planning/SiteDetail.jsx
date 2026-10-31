@@ -11,6 +11,8 @@ import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
 import { BoqHistory, AmendSheet } from './BoqAmend';
 import { prepareBoq } from './board';
+import { DocMenu } from '../store/common';
+import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 
 const STAGE = {
@@ -158,7 +160,8 @@ export default function SiteDetail() {
       </div>
 
       {sheet === 'wo' && (
-        <Modal full title={`Work order · ${x.name}`} sub={`${wo.clientWoNo || wo.docNo} · the client’s lines`} onClose={() => setSheet(null)}>
+        <Modal full title={`Work order · ${x.name}`} sub={`${wo.clientWoNo || wo.docNo} · the client’s lines`} onClose={() => setSheet(null)}
+          footer={<><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} /><span className="sp" /><Btn onClick={() => setSheet(null)}>Close</Btn></>}>
           <WorkOrderLines siteId={x.id} onChanged={refresh} />
         </Modal>
       )}

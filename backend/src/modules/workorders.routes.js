@@ -173,12 +173,23 @@ router.get('/site/:siteId', wrap(async (req, res) => {
       WHERE wol.work_order_id = ? ORDER BY wol.sno`, [wo.id]
   );
   const use = await usageOf(lines.map((l) => l.id));
+  // what an amendment has moved each line by, and the facts the work order document heads with
+  const [amended, site] = await Promise.all([
+    many(`SELECT bwl.wo_line_id, bwl.var_qty FROM boq_wo_lines bwl
+           WHERE bwl.boq_id = (SELECT MAX(b.id) FROM boqs b WHERE b.work_order_id = ?)`, [wo.id]),
+    one(`SELECT s.name, s.location, s.start_date, s.target_completion, c.name AS client, gu.name AS gm
+           FROM sites s LEFT JOIN clients c ON c.id = s.client_id LEFT JOIN users gu ON gu.id = s.gm_user_id
+          WHERE s.id = ?`, [req.params.siteId]),
+  ]);
+  const am = new Map(amended.map((r) => [Number(r.wo_line_id), Number(r.var_qty) || 0]));
   for (const l of lines) {
     const u = use.get(l.id);
     l.prnCount = u.prns;
     l.deleteBlocked = whyKept(u, l.sno);
+    l.amended = am.get(Number(l.id)) || 0;
   }
   res.json({
+    site: site ? { name: site.name, location: site.location, start: site.start_date, finish: site.target_completion, client: site.client, gm: site.gm } : null,
     id: wo.id, docNo: wo.doc_no, clientWoNo: wo.client_wo_no, woDate: wo.wo_date,
     status: wo.status, value: wo.wo_value, supplyValue: wo.supply_value, instValue: wo.inst_value,
     lineCount: wo.line_count, lines,
