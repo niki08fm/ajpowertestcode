@@ -276,14 +276,36 @@ const shape = (r) => {
 // decide what is still settled by the routing above.
 const branchOf = (q) => (q.branchId ? Number(q.branchId) : null);
 
-async function pending(me, type) {
+/** Whose desk a row is on, by name (design/prototype: ERP.desk). */
+function withWhom(r, users) {
+  const name = (id) => users.find((u) => Number(u.id) === Number(id))?.name;
+  const level = Number(r.level || 1);
+  if (r.type === 'DAMAGE') {
+    const dept = level === 1 ? 'Procurement' : 'Management';
+    return { role: dept, who: users.filter((u) => u.department === dept && (level === 1 || Number(u.id) !== Number(r.level1_by || 0))).map((u) => u.name) };
+  }
+  if (r.type === 'TRANSFER') return { role: 'The other site', who: [r.site_name] };
+  if (r.type === 'EXPENSE') return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
+  const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
+  if (r.type === 'PRN' && Number(r.levels) === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
+  if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
+  return { role: 'Management', who: users.filter((u) => u.department === 'Management' && Number(u.id) !== Number(r.level1_by || 0)).map((u) => u.name) };
+}
+
+async function pending(me, type, { all = false, scope = null } = {}) {
   const types = type ? [type] : Object.keys(QUERIES);
   // the four document types are independent: ask for them together
-  const rows = (await Promise.all(types.map((t) => many(
-    `SELECT q.*, TIMESTAMPDIFF(HOUR, q.waiting_since, NOW()) AS hours_waiting
-       FROM (${QUERIES[t]}) q`)))).flat();
-  return rows.filter((r) => mine(r, me))
-    .map(shape)
+  const [rows, users] = await Promise.all([
+    Promise.all(types.map((t) => many(
+      `SELECT q.*, TIMESTAMPDIFF(HOUR, q.waiting_since, NOW()) AS hours_waiting
+         FROM (${QUERIES[t]}) q`))).then((x) => x.flat()),
+    many(`SELECT id, name, department FROM users WHERE is_active = 1`),
+  ]);
+  // everything waiting, for the people who oversee: a GM sees what waits on their projects
+  const inView = (r) => !scope || (r.site_id && scope.has(Number(r.site_id)) && !['COMPARISON', 'DAMAGE'].includes(r.type))
+    || Number(r.approver_id) === Number(me?.id);
+  return rows.filter((r) => (all ? inView(r) : mine(r, me)))
+    .map((r) => ({ ...shape(r), with: withWhom(r, users), mine: mine(r, me) }))
     // oldest on the desk first: that is the one somebody is chasing
     .sort((a, b) => b.daysWaiting - a.daysWaiting
       || String(a.waitingSince).localeCompare(String(b.waitingSince)));
@@ -291,13 +313,17 @@ async function pending(me, type) {
 
 router.get('/',
   validate(z.object({
-    type: z.enum(['PRN', 'EXPENSE', 'PO', 'TRANSFER', 'DAMAGE']).optional(),
+    type: z.enum(Object.keys(QUERIES)).optional(),
     branchId: z.coerce.number().int().positive().optional(),
+    all: z.coerce.boolean().optional(),
   }), 'query'),
   wrap(async (req, res) => {
     const me = req.user ? { id: req.user.id, name: req.user.name, department: req.user.department } : null;
     const bId = branchOf(req.query);
-    const rows = (await pending(me, req.query.type)).filter((r) => !bId || Number(r.branch.id) === bId);
+    const over = !me || ['Management', 'General Manager'].includes(me.department);
+    const all = !!req.query.all && over;
+    const rows = (await pending(me, req.query.type, { all, scope: all ? (req.access?.siteIds || null) : null }))
+      .filter((r) => !bId || Number(r.branch.id) === bId);
     const byType = {};
     for (const r of rows) byType[r.type] = (byType[r.type] || 0) + 1;
     res.json({
@@ -313,6 +339,13 @@ router.get('/',
     });
   })
 );
+
+/** One document as the approval sheet shows it: facts, lines, flags, signatures. */
+router.get('/sheet/:type/:id',
+  validate(z.object({ type: z.enum(Object.keys(QUERIES)), id: z.coerce.number().int().positive() }), 'params'),
+  wrap(async (req, res) => {
+    res.json(await require('../lib/apsheet').sheet(req.params.type, req.params.id, req.user));
+  }));
 
 /** The rail badge: just the count, cheaply. */
 router.get('/count',

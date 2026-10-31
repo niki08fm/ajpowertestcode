@@ -52,5 +52,7 @@ router.use('/reports',     require('../modules/reports.routes'));
 router.use('/storeops',   require('../modules/storeops.routes'));
 router.use('/procure',    require('../modules/procure.routes'));
 router.use('/sitedesk',    require('../modules/sitedesk.routes'));
+router.use('/mgmt',        require('../modules/mgmt.routes'));
+router.use('/billdesk',    require('../modules/billdesk.routes'));
 
 module.exports = router;

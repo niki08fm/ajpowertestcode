@@ -27,17 +27,13 @@ const chain = require('../lib/approvals');
  * done since the last. The running total is held here so nobody has
  * to keep it on paper, and nothing may be billed twice.
  *
- * What may be billed has one ceiling: what material has been
- * indented for. A line agreed at 100 with material in for 60 bills
- * to 60 — work nobody has asked for material for has not been done,
- * and invoicing it is how a running account bill gets thrown back.
- *
- * The agreed quantity is not a second ceiling. Indenting past the
- * estimate takes a BOQ that permits it, and permitting it is a
- * deliberate decision that more work is being done than was first
- * written down, so the billing follows the material. What it does
- * not do is happen quietly — a line running past the work order is
- * reported back and shown.
+ * There is no ceiling. A line may be billed past what material has
+ * been indented for, and past what the client signed — the work on
+ * site is what the bill says it is. What never happens is that going
+ * past either goes by quietly: every save says which lines run past
+ * the indent or the contract, the sheet shows it as it is typed, and
+ * the approvers see it flagged before they sign
+ * (design/prototype: ERP.billFlag).
  */
 
 const money = (n) => Math.round(Number(n) * 100) / 100;
@@ -188,53 +184,33 @@ const billBody = z.object({
 });
 
 /**
- * Check a basket of quantities against what is left to bill.
- *
- * `exceptBillId` lets a draft be re-checked without its own previous
- * quantities counting against it — otherwise editing a draft to the
- * same numbers would fail.
+ * Check a basket of quantities against the work order, and flag what
+ * runs past the indent or past the contract. Nothing is refused for
+ * going past either; a line that is not on this work order is.
  */
-async function checkLines(conn, workOrderId, lines, exceptBillId = null) {
+async function checkLines(conn, workOrderId, lines) {
   const out = [];
   for (const l of lines) {
     const v = await one(
       `SELECT * FROM v_billing_line WHERE wo_line_id = ? AND work_order_id = ?`,
       [l.woLineId, workOrderId], conn);
     if (!v) throw badRequest('One of those lines is not on this work order');
-
-    const already = Number(v.billed_qty);
-    const agreed = Number(v.boq_qty);
-    const indented = Number(v.indented_qty);
-    const room = round3(Number(v.to_bill_qty));
-
-    if (Number(l.qty) > room + 0.0005) {
-      throw conflict(
-        indented <= 0
-          ? `Line ${v.sno} — ${v.description}: no material has been requested on a PRN for this `
-            + 'line, so there is nothing to bill. The site raises a PRN first.'
-          : `Line ${v.sno} — ${v.description}: ${round3(indented)} ${v.uom} has been `
-            + `requested on PRNs and ${round3(already)} is already billed, so `
-            + `${Math.max(room, 0)} can be billed. The rest needs a PRN before it can be billed.`,
-        {
-          woLineId: l.woLineId,
-          agreed,
-          indented,
-          billed: already,
-          left: room,
-          limitedBy: 'INDENTED',
-        }
-      );
-    }
-
-    // Running past the work order is allowed — indenting beyond the
-    // estimate takes a BOQ that permits it, and that is a decision
-    // that more work is being done. It is reported back so the screen
-    // can say so rather than letting it go by unnoticed.
-    const overBy = round3(already + Number(l.qty) - agreed);
-    out.push({ ...l, line: v, overContract: overBy > 0.0005 ? overBy : 0 });
+    const after = round3(Number(v.billed_qty) + Number(l.qty));
+    const overContract = round3(after - Number(v.boq_qty));
+    const overIndent = round3(after - Number(v.indented_qty));
+    out.push({ ...l, line: v,
+      overContract: overContract > 0.0005 ? overContract : 0,
+      overIndent: overIndent > 0.0005 ? overIndent : 0 });
   }
   return out;
 }
+
+/** The lines that run past the indent or the contract, as the screen and the approvers read them. */
+const flagsOf = (checked) => checked.filter((c) => c.overIndent || c.overContract).map((c) => ({
+  woLineId: c.woLineId, sno: c.line.sno, description: c.line.description, uom: c.line.uom,
+  past: c.overContract ? 'CONTRACT' : 'INDENT', by: c.overContract || c.overIndent,
+  overIndent: c.overIndent, overContract: c.overContract,
+}));
 
 /** The running account number for a site, taken under the site's lock. */
 async function nextRaNo(conn, siteId) {
@@ -243,6 +219,17 @@ async function nextRaNo(conn, siteId) {
     [siteId], conn);
   return Number(r.n) + 1;
 }
+
+/** What a basket of quantities would run past, without saving anything. */
+router.post('/check', validate(z.object({
+  siteId: z.coerce.number().int().positive(),
+  lines: billBody.shape.lines,
+})), wrap(async (req, res) => {
+  const wo = await one(`SELECT id FROM work_orders WHERE site_id = ?`, [req.body.siteId]);
+  if (!wo) throw badRequest('That site has no work order to bill against');
+  const checked = await checkLines(null, wo.id, req.body.lines);
+  res.json({ flags: flagsOf(checked) });
+}));
 
 router.post('/', validate(billBody), wrap(async (req, res) => {
   const b = req.body;
@@ -303,7 +290,7 @@ router.post('/', validate(billBody), wrap(async (req, res) => {
       detail: `${site.name} · RA ${raNo} · ₹${money(v.bill_value)}`,
       user: req.user,
     });
-    return { id: bill.insertId, docNo, raNo, value: money(v.bill_value) };
+    return { id: bill.insertId, docNo, raNo, value: money(v.bill_value), flags: flagsOf(checked) };
   });
 
   res.status(201).json(out);
@@ -320,6 +307,7 @@ router.put('/:id', validate(billBody.partial().omit({ siteId: true, raise: true 
           : 'This bill is cancelled');
     }
     const b = req.body;
+    let flags = [];
     await tx(async (conn) => {
       await run(
         `UPDATE bills SET bill_date = COALESCE(?, bill_date),
@@ -329,7 +317,8 @@ router.put('/:id', validate(billBody.partial().omit({ siteId: true, raise: true 
          b.clientRef ?? bill.client_ref, b.note ?? bill.note, bill.id], conn);
 
       if (b.lines) {
-        const checked = await checkLines(conn, bill.work_order_id, b.lines, bill.id);
+        const checked = await checkLines(conn, bill.work_order_id, b.lines);
+        flags = flagsOf(checked);
         await run(`DELETE FROM bill_lines WHERE bill_id = ?`, [bill.id], conn);
         for (const c of checked) {
           await run(
@@ -341,7 +330,7 @@ router.put('/:id', validate(billBody.partial().omit({ siteId: true, raise: true 
       }
     });
     const v = await one(`SELECT * FROM v_bill_status WHERE bill_id = ?`, [bill.id]);
-    res.json({ ok: true, value: Number(v.bill_value), qty: Number(v.bill_qty) });
+    res.json({ ok: true, value: Number(v.bill_value), qty: Number(v.bill_qty), flags });
   })
 );
 
@@ -363,9 +352,6 @@ router.post('/:id/raise', wrap(async (req, res) => {
     const lines = await many(
       `SELECT wo_line_id, qty FROM bill_lines WHERE bill_id = ?`, [bill.id], conn);
     if (!lines.length) throw badRequest('There is nothing on this bill');
-    await checkLines(conn, bill.work_order_id,
-      lines.map((l) => ({ woLineId: l.wo_line_id, qty: Number(l.qty) })), bill.id);
-
     await run(`UPDATE bills SET status = 'SUBMITTED' WHERE id = ?`, [bill.id], conn);
     await chain.open(conn, { docType: 'BILL', docId: bill.id, docNo: bill.doc_no,
       branchId: bill.branch_id, siteId: bill.site_id, userId: req.user?.id });
@@ -408,10 +394,6 @@ router.post('/:id/decide',
       if (req.body.action === 'RETURNED') {
         await run(`UPDATE bills SET status = 'DRAFT' WHERE id = ?`, [bill.id], conn);
       } else if (step.done) {
-        const lines = await many(
-          `SELECT wo_line_id, qty FROM bill_lines WHERE bill_id = ?`, [bill.id], conn);
-        await checkLines(conn, bill.work_order_id,
-          lines.map((l) => ({ woLineId: l.wo_line_id, qty: Number(l.qty) })), bill.id);
         await run(
           `UPDATE bills SET status = 'RAISED', raised_at = NOW(), raised_by = ? WHERE id = ?`,
           [req.user?.id || null, bill.id], conn);

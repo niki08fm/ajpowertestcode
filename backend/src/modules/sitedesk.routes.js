@@ -135,3 +135,4 @@ router.get('/home', validate(query, 'query'), wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.prnRows = prnRows;

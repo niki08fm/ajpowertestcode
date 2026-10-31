@@ -90,7 +90,7 @@ describe('billing', () => {
     assert.equal(r.nextRaNo, 1);
   });
 
-  test('nothing can be billed before material is indented for it', async (t) => {
+  test('billing before material is indented is flagged, not refused', async (t) => {
     if (!live) return t.skip('no database');
     const r = (await api(`/bills/sheet/${S.site}`)).body;
     assert.equal(Number(r.lines[0].indented_qty), 0);
@@ -99,12 +99,12 @@ describe('billing', () => {
     assert.equal(Number(r.totals.unprovisionedValue), 100 * 900 + 50 * 500,
       'the whole order is waiting on material');
 
-    const bill = await api('/bills', { method: 'POST', body: {
-      siteId: S.site, billDate: '2026-09-30',
-      lines: [{ woLineId: S.wl1, qty: 10 }] } });
-    assert.equal(bill.status, 409);
-    assert.match(bill.body.error.message, /no material has been requested on a PRN/);
-    assert.equal(bill.body.error.detail.limitedBy, 'INDENTED');
+    const chk = await api('/bills/check', { method: 'POST', body: {
+      siteId: S.site, lines: [{ woLineId: S.wl1, qty: 10 }] } });
+    assert.equal(chk.status, 200);
+    assert.equal(chk.body.flags.length, 1);
+    assert.equal(chk.body.flags[0].past, 'INDENT');
+    assert.equal(Number(chk.body.flags[0].by), 10);
   });
 
   test('indenting provisions a line, in the client\'s units', async (t) => {
@@ -133,14 +133,15 @@ describe('billing', () => {
     assert.equal(Number(r.totals.toBillValue), 60 * 900 + 40 * 500);
   });
 
-  test('nor more than has been indented for', async (t) => {
+  test('past what has been indented for, the line is flagged by how much', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api('/bills', { method: 'POST', body: {
-      siteId: S.site, billDate: '2026-09-30',
-      lines: [{ woLineId: S.wl1, qty: 80 }] } });
-    assert.equal(r.status, 409);
-    assert.match(r.body.error.message, /60 .* has been requested on PRNs/);
-    assert.equal(r.body.error.detail.limitedBy, 'INDENTED');
+    const r = await api('/bills/check', { method: 'POST', body: {
+      siteId: S.site, lines: [{ woLineId: S.wl1, qty: 80 }, { woLineId: S.wl2, qty: 40 }] } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.flags.length, 1, 'line 2 is within its indent');
+    assert.equal(r.body.flags[0].woLineId, S.wl1);
+    assert.equal(r.body.flags[0].past, 'INDENT');
+    assert.equal(Number(r.body.flags[0].overIndent), 20, '80 billed against 60 indented');
   });
 
   /* ---------------------------------------------------------- RA 1 */
@@ -206,14 +207,14 @@ describe('billing', () => {
     assert.equal(Number(r.lines[1].to_bill_qty), 30);
   });
 
-  test('the indent is the only ceiling — even at the agreed quantity', async (t) => {
+  test('past the contract the flag says contract', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api('/bills', { method: 'POST', body: {
-      siteId: S.site, billDate: '2026-10-31',
-      lines: [{ woLineId: S.wl1, qty: 50 }] } });
-    assert.equal(r.status, 409);
-    assert.match(r.body.error.message, /100 .* has been requested on PRNs/);
-    assert.equal(r.body.error.detail.limitedBy, 'INDENTED');
+    const r = await api('/bills/check', { method: 'POST', body: {
+      siteId: S.site, lines: [{ woLineId: S.wl1, qty: 50 }] } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.flags[0].past, 'CONTRACT');
+    assert.equal(Number(r.body.flags[0].overContract), 10, '60 billed and 50 more against 100 agreed');
+    assert.equal(Number(r.body.flags[0].overIndent), 10);
   });
 
   test('a draft holds nothing until it is raised', async (t) => {
@@ -431,12 +432,11 @@ describe('billing', () => {
     assert.equal(Number(l.to_bill_qty), 30, '50 provisioned less 20 billed');
     assert.equal(Number(l.unprovisioned_qty), 20, 'and the extra twenty waits on an indent');
 
-    const tooMuch = await api('/bills', { method: 'POST', body: {
-      siteId: S.site, billDate: '2026-11-30',
-      lines: [{ woLineId: S.wl2, qty: 40 }] } });
-    assert.equal(tooMuch.status, 409);
-    assert.match(tooMuch.body.error.message, /50 .* has been requested on PRNs/);
-    assert.equal(tooMuch.body.error.detail.limitedBy, 'INDENTED');
+    const tooMuch = await api('/bills/check', { method: 'POST', body: {
+      siteId: S.site, lines: [{ woLineId: S.wl2, qty: 40 }] } });
+    assert.equal(tooMuch.status, 200);
+    assert.equal(tooMuch.body.flags[0].past, 'INDENT', 'within the amended contract, past the indent');
+    assert.equal(Number(tooMuch.body.flags[0].overIndent), 10);
   });
 
   test('the order book is the amended contract, so nothing comes out negative', async (t) => {
@@ -486,10 +486,10 @@ describe('billing', () => {
     const l = sheet.lines.find((x) => x.wo_line_id === S.wl1);
     const all = Number(l.to_bill_qty);
 
-    const tooMuch = await api('/bills', { method: 'POST', body: {
-      siteId: S.site, billDate: '2026-12-05',
-      lines: [{ woLineId: S.wl1, qty: all + 5 }] } });
-    assert.equal(tooMuch.status, 409, 'past the indent is still refused');
+    const tooMuch = await api('/bills/check', { method: 'POST', body: {
+      siteId: S.site, lines: [{ woLineId: S.wl1, qty: all + 5 }] } });
+    assert.equal(tooMuch.status, 200, 'past the indent is flagged, not refused');
+    assert.equal(Number(tooMuch.body.flags[0].overIndent), 5);
 
     const ok = await api('/bills', { method: 'POST', body: {
       siteId: S.site, billDate: '2026-12-05', raise: true,
@@ -502,6 +502,13 @@ describe('billing', () => {
     assert.equal(Number(a.billed_qty), 115);
     assert.equal(Number(a.to_bill_qty), 0);
     assert.ok(Number(a.billed_pct) > 100, 'billed past the work order, and it shows');
+
+    // and a bill past the indent saves, with its flags, rather than being refused
+    const past = await api('/bills', { method: 'POST', body: {
+      siteId: S.site, billDate: '2026-12-06', lines: [{ woLineId: S.wl1, qty: 3 }] } });
+    assert.equal(past.status, 201, JSON.stringify(past.body));
+    assert.equal(Number(past.body.flags[0].overIndent), 3);
+    assert.equal((await api(`/bills/${past.body.id}`, { method: 'DELETE' })).status, 200);
   });
 
   /* ------------------------------------------------------ by client */

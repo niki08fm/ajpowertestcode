@@ -287,3 +287,4 @@ router.get('/site/:siteId/flow/:woLineId/:stage', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.siteFlow = siteFlow;

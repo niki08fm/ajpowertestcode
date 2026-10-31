@@ -255,17 +255,6 @@ select.inp {
 .pick .res button:hover,.pick .res button.cur { background: var(--soft); }
 .pick .res b { font-family: var(--font-mono); font-weight: 400; font-size: 11.5px; grid-row: span 2; align-self: baseline; }
 .pick .res small { display: block; color: var(--muted); font-size: 11.5px; grid-column: 2; }
-.sheet td { padding: 8px 10px; }
-.sheet thead th { padding: 12px 10px; font-size: 10px; }
-.sheet .wo-row > td { background: var(--sunk); border-top: 1px solid var(--line); padding-top: 11px; padding-bottom: 11px; }
-.sheet .wo-row b { font-weight: 600; }
-.sheet .wo-row .sn b,.sheet .sn { font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
-.sheet .kid td:first-child { padding-left: 30px; color: var(--muted); font-family: var(--font-mono); font-size: 12px; }
-.sheet .inp { padding: 6px 8px; min-height: 32px; font-size: 13.5px; }
-.sheet .inp.rt { font-size: 12.5px; }
-.sheet textarea.line-name { resize: none; overflow: hidden; line-height: 1.4; min-height: 34px; display: block; }
-.sheet .calc { color: var(--muted); font-family: var(--font-mono); font-size: 12.5px; }
-.sheet .foot-row td { border-bottom: 1px solid var(--line); padding: 8px 18px 12px 84px; }
 .meter { height: 4px; border-radius: 2px; background: var(--soft); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--brand); border-radius: inherit; transition: width .3s; }
 .meter.over i { background: var(--red); }

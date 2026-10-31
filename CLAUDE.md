@@ -42,7 +42,7 @@ All departments have both backend routes and React frontend pages:
 | Alerts | 5 alert kinds, computed live | ✅ |
 | Desk | Backend implemented for all 6 depts; Planning Desk active in UI | ✅ |
 
-**26 backend route modules** mounted in `src/routes/index.js`.
+**30 backend route modules** mounted in `src/routes/index.js` (including `/procure`, `/mgmt` for Management and the GM, and `/billdesk` for Billing).
 **Frontend pages** across `frontend/src/pages/` and `frontend/src/pages/planning/`.
 
 > **Note — Procurement has two modes**: `/procurement` (Pending PRNs view) and `/procurement/to-buy` (item-level buy list). Both render `<Procurement>` with different `mode` props.
@@ -58,7 +58,7 @@ All departments have both backend routes and React frontend pages:
 1. **No stored running balances.** All qty/value derived from ledger views. Never add a `qty_on_hand` column.
 2. **Rate stamping at point of movement.** Stamp the central store rate for the document's date, not today.
 3. **Site screens show quantities only — no money.** Exception: `/site/expenses`.
-4. **Billing ceiling = indented qty**, not contracted qty.
+4. **Billing has no ceiling.** A line may be billed past what is indented, or past the contract; nothing is refused for it. Every save says which lines run past (`flags`), the bill sheet shows it as it is typed, and the approval sheet flags it before anyone signs (`POST /bills/check` previews it).
 5. **Quantities `DECIMAL(18,3)`, money `DECIMAL(18,2)`. No floats.**
 6. **Audit log is append-only.** Never UPDATE or DELETE from `audit_log`.
 7. **All DB writes go through `tx()` and log to `audit_log`.**
