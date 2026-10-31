@@ -567,7 +567,7 @@ th { letter-spacing: .06em; }
 @media (max-width: 560px) {
 .figs b { font-size: 20px; }
 }
-.half > .card + .card { margin-top: 0; }
+.half > .card + .card, .home-2 > .card + .card { margin-top: 0; }
 .card.flush > header + .mlist,.card.flush > header + .mg-tl,.card.flush > header + .mlist-empty { border-top: 1px solid var(--line); }
 .mlist { display: flex; flex-direction: column; }
 .mi:first-child { border-top: 0; }
