@@ -208,10 +208,10 @@ export function Spine({ steps, fmt = (v) => String(Math.round(v)) }) {
     <div className="spine">{steps.map((s, i) => {
       const p = Math.round((s.v / top) * 100); const drop = i ? steps[i - 1].v - s.v : 0;
       const w = `${Math.max(2, Math.min(100, p))}%`; const fill = i === steps.length - 1 ? 'var(--c3)' : 'var(--c1)';
-      // the bar is drawn inline as well as by .sp-bar: upright on a wide screen, across on a phone
+      // the bar is drawn inline as well as by .sp-bar, full width (an empty span in a button shrinks to nothing): upright on a wide screen, across on a phone
       const bar = phone
-        ? { display: 'flex', height: '10px', background: 'var(--sunk)', borderRadius: '99px', overflow: 'hidden' }
-        : { display: 'flex', alignItems: 'flex-end', height: '110px', background: 'var(--sunk)', borderRadius: '6px', overflow: 'hidden', marginBottom: '6px' };
+        ? { display: 'flex', width: '100%', alignSelf: 'stretch', height: '10px', background: 'var(--sunk)', borderRadius: '99px', overflow: 'hidden' }
+        : { display: 'flex', width: '100%', alignSelf: 'stretch', alignItems: 'flex-end', height: '110px', background: 'var(--sunk)', borderRadius: '6px', overflow: 'hidden', marginBottom: '6px' };
       const fillStyle = phone
         ? { '--p': w, display: 'block', width: w, background: fill, borderRadius: '99px' }
         : { '--p': w, display: 'block', width: '100%', height: w, background: fill, borderRadius: '6px 6px 0 0' };
