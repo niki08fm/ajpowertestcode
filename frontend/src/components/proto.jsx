@@ -189,14 +189,34 @@ export function Chart({ groups: g0 = [], series = [''], horizontal, max, unit, t
  * share of the first, and a drop between two stages is what sits still.
  * steps: [{ k, name, sub, v, go }]
  */
+const usePhone = () => {
+  const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 640px)') : null;
+  const [on, setOn] = useState(() => !!q?.matches);
+  useEffect(() => {
+    if (!q) return undefined;
+    const f = () => setOn(q.matches);
+    q.addEventListener?.('change', f);
+    return () => q.removeEventListener?.('change', f);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return on;
+};
 export function Spine({ steps, fmt = (v) => String(Math.round(v)) }) {
   const ro = useContext(RoCtx);
+  const phone = usePhone();
   const top = Math.max(1, steps[0] ? steps[0].v : 1);
   return (
     <div className="spine">{steps.map((s, i) => {
       const p = Math.round((s.v / top) * 100); const drop = i ? steps[i - 1].v - s.v : 0;
+      const w = `${Math.max(2, Math.min(100, p))}%`; const fill = i === steps.length - 1 ? 'var(--c3)' : 'var(--c1)';
+      // the bar is drawn inline as well as by .sp-bar: upright on a wide screen, across on a phone
+      const bar = phone
+        ? { display: 'flex', height: '10px', background: 'var(--sunk)', borderRadius: '99px', overflow: 'hidden' }
+        : { display: 'flex', alignItems: 'flex-end', height: '110px', background: 'var(--sunk)', borderRadius: '6px', overflow: 'hidden', marginBottom: '6px' };
+      const fillStyle = phone
+        ? { '--p': w, display: 'block', width: w, background: fill, borderRadius: '99px' }
+        : { '--p': w, display: 'block', width: '100%', height: w, background: fill, borderRadius: '6px 6px 0 0' };
       const inner = [
-        <span key="b" className="sp-bar"><i style={{ '--p': `${Math.max(2, Math.min(100, p))}%`, background: i === steps.length - 1 ? 'var(--c3)' : 'var(--c1)' }} /></span>,
+        <span key="b" className="sp-bar" style={bar}><i style={fillStyle} /></span>,
         <b key="n" className="sp-n">{s.name}</b>, <small key="s" className="muted">{s.sub || ''}</small>,
         <span key="v" className="sp-v">{fmt(s.v)}</span>,
         <small key="p" className="sp-p">{i ? `${p}% of indented${drop > 0 ? ` · ${fmt(drop)} less than before` : ''}` : 'where it starts'}</small>,

@@ -96,6 +96,15 @@ for (const u of who) {
           const pickPlace = await page.$('.choose-card');
           if (pickPlace) { await pickPlace.click(); await page.waitForTimeout(800); }
           await shot(slug(href) || 'home');
+          // the material flow as rendered, with what the browser made of its bars
+          if (href.startsWith('/report-center/trends')) {
+            const sp = await page.$eval('.spine', (e) => {
+              const b = e.querySelector('.sp-bar'); const i = b && b.querySelector('i');
+              const cs = (x) => (x ? ['display', 'height', 'width', 'background-color'].map((k) => `${k}=${getComputedStyle(x).getPropertyValue(k)}`).join('; ') : 'none');
+              return `${e.outerHTML.slice(0, 1500)}\nbar: ${cs(b)}\nfill: ${cs(i)}\n`;
+            }).catch(() => null);
+            if (sp) fs.appendFileSync('shots/spine.txt', `${tag} ${href}\n${sp}\n`);
+          }
           if (tag === 'm') {
             const hb = await page.$('.topbtn.hamb');
             if (hb) { await hb.click(); await shot('menu-open'); }

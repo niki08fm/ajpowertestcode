@@ -174,7 +174,7 @@ async function stockAll(req, f, sites, { money }) {
         last: r.last ? D(r.last) : '—', _s_last: r.last || '',
         _go: open ? `/procure/stock/${r.itemId}` : null, _key: `${r.kind}${r.placeId || r.dcId}:${r.itemId}`,
       })),
-      foot: 'Store: on the shelf, including what is set aside for PRNs. Site: what reached the site less what was issued to the people working. On the road: dispatched on a challan, not received yet. Values at store rates.',
+      foot: `Store: on the shelf, including what is set aside for PRNs. Site: what reached the site less what was issued to the people working. On the road: dispatched on a challan, not received yet.${money ? ' Values at store rates.' : ''}`,
     },
   };
 }
