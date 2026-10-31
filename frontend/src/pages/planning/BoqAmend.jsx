@@ -4,7 +4,7 @@ import {
   useApi, Card, Tag, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast, Code, Status,
 } from '../../components/ui';
 import { prnApproval } from '../../vocab';
-import { PrnPeek, StageTag } from '../Procurement';
+import { PrnPeek, StageTag } from '../../components/PrnPeek';
 
 const n3 = (v) => Math.round(Number(v || 0) * 1000) / 1000;
 

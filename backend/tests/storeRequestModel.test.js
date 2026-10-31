@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const model = import('../../frontend/src/components/storeRequestModel.js');
+const model = import('./support/storeRequestModel.mjs');
 const data = {
   rows: [
     { indent_id: 1, branch_id: 1, item_id: 10, item_name: 'Cable', item_code: 'C1', uom: 'm', to_decide_qty: 40 },

@@ -4,7 +4,7 @@ import { useApi, Loading, ErrorNote } from '../../components/ui';
 import { Btn, Card } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { M } from '../../lib/fmt';
-import { SupplierForm } from '../Suppliers';
+import { SupplierForm } from '../../components/SupplierForm';
 
 /**
  * Suppliers (design/prototype: SCR.Suppliers, the supplier report): who

@@ -26,15 +26,15 @@ const LANES = [
   {
     who: 'Store',
     docs: [
-      { name: 'Stock check', note: 'In stock → dispatch; short → To buy', to: '/store/prns' },
+      { name: 'Stock check', note: 'In stock → dispatch; short → Procurement buys', to: '/store/fulfil' },
     ],
   },
   {
     who: 'Procurement',
     docs: [
-      { name: 'To buy', note: 'What the store cannot send', to: '/procurement' },
-      { name: 'Rate comparison', note: 'Landed cost · approved twice', to: '/comparisons' },
-      { name: 'Purchase order (PO)', note: 'Approved twice, then to the supplier', to: '/purchase-orders' },
+      { name: 'Decide and buy', note: 'What the store cannot send goes to the cart', to: '/procure/prns' },
+      { name: 'Rate comparison', note: 'Landed cost · approved twice', to: '/procure/orders' },
+      { name: 'Purchase order (PO)', note: 'Approved twice, then to the supplier', to: '/procure/orders' },
     ],
   },
   {
@@ -61,8 +61,8 @@ const LANES = [
   {
     who: 'Reports',
     docs: [
-      { name: 'Expense report', note: 'Consumed + approved expenses', to: '/reports/expense' },
-      { name: 'Profit & loss', note: 'Billed revenue less cost', to: '/reports/pl' },
+      { name: 'Report center', note: 'Every report, filtered and downloadable', to: '/report-center' },
+      { name: 'Financials', note: 'Billed less material and expenses, before labour', to: '/mgmt/fin' },
     ],
   },
 ];

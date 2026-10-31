@@ -156,3 +156,13 @@ Production rules for every rebuilt screen:
   not edited on the screen (the prototype's Save only showed a message);
   the Material page links to the detail reports that exist so far, and the
   rest arrive with the Report center.
+
+- Old screens removed: Pending PRNs and To buy, the rate comparison and
+  purchase order lists, the old store screens (PRNs to dispatch, dispatch
+  sheet, ask another site, site-to-site requests, the non-store stock and
+  movement screens, the GRN register), the site ledgers (transactions,
+  audit trail, consumption), Expense report and Profit & loss, the old
+  billing sheet, Users, Management's first Home and the parked department
+  desks. Each old address redirects to the screen that replaced it. The
+  pages for one challan, comparison, GRN or purchase order stay, because
+  PRNs, projects, Approvals and alerts open them.

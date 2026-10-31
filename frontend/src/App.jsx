@@ -51,7 +51,6 @@ const Stores = lazy(() => import('./pages/planning/Stores'));
 const Items = lazy(() => import('./pages/planning/Items'));
 const Clients = lazy(() => import('./pages/planning/Clients'));
 const BoqList = lazy(() => import('./pages/planning/BoqList'));
-const Procurement = lazy(() => import('./pages/Procurement'));
 const ProcHome = lazy(() => import('./pages/procure/ProcHome'));
 const ProcDecide = lazy(() => import('./pages/procure/Decide'));
 const ProcDecidePrn = lazy(() => import('./pages/procure/Decide').then((m) => ({ default: m.DecidePrn })));
@@ -62,19 +61,9 @@ const ProcOrder = lazy(() => import('./pages/procure/Orders').then((m) => ({ def
 const ProcStock = lazy(() => import('./pages/procure/Stock'));
 const ProcSuppliers = lazy(() => import('./pages/procure/Suppliers'));
 const ProcStockItem = lazy(() => import('./pages/procure/Stock').then((m) => ({ default: m.ProcStockItem })));
-const Suppliers = lazy(() => import('./pages/Suppliers'));
-const PurchaseOrders = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrders })));
 const PurchaseOrderDetail = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrderDetail })));
-const Comparisons = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.Comparisons })));
 const ComparisonDetail = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.ComparisonDetail })));
-const Prns = lazy(() => import('./pages/Store').then((m) => ({ default: m.Prns })));
-const IssueSheet = lazy(() => import('./pages/Store').then((m) => ({ default: m.IssueSheet })));
-const Stock = lazy(() => import('./pages/Store').then((m) => ({ default: m.Stock })));
-const Movements = lazy(() => import('./pages/Store').then((m) => ({ default: m.Movements })));
-const Grns = lazy(() => import('./pages/Grns').then((m) => ({ default: m.Grns })));
-const GrnRegister = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnRegister })));
 const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
-const SiteInbox = lazy(() => import('./pages/SiteStore').then((m) => ({ default: m.SiteInbox })));
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
 const ReturnStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.TakeBack })));
@@ -93,9 +82,6 @@ const StoreReceive = lazy(() => import('./pages/store/ReceiveChallans').then((m)
 const StoreChallans = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreChallans })));
 const SiteProgress = lazy(() => import('./pages/site/Progress'));
 const WhoHolds = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.People })));
-const Transactions = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Transactions })));
-const Audit = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Audit })));
-const Consumed = lazy(() => import('./pages/Tracking').then((m) => ({ default: m.Consumed })));
 const SiteExpenses = lazy(() => import('./pages/site/Expenses'));
 const SiteHome = lazy(() => import('./pages/site/SiteHome'));
 const SitePrns = lazy(() => import('./pages/site/SitePrns'));
@@ -104,17 +90,9 @@ const PrnForm = lazy(() => import('./pages/site/PrnForm'));
 const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
-const ExpenseReport = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ExpenseReport })));
-const ProfitLoss = lazy(() => import('./pages/Reports').then((m) => ({ default: m.ProfitLoss })));
-const Challans = lazy(() => import('./pages/Challans').then((m) => ({ default: m.Challans })));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
-const Indents = lazy(() => import('./pages/Indents'));
 const SiteTransfers = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SendRequests })));
 const SentAndReorder = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SentElsewhere })));
-const SourceFromSitePage = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.SourceFromSitePage })));
-const StoreTransfers = lazy(() => import('./pages/Transfers').then((m) => ({ default: m.StoreTransfers })));
-const IndentCart = lazy(() => import('./pages/IndentCart'));
-const IndentDetail = lazy(() => import('./pages/IndentDetail'));
 const HowWorkMoves = lazy(() => import('./pages/Help').then((m) => ({ default: m.HowWorkMoves })));
 const Glossary = lazy(() => import('./pages/Help').then((m) => ({ default: m.Glossary })));
 
@@ -163,17 +141,6 @@ export const SECTIONS = [
     ],
   },
   {
-    id: 'approvals',
-    label: 'Approvals',
-    icon: 'inbox',
-    scope: 'person',
-    screens: [
-      { to: '/approvals', icon: 'inbox', label: 'Waiting on me', badge: 'approvals', badgeSays: 'waiting for your decision', end: true },
-      { to: '/approvals/decided', icon: 'check', label: 'Decided by me' },
-      { to: '/alerts', label: 'Alerts', hidden: true },
-    ],
-  },
-  {
     id: 'plan',
     label: 'Planning',
     icon: 'clipboard',
@@ -208,9 +175,8 @@ export const SECTIONS = [
       { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
       { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true, up: '/site/stock' },
       { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true, up: '/site/transfers' },
-      { to: '/site/transactions', icon: 'receipt', label: 'Transactions', hidden: true },
-      { to: '/site/consumption', icon: 'chart', label: 'Consumption', hidden: true },
-      { to: '/site/audit', icon: 'history', label: 'Audit trail', hidden: true },
+      // an order delivering straight to the site, opened from its PRN
+      { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/indents' },
     ],
   },
   {
@@ -231,11 +197,7 @@ export const SECTIONS = [
       { to: '/items', label: 'Item master', icon: 'book' },
       // reached from other pages, never from the menu (design: MENUS.STORE)
       { to: '/grns/', label: 'Goods receipt', hidden: true, up: '/grns' },
-      { to: '/store/prns', label: 'PRNs to dispatch', hidden: true },
-      { to: '/movements', label: 'Stock movement', hidden: true, up: '/stock' },
-      { to: '/store/transfers', label: 'Site-to-site requests', hidden: true },
-      { to: '/store/issue', label: 'Dispatch sheet', hidden: true },
-      { to: '/store/source', label: 'Ask another site', hidden: true },
+      { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/stock' },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -258,9 +220,9 @@ export const SECTIONS = [
       { to: '/items', label: 'Item master', icon: 'book', more: true },
       // reached from other pages, never from the menu (design: checkout, cmp, po)
       { to: '/procure/checkout', label: 'Checkout', hidden: true, up: '/procure/cart' },
-      { to: '/comparisons', label: 'Rate comparisons', hidden: true, up: '/procure/orders' },
-      { to: '/purchase-orders', label: 'Purchase orders', hidden: true, up: '/procure/orders' },
-      { to: '/procurement', label: 'Pending PRNs', hidden: true, up: '/procure/prns' },
+      // a rate comparison or an order opened on its own, from a PRN, a project or Approvals
+      { to: '/comparisons/', label: 'Rate comparison', hidden: true, up: '/procure/orders' },
+      { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/procure/orders' },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -277,24 +239,6 @@ export const SECTIONS = [
       // reached from other pages, never from the menu
       { to: '/billing/projects', label: 'Billing overview', hidden: true, up: '/billing' },
       { to: '/billing/sheet', label: 'Bill sheet', hidden: true, up: '/billing' },
-    ],
-  },
-  {
-    id: 'reports',
-    label: 'Reports',
-    icon: 'chart',
-    screens: [
-      { to: '/reports/expense', icon: 'wallet', label: 'Expense report' },
-      { to: '/reports/pl', icon: 'chart', label: 'Profit & loss' },
-    ],
-  },
-  {
-    id: 'admin',
-    label: 'Logins',
-    icon: 'users',
-    scope: 'none',
-    screens: [
-      { to: '/admin/users', icon: 'users', label: 'Users & access' },
     ],
   },
   {
@@ -331,13 +275,11 @@ export const titleOf = (to) => {
  */
 const OVERSEE = {
   plan: ['/sites', '/boq', '/clients'],
-  site: ['/indents', '/site/inbox', '/site/stock', '/site/expenses', '/site/transactions',
-    '/site/consumption', '/site/audit', '/site/sent', '/site/people'],
+  site: ['/indents', '/site/inbox', '/site/stock', '/site/expenses', '/site/sent', '/site/people'],
   // '/grns' itself is the receiving form; it is here so a GRN opened
   // from the register still has somewhere to belong
-  store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/movements',
-    '/store/transfers', '/store/requests'],
-  procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons', '/purchase-orders'],
+  store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/store/requests'],
+  procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons/', '/purchase-orders/'],
   billing: ['/billing', '/billing/bills', '/billing/projects'],
   help: 'all',
 };
@@ -352,7 +294,7 @@ const MENU = {
   Site: { site: 'all', help: 'all' },
   // a Site login's screens, on their projects — and the PRNs they sign
   // arrive in the same Approvals
-  'Project Manager': { approvals: 'all', site: 'all', help: 'all' },
+  'Project Manager': { site: 'all', help: 'all' },
   Store: { store: 'all', help: 'all' },
   Procurement: { procure: 'all', help: 'all' },
   Billing: { billing: 'all', help: 'all' },
@@ -410,7 +352,7 @@ export function menuFor(access) {
         { to: '/alerts', label: 'Alerts', hidden: true }];
     }
     return { ...sec, screens };
-  }).filter((sec) => !(access?.role === 'Project Manager' && sec.id === 'approvals'));
+  });
 }
 
 /** May this login open this path at all? */
@@ -941,13 +883,8 @@ function Workspace({ user, access, signOut }) {
                     here goes to their own first screen. */}
                 <Route path="/desk/plan" element={sections.some((s) => s.screens.some((x) => x.to === '/desk/plan'))
                   ? <PlanningDesk /> : <Navigate to={home} replace />} />
-                {/* The other departments' overview desks are parked, not
-                    deleted: pages/Desk.jsx and the /desk API are still
-                    here, and bringing one back is a route and a nav row. */}
-                {['site', 'store', 'procure', 'billing', 'reports'].map((d) => (
-                  <Route key={d} path={`/desk/${d}`}
-                    element={<Navigate to={home} replace />} />
-                ))}
+                {/* the old department desks: every department now has its own Home */}
+                <Route path="/desk/*" element={<Navigate to={home} replace />} />
                 <Route path="/approvals" element={<Approvals />} />
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/approvals/decided" element={<Decided />} />
@@ -969,16 +906,17 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/audit" element={<StockAudit />} />
                 <Route path="/store/requests" element={<StoreRequests />} />
                 <Route path="/stock/:itemId" element={<StoreStockItem />} />
-                <Route path="/store/prns" element={<Prns />} />
-                <Route path="/store/source" element={<SourceFromSitePage />} />
-                <Route path="/store/transfers" element={<StoreTransfers />} />
-                <Route path="/store/issue" element={<IssueSheet />} />
-                <Route path="/grns" element={access.role === 'Store' ? <StoreReceive /> : <Grns />} />
-                <Route path="/grns/register" element={<GrnRegister />} />
+                {/* the older store screens were replaced by Pack & dispatch, PRNs to fulfil and Stock */}
+                <Route path="/store/prns" element={<Navigate to="/store/fulfil" replace />} />
+                <Route path="/store/issue" element={<Navigate to="/store/dispatch" replace />} />
+                <Route path="/store/source" element={<Navigate to="/store/fulfil" replace />} />
+                <Route path="/store/transfers" element={<Navigate to="/store/fulfil" replace />} />
+                <Route path="/grns" element={<StoreReceive />} />
+                <Route path="/grns/register" element={<Navigate to="/report-center/grnbook" replace />} />
                 <Route path="/grns/:id" element={<GrnDetail />} />
-                <Route path="/stock" element={access.role === 'Store' ? <StoreStock /> : <Stock />} />
-                <Route path="/movements" element={<Movements />} />
-                <Route path="/challans" element={access.role === 'Store' ? <StoreChallans /> : <Challans />} />
+                <Route path="/stock" element={<StoreStock />} />
+                <Route path="/movements" element={<Navigate to="/stock" replace />} />
+                <Route path="/challans" element={<StoreChallans />} />
                 <Route path="/challans/new" element={<Navigate to="/store/dispatch" replace />} />
                 <Route path="/challans/:id" element={<ChallanDetail />} />
                 <Route path="/site/inbox" element={<SiteReceive />} />
@@ -989,9 +927,10 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/returns" element={<ReturnStock />} />
                 <Route path="/site/people" element={<WhoHolds />} />
                 <Route path="/site/progress" element={<SiteProgress />} />
-                <Route path="/site/transactions" element={<Transactions />} />
-                <Route path="/site/audit" element={<Audit />} />
-                <Route path="/site/consumption" element={<Consumed />} />
+                {/* the site's ledgers became reports in the Report center */}
+                <Route path="/site/transactions" element={<Navigate to="/report-center/ledger" replace />} />
+                <Route path="/site/audit" element={<Navigate to="/report-center/ledger" replace />} />
+                <Route path="/site/consumption" element={<Navigate to="/report-center/consumption" replace />} />
                 <Route path="/site/expenses" element={<SiteExpenses />} />
                 <Route path="/billing/home" element={<BillHome />} />
                 <Route path="/billing" element={<BillProjects />} />
@@ -1002,15 +941,10 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing/site/:siteId" element={<Navigate to="/billing" replace />} />
                 <Route path="/report-center" element={<ReportCenter />} />
                 <Route path="/report-center/:id" element={<ReportPage />} />
-                <Route path="/reports/expense" element={<ExpenseReport />} />
-                <Route path="/reports/pl" element={<ProfitLoss />} />
-                {/* these lived under Reports for a day; keep the links working */}
-                <Route path="/reports" element={<Navigate to="/reports/expense" replace />} />
-                <Route path="/reports/consumption"
-                  element={<Navigate to="/site/consumption" replace />} />
-                <Route path="/reports/transactions"
-                  element={<Navigate to="/site/transactions" replace />} />
-                <Route path="/reports/audit" element={<Navigate to="/site/audit" replace />} />
+                {/* the old Expense report and Profit & loss: Financials and the Report center replace them */}
+                <Route path="/reports/pl" element={<Navigate to={access.overseer ? '/mgmt/fin' : '/report-center'} replace />} />
+                <Route path="/reports/*" element={<Navigate to="/report-center" replace />} />
+                <Route path="/reports" element={<Navigate to="/report-center" replace />} />
                 <Route path="/procure" element={<Navigate to="/procure/home" replace />} />
                 <Route path="/procure/home" element={<ProcHome />} />
                 <Route path="/procure/prns" element={<ProcDecide />} />
@@ -1021,15 +955,14 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/procure/orders/:key" element={<ProcOrder />} />
                 <Route path="/procure/stock" element={<ProcStock />} />
                 <Route path="/procure/stock/:itemId" element={<ProcStockItem />} />
-                <Route path="/procurement" element={<Procurement mode="prn" />} />
-                <Route path="/procurement/to-buy" element={<Procurement mode="item" />} />
-                {/* the separate "PRNs to decide" screen was folded into Pending PRNs */}
-                <Route path="/procurement/decide" element={<Navigate to="/procurement" replace />} />
-                <Route path="/comparisons" element={<Comparisons />} />
+                {/* Pending PRNs, To buy and the comparison and order lists became PRNs, Cart and Orders */}
+                <Route path="/procurement/*" element={<Navigate to="/procure/prns" replace />} />
+                <Route path="/procurement" element={<Navigate to="/procure/prns" replace />} />
+                <Route path="/comparisons" element={<Navigate to="/procure/orders" replace />} />
                 <Route path="/comparisons/:id" element={<ComparisonDetail />} />
-                <Route path="/purchase-orders" element={<PurchaseOrders />} />
+                <Route path="/purchase-orders" element={<Navigate to="/procure/orders" replace />} />
                 <Route path="/purchase-orders/:id" element={<PurchaseOrderDetail />} />
-                <Route path="/suppliers" element={access.role === 'Procurement' ? <ProcSuppliers /> : <Suppliers />} />
+                <Route path="/suppliers" element={<ProcSuppliers />} />
                 <Route path="/indents" element={<SitePrns />} />
                 <Route path="/site/home" element={<SiteHome />} />
                 <Route path="/indents/new" element={<PrnForm />} />

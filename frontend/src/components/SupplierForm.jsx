@@ -1,101 +1,12 @@
 import { useState } from 'react';
-import { PageHead } from '../App';
-import { api, money } from '../api';
-import { downloadCsv } from '../download';
-import {
-  useApi, Card, Tag, Empty, Loading, ErrorNote, Banner, Field, Modal, useToast, Code,
-} from '../components/ui';
+import { api } from '../api';
+import { useApi, Loading, Banner, Field, Modal, useToast } from '../components/ui';
 
 /**
- * Suppliers. The same duplicate guard as the item master, for the same
- * reason: one company with two ledgers is how you stop knowing what you
- * owe whom.
+ * Adding or changing a supplier: the same duplicate guard as the item
+ * master — one company with two ledgers is how you stop knowing what you
+ * owe whom. Opened from Procurement's Suppliers.
  */
-export default function Suppliers() {
-  const toast = useToast();
-  const [q, setQ] = useState('');
-  const { data, error, loading, reload } = useApi(`/suppliers?q=${encodeURIComponent(q)}`, [q]);
-  const { data: makes } = useApi('/masters/makes');
-  const [open, setOpen] = useState(null);       // null | 'new' | supplier id
-  const rows = data || [];
-
-  const grab = () => downloadCsv('suppliers', [
-    ['Code', 'Name', 'GSTIN', 'Terms (days)', 'Contact', 'Phone', 'Makes', 'Orders'],
-    ...rows.map((r) => [r.code, r.name, r.gstin || '', r.terms_days,
-      r.contact_name || '', r.contact_phone || '', r.makes || '', r.po_count]),
-  ]);
-
-  return (
-    <>
-      <PageHead title="Suppliers" sub="Who we buy from, and what they carry"
-        actions={
-          <div style={{ display: 'flex', gap: 9 }}>
-            <button className="btn" onClick={grab} disabled={!rows.length}>Download</button>
-            <button className="btn pri" onClick={() => setOpen('new')}>Add a supplier</button>
-          </div>
-        } />
-      <div className="page-body">
-        {error && <ErrorNote error={error} onRetry={reload} />}
-        <Card>
-          <div className="pad">
-            <input className="inp" style={{ maxWidth: 320 }} value={q}
-              placeholder="Search name, code or GSTIN"
-              onChange={(e) => setQ(e.target.value)} />
-          </div>
-        </Card>
-
-        {loading ? <Loading /> : (
-          <Card title={`${rows.length} supplier${rows.length === 1 ? '' : 's'}`}>
-            <div className="tw">
-              <table>
-                <thead>
-                  <tr>
-                    <th style={{ width: 100 }}>Code</th><th>Name</th><th>GSTIN</th>
-                    <th>Contact</th><th className="rt">Terms</th>
-                    <th>Makes they carry</th><th className="rt">Orders</th><th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.id}>
-                      <td><Code>{r.code}</Code></td>
-                      <td><b>{r.name}</b></td>
-                      <td className="mono">{r.gstin || <span style={{ color: 'var(--faint)' }}>—</span>}</td>
-                      <td>{r.contact_name || '—'}
-                        {r.contact_phone && <small className="mono">{r.contact_phone}</small>}</td>
-                      <td className="rt mono">{r.terms_days} days</td>
-                      <td>{r.makes
-                        ? <small>{r.makes}</small>
-                        : <span style={{ color: 'var(--faint)' }}>not recorded</span>}</td>
-                      <td className="rt mono">{r.po_count || '—'}</td>
-                      <td className="rt">
-                        <button className="btn sm" onClick={() => setOpen(r.id)}>Edit</button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!rows.length && (
-                    <tr><td colSpan={8}>
-                      <Empty title={q ? 'Nothing matches' : 'No suppliers yet'}>
-                        {q ? 'Try a different word.' : 'Add the first one to start raising orders.'}
-                      </Empty>
-                    </td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </Card>
-        )}
-      </div>
-
-      {open && (
-        <SupplierForm id={open === 'new' ? null : open} makes={makes || []}
-          onClose={() => setOpen(null)}
-          onDone={() => { setOpen(null); reload(); toast('Saved', 'ok'); }} />
-      )}
-    </>
-  );
-}
-
 export function SupplierForm({ id, makes, onClose, onDone }) {
   const toast = useToast();
   const { data, loading } = useApi(id ? `/suppliers/${id}` : null, [id]);

@@ -536,7 +536,7 @@ describe('Request Store for selected PRNs', () => {
     const options = await buyer(`/procurement/decide?indentIds=${first},${second}&show=OPEN`);
     assert.equal(options.status, 200, JSON.stringify(options.body));
     assert.deepEqual(options.body.rows.map((r) => r.indent_id), [first, second]);
-    const { groupStoreDemand, planStoreRequest } = await import('../../frontend/src/components/storeRequestModel.js');
+    const { groupStoreDemand, planStoreRequest } = await import('./support/storeRequestModel.mjs');
     const groups = groupStoreDemand(options.body);
     assert.equal(groups[0].need, 30);
     assert.equal(groups[0].stock.free, 15);

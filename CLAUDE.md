@@ -26,28 +26,24 @@ Load only what the task needs.
 
 ## What Is Built (full feature list in `PROJECT_STATUS.md`)
 
-All departments have both backend routes and React frontend pages:
+Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 | Dept | Pages | Backend |
 |------|-------|---------|
-| Planning | Sites, BOQ, Items, Stores, Clients, Planning Desk | ✅ |
-| Site | Indents, Site Store, Issue, Returns, Expenses, Tracking, Transfers | ✅ |
-| Store | PRNs, GRN, Challans, Stock, Movements + **PDF challan download** | ✅ |
-| Procure | Pending PRNs, To Buy, Comparisons, Purchase Orders, Suppliers | ✅ |
-| Reports | Expense Report, Profit & Loss | ✅ |
-| Billing | Billing sheet, Bills list | ✅ |
-| Approvals | Cross-dept two-level approval chain (7 doc types) | ✅ |
+| Management / GM | Home, Approvals, Tracker, Financials, Projects, Progress (GM), Material, Departments, Report center, Logins and access | ✅ |
+| Planning | Home, Sites, BOQs, Clients, Stores, Item master | ✅ |
+| Site | Home, PRNs, Receive deliveries, Site stock, Expenses, Send to another site, Progress (PM) | ✅ |
+| Store | Home, Pack & dispatch, PRNs to fulfil, Receive from suppliers, Request material, Stock, Stock audit, Damage & missing, Challans | ✅ |
+| Procure | Home, Approvals, PRNs, Cart, Orders, Stock everywhere, Suppliers | ✅ |
+| Billing | Home, Projects, bill sheet, RA bills | ✅ |
+| Approvals | One inbox and approval sheet for 8 document types | ✅ |
 | Auth | scrypt sessions (no bcrypt/JWT lib), password change | ✅ |
-| Admin | Users & access management | ✅ |
 | Alerts | 5 alert kinds, computed live | ✅ |
-| Desk | Backend implemented for all 6 depts; Planning Desk active in UI | ✅ |
 
 **30 backend route modules** mounted in `src/routes/index.js` (including `/procure`, `/mgmt` for Management and the GM, and `/billdesk` for Billing).
 **Frontend pages** across `frontend/src/pages/` and `frontend/src/pages/planning/`.
 
-> **Note — Procurement has two modes**: `/procurement` (Pending PRNs view) and `/procurement/to-buy` (item-level buy list). Both render `<Procurement>` with different `mode` props.
-
-> **Note — Desk routes**: Only `/desk/plan` is active in the SPA. Routes `/desk/site`, `/desk/store`, `/desk/procure`, `/desk/billing`, `/desk/reports` all redirect to home. The backend desk API and `pages/Desk.jsx` are fully implemented for all 6 departments but are parked.
+> **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
 > **Note — Migrations**: 001–037. Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing.
 
@@ -142,7 +138,11 @@ ajpowertestcode/
         ├── components/
         │   ├── ui.jsx           ← Card, Field, Tag, Banner, Modal, useApi, toasts, Status
         │   ├── icons.jsx        ← 47 named SVG icons
-        │   ├── charts.jsx       ← SVG charts for Reports + Desk (shortNum, shortMoney)
+        │   ├── proto.jsx        ← the prototype's building blocks (Card, Tiles, Chart, Sheet, ChainView…)
+        │   ├── DataTable.jsx    ← the prototype's table: search, sort, filter, group, columns, copy
+        │   ├── Desk.jsx         ← a Home made of parts, with Customize
+        │   ├── PrnPeek.jsx      ← a PRN in a small window (from the BOQ amendment sheet)
+        │   ├── SupplierForm.jsx ← add or change a supplier
         │   ├── challanPdf.js    ← PDF delivery challan generator (jsPDF + jspdf-autotable)
         │   └── StorePrn.jsx     ← PrnLink + StorePrnPeek modal (PRN with stock context)
         ├── shell/
@@ -150,30 +150,17 @@ ajpowertestcode/
         │   ├── TopMenus.jsx     ← Bell (alerts + notes) + Profile menu
         │   └── CommandBar.jsx   ← Ctrl+K search/jump
         └── pages/
-            ├── planning/        ← Desk (planning-specific), Sites, NewSite, SiteDetail, Stores,
-            │                      Items, Clients, BoqList, BoqAmend, board.js
-            ├── Alerts.jsx       ← AlertList component + Alerts page
-            ├── Approvals.jsx    ← Approvals inbox + Decided (7 doc types)
-            ├── Billing.jsx
-            ├── Challans.jsx
-            ├── Choose.jsx       ← Chooser (site/store card picker)
-            ├── Comparisons.jsx
-            ├── Consumption.jsx
-            ├── Desk.jsx         ← Generic multi-dept desk (fully built; routes parked except /desk/plan)
-            ├── Expenses.jsx
-            ├── Grns.jsx
-            ├── Help.jsx         ← HowWorkMoves + Glossary
-            ├── IndentCart.jsx
-            ├── IndentDetail.jsx
-            ├── Indents.jsx
-            ├── Login.jsx
-            ├── Procurement.jsx  ← Two modes: mode="prn" (/procurement) + mode="item" (/procurement/to-buy)
-            ├── PurchaseOrders.jsx
-            ├── Reports.jsx
-            ├── SiteStore.jsx
-            ├── Store.jsx
-            ├── Suppliers.jsx
-            ├── Tracking.jsx
-            ├── Transfers.jsx
-            └── Users.jsx
+            ├── mgmt/            ← Management and the GM: MgmtHome, Fin, Tracker, Material, Projects,
+            │                      Depts, Consol, Access, common
+            ├── planning/        ← Desk, Sites, NewSite, SiteDetail, Stores, Items, Clients, BoqList, BoqAmend
+            ├── site/            ← SiteHome, SitePrns, Prn, PrnForm, Receive, SiteStock, StoreKeeper,
+            │                      Expenses, Transfers, Progress
+            ├── store/           ← StoreHome, Fulfil, Pack, ReceiveChallans, Requests, Stock, Audit, Losses
+            ├── procure/         ← ProcHome, Decide, Cart, Checkout, Orders, Stock, Suppliers
+            ├── billing/         ← BillHome, BillProjects, BillSheet, Bills
+            ├── reports/         ← ReportCenter, Report
+            ├── Approvals.jsx    ← Approvals inbox, decided by me, and the approval sheet
+            ├── Alerts.jsx, Choose.jsx, Help.jsx, Login.jsx
+            └── Challans.jsx, Comparisons.jsx, Grns.jsx, PurchaseOrders.jsx
+                                 ← the single-document pages (a challan, a comparison, a GRN, a PO)
 ```
