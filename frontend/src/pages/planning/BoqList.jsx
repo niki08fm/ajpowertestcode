@@ -295,7 +295,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     if (failed) {
       setSave({ status: 'failed', message: failed.error });
-      if (!quiet) toast(`Not saved — ${failed.error}`, 'bad');
+      if (!quiet) toast(`Not saved: ${failed.error}`, 'bad');
       return false;
     }
     if (missing) {
@@ -419,7 +419,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       });
       setSubmitOpen(false);
       reload();
-      toast(r.message || `${r.docNo} sent for approval — it locks once the GM and Management both approve`, 'ok');
+      toast(r.message || `${r.docNo} sent for approval. It locks once the GM and Management both approve.`, 'ok');
     } catch (e) { toast(e.message, 'bad'); }
     finally { setSending(false); }
   };
@@ -468,14 +468,14 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
               const dirty = dirtyLines().length > 0;
               const busy = save.status === 'saving' || Object.values(saving).some(Boolean);
               const [dot, text] = busy ? ['var(--muted)', 'Saving…']
-                : save.status === 'failed' ? ['var(--bad)', `Not saved — ${save.message}. Retrying; or click Save`]
-                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message} — not saved yet`]
+                : save.status === 'failed' ? ['var(--bad)', `Not saved: ${save.message}. Retrying, or click Save`]
+                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message}, not saved yet`]
                     : dirty ? ['var(--st-attn)', 'Unsaved changes']
                       : save.at ? ['var(--g)', `All changes saved ${save.at}`] : ['var(--g)', 'Autosave on'];
               return (
                 <>
-                  <span className="code" role="status" aria-live="polite"
-                    style={{ fontSize: 11, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
+                  <span className="save-note" role="status" aria-live="polite"
+                    style={{ fontSize: 12.5, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
                     <i style={{ width: 6, height: 6, borderRadius: '50%', background: dot, flex: 'none' }} />{text}
                   </span>
                   <button className={`btn${save.status === 'failed' || dirty ? ' pri' : ''}`} disabled={busy}
@@ -515,7 +515,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           )}
 
           <Card title="BOQ (bill of quantities)"
-            sub="Item qty is how many go into one unit of the work-order line — BOQ qty follows from it. The estimate is yours to type; the items follow it unless you type one of theirs. Pick the makes in order of preference: the first is Preference 1." flush>
+            sub="Item qty is how many of the item go into one unit of the work order line, and BOQ qty follows from it. Type the estimate on the line; its items follow unless you type their own. Pick makes in order of preference." flush>
             <div className="tw">
               <table className="bq">
                 <thead>
@@ -565,7 +565,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 {Number(i.over_qty) > 0 && <Status tone="attention" icon="alert" label={`${qty(i.over_qty)} over`} />}
                                 {mayRemove && (
                                   <button className="btn sm ghost" aria-label={`Remove ${i.item_name}`}
-                                    title={i.prn_count ? `${plural(i.prn_count, 'PRN')} raised against it — it stays` : 'Remove this item from the BOQ'}
+                                    title={i.prn_count ? `${plural(i.prn_count, 'PRN')} raised against it, so it stays` : 'Remove this item from the BOQ'}
                                     disabled={i.prn_count > 0} onClick={() => removeItem(i)}><Icon name="x" size={14} /></button>
                                 )}
                               </td>
@@ -692,7 +692,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
               <div className="pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderTop: '1px solid var(--line-2)' }}>
                 {pending.length ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <button className="btn pri" onClick={addNext}>+ Add the next work order line</button>
+                    <button type="button" className="btn pri" onClick={addNext}><Icon name="plus" size={15} />Add the next work order line</button>
                     <span style={{ color: 'var(--muted)', fontSize: 13 }}>
                       Next: <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{pending[0].description}</b> ({plural(pending.length, 'line')} left to add)
                     </span>
@@ -787,7 +787,7 @@ function MakePrefs({ options, value, onChange }) {
         left.length ? (
           <select className="inp" value="" aria-label={value.length ? `Add preference ${value.length + 1}` : 'Choose preference 1'}
             onChange={(e) => e.target.value && onChange(value.concat([Number(e.target.value)]))}>
-            <option value="">{value.length ? `+ Preference ${value.length + 1}` : 'Any make'}</option>
+            <option value="">{value.length ? `Add preference ${value.length + 1}` : 'Any make'}</option>
             {left.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         ) : null

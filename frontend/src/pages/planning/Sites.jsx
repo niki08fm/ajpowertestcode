@@ -59,11 +59,9 @@ export default function Sites() {
   return (
     <>
       <PageHead title="Sites"
-        sub="Every project: its client, its team, and the work order it runs on." />
+        sub="Every project with its client, team and work order."
+        actions={canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null} />
       <div className="page-body">
-        {canWrite('/sites') && (
-          <div><Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} /> New site</Link></div>
-        )}
         <div className="chiprow" role="group" aria-label="Show sites by stage">
           {chips.map(([k, label, c]) => (
             <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>

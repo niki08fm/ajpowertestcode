@@ -65,7 +65,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
       });
       toast(r.state === 'LOCKED'
         ? `${data.docNo} amended and back in line`
-        : `${data.docNo} amended — ${plural(r.overLines, 'line')} still past the estimate`, 'ok');
+        : `${data.docNo} amended. ${plural(r.overLines, 'line')} still past the estimate`, 'ok');
       onDone?.();
       onClose();
     } catch (e) { toast(e.message, 'bad'); }
@@ -102,7 +102,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
     >
       <div className="vstack" style={{ padding: '4px 24px 24px' }}>
       <Banner kind="info">
-        Type the change against the <b>work order line</b> — a plus to add, a minus to cut. Every item
+        Type the change against the <b>work order line</b>: a plus to add, a minus to cut. Every item
         under it recomputes the way it did when the BOQ was prepared: <b>item qty × the line quantity</b>.
         The client&apos;s own quantity is never overwritten; it sits beside the amended one.
       </Banner>
@@ -285,7 +285,7 @@ export function BoqHistory({ boqId, onClose }) {
   const trail = tab === 'all' ? events : events.filter((e) => e.kind === tab);
   const when = (t) => {
     const d = new Date(t);
-    return `${dmy(t)} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    return `${dmy(t)}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
   };
 
   return (
@@ -294,13 +294,12 @@ export function BoqHistory({ boqId, onClose }) {
       title={`History: ${data.docNo}`}
       sub={`${data.site.name}. Every edit, approval and amendment, newest first. Nothing is overwritten.`}
       onClose={onClose}
-      footer={<button className="btn" onClick={onClose}>Close</button>}
     >
       <div className="vstack" style={{ padding: '4px 24px 24px' }}>
-      <div className="fchips" role="group" aria-label="Show">
+      <div className="chiprow" role="group" aria-label="Show">
         {tabs.map(([k, label, n]) => (
-          <button key={k} type="button" className="fchip sm" aria-pressed={tab === k} onClick={() => setTab(k)}>
-            <span>{label}</span><span className="n">{n}</span>
+          <button key={k} type="button" className={`chip ${tab === k ? 'on' : ''}`} aria-pressed={tab === k} onClick={() => setTab(k)}>
+            {label}<span className="n">{n}</span>
           </button>
         ))}
       </div>

@@ -1,0 +1,171 @@
+/* AJ Power's own look, loaded last (after proto.css and fit.css).
+
+   The brief: an electrical contractor's working documents — a BOQ printout, a challan, a drawing
+   register — not a startup dashboard. So:
+   - Type: IBM Plex Sans for reading, IBM Plex Mono for the things people copy and quote
+     (document numbers, item codes). Engineering heritage, made for numbers and dense tables.
+   - Surfaces: white sheets on a quiet grey desk, edged with a hairline. No shadows, small corners.
+   - Tables read like the printed BOQ: plain-case headings over a rule, steady rows.
+   - Status is a coloured dot and a word, the way a register marks a line; not a pastel badge.
+   - Filters by stage are tabs with counts, not a row of pills.
+   - One accent (AJ Power's teal) for action and "where it is"; green only for done, red only for
+     stopped, amber only for waiting.
+   - Words are plain sentence case. Nothing is set in capitals for decoration. */
+
+:root {
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-sans);
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --canvas: oklch(0.972 0.003 250);
+  --sunk: oklch(0.962 0.004 250);
+  --soft: oklch(0.942 0.005 250);
+  --line: oklch(0.885 0.006 250);
+  --line-2: oklch(0.93 0.005 250);
+  --input: oklch(0.84 0.008 250);
+  --ink: oklch(0.21 0.015 250);
+  --ink-2: oklch(0.34 0.015 250);
+  --muted: oklch(0.47 0.015 250);
+  --faint: oklch(0.62 0.012 250);
+
+  --r-sm: 4px; --r: 6px; --r-lg: 6px;
+  --sh: none;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --sh: none; } }
+
+body { font-family: var(--font-sans); font-feature-settings: normal; font-size: 14px; letter-spacing: 0; }
+
+/* ---- nothing in capitals for decoration ---------------------------------------------------- */
+*, *::before, *::after { text-transform: none !important; }
+.nav-cap, .nav-dept, .eyebrow, .lbl, .check-group .lbl, .page-head .back, thead th, table.t th, table.bq th, table.lp th,
+.fp-hd, .pc-hd, .wl-h, .sw-gh > b, .pl-kind, .hm-k, .bl-hd, .mg-st thead th, .mg-st tr.h th,
+.dp-ready small, .dp-send small, .track-row .stage .lbl, .flowmap .lane > b {
+  font-family: var(--font-sans); letter-spacing: 0;
+}
+.nav-cap { font-size: 12px; font-weight: 500; padding-top: 14px; }
+.lbl { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.page-head .back { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.page-head .back:hover { color: var(--ink); }
+
+/* ---- codes and numbers ----------------------------------------------------------------------- */
+.code { font-family: var(--font-mono); font-size: .93em; font-weight: 500; font-variant-numeric: normal; letter-spacing: 0; }
+/* quantities and counts are read, not quoted: the text face with even figures */
+.mono, .tb-n, .chiprow .chip .n { font-family: var(--font-sans); font-size: inherit; font-variant-numeric: tabular-nums; }
+.tb-n { font-size: 12.5px; }
+table.t td.r, table.bq td.r, .tile .v, .num { font-variant-numeric: tabular-nums; }
+
+/* ---- page head --------------------------------------------------------------------------------- */
+.page-head { padding-top: 24px; padding-bottom: 18px; align-items: flex-end; }
+.page-head h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.page-head p { color: var(--muted); font-size: 13.5px; }
+h1, h2, h3, h4 { letter-spacing: -0.005em; }
+
+/* ---- sheets ------------------------------------------------------------------------------------ */
+.card, .tile, .flow, .modal, .pj-hero, .pj-doc, .pj-billsum { box-shadow: none; border-radius: var(--r-lg); }
+.card { border-color: var(--line); }
+.card-h { padding: 14px 18px 10px; }
+.card-h h3 { font-size: 14.5px; font-weight: 600; }
+.card-h p { color: var(--muted); }
+.card-f { border-top: 1px solid var(--line-2); color: var(--muted); font-size: 12.5px; }
+
+/* ---- buttons and inputs ------------------------------------------------------------------------ */
+.btn { border-radius: var(--r-sm); font-weight: 500; min-height: 36px; padding: 7px 13px; border-color: var(--input); }
+.btn.sm { min-height: 32px; padding: 5px 10px; }
+.btn.pri { font-weight: 500; }
+.btn:hover:not(:disabled) { border-color: var(--ink-2); }
+.btn.pri:hover:not(:disabled) { border-color: var(--brand); opacity: 1; background: var(--brand-ink); }
+.inp { border-radius: var(--r-sm); border-color: var(--input); }
+
+/* ---- tables, like the printed BOQ ---------------------------------------------------------------- */
+table.t th, table.bq th, table.lp th, thead th {
+  font-size: 12.5px; font-weight: 500; color: var(--muted); background: var(--card);
+  border-bottom: 1px solid var(--line); padding-top: 10px; padding-bottom: 9px;
+}
+table.t td { padding-top: 11px; padding-bottom: 11px; border-top-color: var(--line-2); }
+table.t tr.go:hover td { background: var(--sunk); }
+.th-b { letter-spacing: 0; font: inherit; }
+.th-i { opacity: .45; }
+table.bq tr.wo-row td { background: var(--card); }
+table.bq tr.kid td { background: var(--sunk); }
+.tb { border-top-color: var(--line-2); }
+
+/* ---- status: a dot and a word ------------------------------------------------------------------- */
+.tag, .status {
+  background: none !important; border: 0; padding: 0; border-radius: 0; gap: 7px;
+  font-family: var(--font-sans); font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--ink-2);
+  align-items: center;
+}
+.tag::before, .status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.tag.ok::before, .tag.done::before, .status.done::before { background: var(--st-done); }
+.tag.warn::before, .tag.attention::before, .status.attention::before { background: var(--y); }
+.tag.bad::before, .tag.stopped::before, .status.stopped::before { background: var(--red); }
+.tag.info::before, .status.info::before { background: var(--brand); }
+.tag.ok, .tag.done, .tag.warn, .tag.attention, .tag.info, .tag.kind,
+.status.done, .status.attention, .status.info { color: var(--ink-2); }
+.tag.bad, .tag.stopped, .status.stopped { color: var(--st-stop); }
+table.t .tag, table.t .status { white-space: nowrap; }
+.status.lg { font-size: 13px; padding: 0; }
+.cell2 { gap: 3px; }
+
+/* ---- stage filters are tabs ----------------------------------------------------------------------- */
+.chiprow { gap: 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.chiprow .chip {
+  border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted);
+  padding: 8px 14px 9px; margin-bottom: -1px; min-height: 0; font-size: 13.5px; font-weight: 500;
+}
+.chiprow .chip:hover { color: var(--ink); border-color: transparent; border-bottom-color: var(--line); }
+.chiprow .chip.on { background: none; color: var(--ink); border-bottom-color: var(--brand); }
+.chiprow .chip .n { font-family: var(--font-sans); font-size: 12px; opacity: 1; color: var(--faint); font-variant-numeric: tabular-nums; margin-left: 2px; }
+.chiprow .chip.on .n { color: var(--muted); }
+
+/* ---- banners: a ruled note, not a coloured box ------------------------------------------------------ */
+.banner { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--faint); border-radius: var(--r-sm); }
+.banner.info { background: var(--card); border-color: var(--line); border-left-color: var(--brand); }
+.banner.ok { background: var(--card); border-color: var(--line); border-left-color: var(--g); }
+.banner.warn { background: var(--card); border-color: var(--line); border-left-color: var(--y); }
+.banner.bad { background: var(--card); border-color: var(--line); border-left-color: var(--red); }
+
+/* ---- progress ------------------------------------------------------------------------------------------ */
+.bar { height: 5px; box-shadow: none; background: var(--soft); }
+.fl .bar { height: 4px; }
+.fl .p { font-family: var(--font-sans); font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+.fl .p small { font-size: 12.5px; }
+.fl .t { font-size: 12.5px; color: var(--muted); }
+.legend i { border-radius: 50%; width: 8px; height: 8px; }
+
+/* ---- Planning home: the road from work order to a BOQ ------------------------------------------------- */
+.track-head h2 { font-size: 15px; font-weight: 600; }
+.track-row .stage .lbl { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.track-row .stage .n { font-family: var(--font-sans); font-size: 15px; font-weight: 600; }
+.track-row .pill { font-family: var(--font-sans); border-radius: var(--r-sm); border-width: 1px; font-weight: 500; font-size: 12.5px; padding: 3px 9px; }
+.track-row .pbar { height: 3px; }
+.track-row .who a { font-size: 14px; }
+.ready-note { font-size: 13px; color: var(--muted); }
+.ready-note b { color: var(--ink); font-weight: 600; }
+
+/* ---- sidebar ---------------------------------------------------------------------------------------------- */
+.nav-item { font-weight: 450; }
+.nav-item .badge { font-family: var(--font-sans); font-weight: 600; }
+.mkp .inp { min-width: 118px; padding-right: 28px; }
+
+/* a person picked into a team: a name with a remove button */
+.pchip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px 3px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--card); font-size: 13px; }
+.pchip button { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0 5px; font-size: 15px; line-height: 1; }
+.pchip button:hover { color: var(--red); }
+.inp.mono, .inp.num { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+
+/* a choice of a few fixed options (the overrun rule) is one segmented control */
+.fchips { display: inline-flex; gap: 0; flex-wrap: wrap; border: 1px solid var(--input); border-radius: var(--r-sm); overflow: hidden; background: var(--card); }
+.fchip, .fchip.sm { border: 0; border-right: 1px solid var(--line); border-radius: 0; background: var(--card); color: var(--ink-2); padding: 7px 13px; font-size: 13px; min-height: 0; }
+.fchip:last-child { border-right: 0; }
+.fchip:hover { background: var(--sunk); border-color: var(--line); }
+.fchip[aria-pressed='true'] { background: var(--brand-soft); color: var(--brand-ink); border-color: var(--line); font-weight: 500; }
+.fchip:disabled[aria-pressed='true'] { opacity: 1; }
+.fchip .n { font-family: var(--font-sans); }
+/* a history line: what happened, then who and when, quietly */
+.hist-row .h1 time { font-family: var(--font-sans); font-size: 12.5px; }
+.hist-row .by { font-size: 12.5px; }
+.hist-row > i { width: 8px; height: 8px; margin-top: 6px; }
+/* a list row's right side: figures in even digits, words and buttons in the text face */
+.mi .r { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+.mi .r .tag { font-size: 13px; }

@@ -5,7 +5,7 @@ Screens: Home (Planning desk), Sites, Site detail, New site, BOQs, BOQ sheet, Cl
 Evidence: CI screenshots on `ci-shots` at `b36a992` (desktop 1366px, phone 390px, light mode) and the code in
 `frontend/src/pages/planning/`.
 
-## Score: about 35% "vibe-coded" at audit, about 20% after the first round of fixes
+## Score: about 35% "vibe-coded" at audit, about 20% after round 1, about 5% after the redesign (round 2)
 
 Fixed on 1 Nov 2026 (branch `claude/magical-clarke-fe9ws6`): findings 1–14, most of 10. Left: 15 (inline
 styles, done only where a screen was touched), the spec questions below, and two data gaps that are the
@@ -39,6 +39,31 @@ finished and deliberate it looks; the "vibe" figure is how far the weighted tota
 
 Weighted score 6.5 / 10, so roughly **35% still reads as generated**. The structure underneath is solid;
 what gives it away is surface polish, not missing function.
+
+## Round 2: redesign (1 Nov 2026)
+
+Allowed to restyle any screen or card, Planning was given its own look instead of the generated-dashboard
+defaults. The design lives in `frontend/src/theme.css` (loaded last, so it is the final word):
+
+- **Brief:** an electrical contractor's working documents (BOQ printout, challan, drawing register), not a
+  startup dashboard.
+- **Type:** IBM Plex Sans for reading; IBM Plex Mono only for what people quote (document numbers, item
+  codes). Quantities and counts use the text face with even figures. Inter is gone.
+- **Surfaces:** white sheets with a hairline on a neutral grey desk; no shadows; 4–6 px corners.
+- **Tables:** plain-case headings over a rule, like the printed BOQ. Nothing is set in capitals anywhere.
+- **Status:** a coloured dot and a word (red text only when stopped), not pastel badges.
+- **Filters:** stage filters are underline tabs with counts; a fixed choice (the overrun rule) is one
+  segmented control.
+- **Notes:** banners are a ruled note with a coloured left edge, not a tinted box.
+- **Colour:** AJ Power's teal is the only accent; green only for done, amber for waiting, red for stopped.
+  The site's material flow uses one colour instead of four chart colours.
+- **Planning screens:** Home is titled Planning (no greeting) and states "2 of 6 sites ready for PRNs"
+  in a line instead of a big number; add buttons sit in the page header; no spaced dashes in sentences;
+  History has one Close and tabs; site team is a list of names.
+
+Planning now reads as designed rather than generated. The theme is shared, so the other departments
+already pick up the type, tables, tabs and status; their own screens (greetings, pill toggles, tiles)
+are left for their own audits.
 
 ## Summary
 

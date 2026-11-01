@@ -34,11 +34,10 @@ export default function Items() {
   }));
   return (
     <>
-      <PageHead title="Item master" sub="Every item we stock and buy." />
+      <PageHead title="Item master" sub="Every item we stock and buy."
+        actions={can ? <Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn> : null} />
       <div className="page-body">
-        {can
-          ? <div><Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn></div>
-          : <Banner tone="info">Planning and the Store keep the item master. Ask them to add an item you need.</Banner>}
+        {!can && <Banner tone="info">Planning and the Store keep the item master. Ask them to add an item you need.</Banner>}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the item master" /> : (
           <Card flush foot="One item, one code. A name already in the master is refused when an item is added.">
             <DataTable cols={cols} rows={rows} minw={760} />
@@ -89,7 +88,7 @@ export function NewItem({ categories, onClose, onSaved }) {
   };
   const code = (c) => `${c.name} · ${c.code}-0000`;
   return (
-    <Modal title="Add an item to the master" sub="The code is allocated from the category — nobody types one" onClose={onClose}
+    <Modal title="Add an item to the master" sub="The code is given from the category; nobody types one." onClose={onClose}
       footer={<>
         <span className="sp" />
         <Btn onClick={onClose}>Cancel</Btn>
@@ -99,14 +98,14 @@ export function NewItem({ categories, onClose, onSaved }) {
         <Field label="Category"><Sel value={f.cat} onChange={(v) => set({ cat: v })} options={categories.map((c) => [String(c.id), code(c)])} /></Field>
         <Field label="Item name"><Inp value={f.name} onChange={(v) => set({ name: v })} placeholder="e.g. Cable tie 300 mm" /></Field>
         <Field label="Unit"><Sel value={f.unit} onChange={(v) => set({ unit: v })} options={(uoms || []).map((u) => [String(u.id), u.code])} /></Field>
-        <Field label="Type"><Sel value={f.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Billable — billed to the client'], ['CONSUMABLE', 'Consumable — used up on site']]} /></Field>
+        <Field label="Type"><Sel value={f.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Billable (billed to the client)'], ['CONSUMABLE', 'Consumable (used up on site)']]} /></Field>
         <Field label="GST %"><Inp num value={f.gst} onChange={(v) => set({ gst: v.replace(/[^\d.]/g, '') })} /></Field>
         <Field label="HSN"><Inp value={f.hsn} onChange={(v) => set({ hsn: v })} /></Field>
         <Field label="Makes" hint="Separate with commas"><Inp value={f.makes} onChange={(v) => set({ makes: v })} placeholder="e.g. Hex, Comet" /></Field>
         {money ? <Field label="Store rate (₹)"><Inp num value={f.rate} onChange={(v) => set({ rate: v.replace(/[^\d.]/g, '') })} /></Field> : null}
       </div>
       {sim.length ? (
-        <Banner tone="warn"><b>It may already be in the master.</b> {`These look like the same thing written differently: ${sim.map((i) => `${i.code} — ${i.name}`).join('; ')}. The same name exactly is refused.`}</Banner>
+        <Banner tone="warn"><b>It may already be in the master.</b> {`These look like the same thing written differently: ${sim.map((i) => `${i.code} ${i.name}`).join('; ')}. The same name exactly is refused.`}</Banner>
       ) : null}
     </Modal>
   );

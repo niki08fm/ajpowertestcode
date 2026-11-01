@@ -23,10 +23,6 @@ import {
  * Ready sites are not on the track: there is nothing to do on them.
  */
 
-const greeting = () => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-};
 const today = () => new Date().toLocaleDateString('en-IN', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
@@ -61,14 +57,14 @@ export default function PlanningDesk() {
   const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
 
   const parts = [
-    { key: 'track', title: 'Where every site stands', render: () => (
+    { key: 'track', title: 'Sites being set up', render: () => (
       <section className="card track-card">
         <div className="track-head">
           <div>
-            <h2>Where every site stands</h2>
-            <p>Each site's road from the client's work order to a BOQ the site can order against.</p>
+            <h2>Sites being set up</h2>
+            <p>From the client's work order to an approved BOQ the site can order against.</p>
           </div>
-          <div className="ready"><b>{ready}</b><span>of {rows.length} ready for PRNs</span></div>
+          <p className="ready-note"><b>{ready} of {rows.length}</b> sites ready for PRNs</p>
         </div>
         <div className="track-scroll">
           <div className="track">
@@ -95,7 +91,7 @@ export default function PlanningDesk() {
         </div>
         <div className="legend" style={{ padding: '10px 20px 14px' }}>
           <span><i style={{ background: 'var(--g)' }} />Done</span>
-          <span><i style={{ background: 'var(--brand)' }} />Where it is</span>
+          <span><i style={{ background: 'var(--brand)' }} />Current step</span>
           <span><i style={{ background: 'var(--red)' }} />Needs Planning</span>
           <span><i style={{ background: 'var(--line)' }} />Still to come</span>
         </div>
@@ -157,8 +153,8 @@ export default function PlanningDesk() {
 
   return (
     <>
-      {ro ? null : <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
-        title={`${greeting()}, ${user.name.split(' ')[0]}`}
+      {ro ? null : <PageHead sub={`${today()}. ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}${branchId ? ` in ${branchName}` : ' across all branches'}.`}
+        title="Planning"
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
           {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}

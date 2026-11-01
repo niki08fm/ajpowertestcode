@@ -36,9 +36,9 @@ export default function Clients() {
 
   return (
     <>
-      <PageHead title="Clients" sub="Who gives us work orders." />
+      <PageHead title="Clients" sub="The companies that give us work orders."
+        actions={plan ? <Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(br || branches[0]?.id || ''), gstin: '', contact: '', phone: '', address: '' })}>Add a client</Btn> : null} />
       <div className="page-body">
-        {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(br || branches[0]?.id || ''), gstin: '', contact: '', phone: '', address: '' })}>Add a client</Btn></div> : null}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the clients" /> : (
           <Card flush foot={`One client belongs to one branch${br ? ` (showing ${brName}; choose All branches at the top to see every client)` : ''}. The branch can be changed until the client has its first site.`}>
             <DataTable minw={760} rows={rows} cols={[

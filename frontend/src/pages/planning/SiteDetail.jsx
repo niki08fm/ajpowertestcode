@@ -21,6 +21,8 @@ const STAGE = {
   SUBMITTED: ['BOQ with approval', 'info'], LOCKED: ['Material moving', 'done'], AMEND: ['BOQ amendment due', 'stopped'],
 };
 const STEP_TONE = { done: 'var(--g)', now: 'var(--brand)', bad: 'var(--red)' };
+// the live flow in one colour: the brand while it moves, green once a stage is complete
+const flowTone = (pct) => (Number(pct) >= 100 ? 'var(--g)' : 'var(--brand)');
 const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
 /**
@@ -56,11 +58,11 @@ export default function SiteDetail() {
   const gone = total ? Math.max(0, Math.min(total, days(x.startDate, today))) : 0;
 
   const stages = [
-    { t: 'BOQ estimate', c: 'var(--c1)', p: 'Locked', raw: true, s: o.seesMoney && o.money.est ? `${m(o.money.est)} of ${m(o.money.contract)} contract` : (b?.docNo || ''), bar: 100 },
-    { t: 'Indented', c: 'var(--c2)', p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
-    { t: 'Received at site', c: 'var(--c3)', p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
-    { t: 'Consumed', c: 'var(--c4)', p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
-    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)}, against what was indented` : 'against what was indented', bar: o.pct.billed },
+    { t: 'BOQ estimate', c: 'var(--g)', p: 'Locked', raw: true, s: o.seesMoney && o.money.est ? `${m(o.money.est)} of ${m(o.money.contract)} contract` : (b?.docNo || ''), bar: 100 },
+    { t: 'Indented', c: flowTone(o.pct.ind), p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
+    { t: 'Received at site', c: flowTone(o.pct.rx), p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
+    { t: 'Consumed', c: flowTone(o.pct.consumed), p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
+    { t: 'Billed', c: flowTone(o.pct.billed), p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)}, against what was indented` : 'against what was indented', bar: o.pct.billed },
   ];
   const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
@@ -77,11 +79,11 @@ export default function SiteDetail() {
       bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
     { t: 'Live', c: 'var(--brand)', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
   ];
-  const next = !wo ? (o.draft ? 'Finish the work order — the draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
+  const next = !wo ? (o.draft ? 'Finish the work order. The draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
     : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
       : o.stage === 'DRAFT' ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.`
         : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
-          : `Nothing for Planning to do — it is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
+          : `Nothing for Planning to do. It is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
 
   return (
     <>
@@ -104,7 +106,7 @@ export default function SiteDetail() {
             {stages.map((st, i) => (
               <div key={i} className="fl" role="listitem">
                 <span className="t"><i style={{ background: st.c }} />{st.t}</span>
-                <span className="p">{st.raw ? <span style={{ fontSize: '22px' }}>{st.p}</span> : <>{st.p}%<small>{st.u}</small></>}</span>
+                <span className="p">{st.raw ? <span>{st.p}</span> : <>{st.p}%<small>{st.u}</small></>}</span>
                 <span className="s">{st.s}</span>
                 <span className="bar"><i style={{ width: `${Math.min(100, st.bar)}%`, background: st.c }} /></span>
               </div>
@@ -140,7 +142,7 @@ export default function SiteDetail() {
         <div>
           <Card title="Site details">
             <dl className="dl two">
-              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`Their WO ${wo?.clientWoNo || '—'}, ours ${wo?.docNo || '—'}`}</small></dd>
+              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{wo ? `Their WO ${wo.clientWoNo || '—'}, ours ${wo.docNo}` : 'No work order yet'}</small></dd>
               <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
               {x.billingAddress ? <><dt>Billing address</dt><dd>{x.billingAddress}</dd></> : null}
               <dt>Dates</dt>
@@ -156,9 +158,7 @@ export default function SiteDetail() {
               <dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd>
               <dt>Store keeper</dt><dd>{x.keeper ? x.keeper.name : 'Not named'}</dd>
               <dt>Site team</dt>
-              <dd><div className="gap" style={{ gap: '6px' }}>
-                {x.team.length ? x.team.map((u) => <span key={u.id} className="tag info">{u.name}</span>) : <span className="muted">Nobody yet</span>}
-              </div></dd>
+              <dd>{x.team.length ? x.team.map((u) => u.name).join(', ') : <span className="muted">Nobody yet</span>}</dd>
             </dl>
           </Card>
         </div>
@@ -328,7 +328,7 @@ function TeamModal({ site, plan, onClose, onSaved }) {
           })}
         </div>
       </div>
-      <Field label="Why the change (required — it goes into the site’s history)">
+      <Field label="Reason for the change" hint="Required. It goes into the site’s history.">
         <textarea className="inp" rows={2} value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} />
       </Field>
     </Modal>
