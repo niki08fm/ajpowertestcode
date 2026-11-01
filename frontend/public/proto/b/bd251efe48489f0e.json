@@ -1,0 +1,1 @@
+[{"id":3,"code":"GD-0001","name":"Central Store - Hyderabad","type":"STORE","status":"ACTIVE","location":null,"billingAddress":null,"startDate":null,"targetCompletion":null,"branch":{"id":1,"code":"HYD","name":"Hyderabad"},"client":null,"head":null,"pm":null,"keeper":{"id":3,"name":"Imran Sheikh"},"gm":null,"teamCount":0,"workOrder":null,"boq":null,"stockLines":18}]
