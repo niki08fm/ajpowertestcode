@@ -238,7 +238,12 @@ function download(name, text) {
   URL.revokeObjectURL(a.href);
 }
 
-export function BoqHistory({ boqId, onClose }) {
+/** The history's content without a window, for a tab on the site page. */
+const InlineFrame = ({ children }) => <div className="vstack">{children}</div>;
+
+export function BoqHistory({ boqId, onClose, inline }) {
+  // in a window of its own, or under the BOQ change log tab on the site page
+  const Frame = inline ? InlineFrame : Modal;
   const toast = useToast();
   const { data, loading, error, reload } = useApi(`/boq/${boqId}/history`, [boqId]);
   const { data: amendments } = useApi(`/boq/${boqId}/amendments`, [boqId]);
@@ -260,12 +265,12 @@ export function BoqHistory({ boqId, onClose }) {
     } catch (e) { toast(e.message, 'bad'); }
   };
 
-  if (loading) return <Modal full title="History" onClose={onClose}><Loading /></Modal>;
+  if (loading) return <Frame full title="History" onClose={onClose}><Loading /></Frame>;
   if (error) {
     return (
-      <Modal full title="History" onClose={onClose}>
+      <Frame full title="History" onClose={onClose}>
         <ErrorNote error={error} onRetry={reload} />
-      </Modal>
+      </Frame>
     );
   }
 
@@ -289,20 +294,28 @@ export function BoqHistory({ boqId, onClose }) {
   };
 
   return (
-    <Modal
+    <Frame
       full
       title={`History: ${data.docNo}`}
       sub={`${data.site.name}. Every edit, approval and amendment, newest first. Nothing is overwritten.`}
       onClose={onClose}
     >
-      <div className="vstack" style={{ padding: '4px 24px 24px' }}>
-      <div className="chiprow" role="group" aria-label="Show">
-        {tabs.map(([k, label, n]) => (
-          <button key={k} type="button" className={`chip ${tab === k ? 'on' : ''}`} aria-pressed={tab === k} onClick={() => setTab(k)}>
-            {label}<span className="n">{n}</span>
-          </button>
-        ))}
-      </div>
+      <div className="vstack" style={inline ? undefined : { padding: '4px 24px 24px' }}>
+      {inline ? (
+        <div className="fchips" role="group" aria-label="Show">
+          {tabs.map(([k, label, n]) => (
+            <button key={k} type="button" className="fchip" aria-pressed={tab === k} onClick={() => setTab(k)}>{label} <span className="n">{n}</span></button>
+          ))}
+        </div>
+      ) : (
+        <div className="chiprow" role="group" aria-label="Show">
+          {tabs.map(([k, label, n]) => (
+            <button key={k} type="button" className={`chip ${tab === k ? 'on' : ''}`} aria-pressed={tab === k} onClick={() => setTab(k)}>
+              {label}<span className="n">{n}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {(tab === 'all' || tab === 'edit' || tab === 'approval') && (
         <Card className="pad" >
@@ -421,6 +434,6 @@ export function BoqHistory({ boqId, onClose }) {
       {peek && <PrnPeek id={peek} onClose={() => setPeek(null)} />}
 
       </div>
-    </Modal>
+    </Frame>
   );
 }
