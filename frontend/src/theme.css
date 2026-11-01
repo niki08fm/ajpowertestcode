@@ -246,3 +246,37 @@ table.t tr.go:hover td { background: var(--sunk); }
 .icard { border: 0; border-radius: var(--r-lg); box-shadow: var(--sh); }
 .icard.short { border-top: 0; box-shadow: inset 0 3px 0 var(--red), var(--sh); }
 .track-row .pill { font-family: var(--font-sans); font-weight: 700; }
+
+/* ---- Store: boards, pack, fulfil, audit, as rounded sheets with the same motion */
+.board, .fp-card, .dp-site, .dp-group, .pack-done, .hact, .pk-line, .pk-prn, .au-row { border: 0; border-radius: var(--r-lg); box-shadow: var(--sh); background: var(--card); }
+.board-h { border-bottom-color: var(--line); padding: 16px 20px; }
+.board-h h3 { font-size: 17px; font-weight: 800; }
+.lane { border-left-color: var(--line); }
+.lane-h { font-weight: 700; }
+.lcard { border: 1px solid var(--line); border-radius: 14px; transition: transform .2s, box-shadow .2s, border-color .2s; }
+.lcard:hover, .lcard:focus-visible { transform: translateY(-2px); box-shadow: var(--sh-hover); border-color: var(--line); }
+.lcard b { font-weight: 700; }
+.fp-card, .dp-site { transition: transform .2s, box-shadow .2s; animation: ajp-rise .42s cubic-bezier(.2, .8, .2, 1) both; }
+.fp-card:hover, .dp-site:hover { box-shadow: var(--sh-hover); }
+.fp-card.late, .dp-site.late { border-left: 0; box-shadow: inset 4px 0 0 var(--red), var(--sh); }
+.fp-steps { padding: 4px 18px 14px; }
+.dp-site-l { border-top-color: var(--line); }
+.dp-site-l > div + div { border-top: 1px dashed var(--line); }
+.dp-site-f { background: none; border-top-color: var(--line); }
+.dp-site-h .ic, .hact .ic { border-radius: 14px; }
+.dp-how > div { border: 0; box-shadow: var(--sh); border-radius: var(--r-lg); }
+.dp-tip { border: 0; border-radius: var(--r-lg); }
+.pk-step { font-weight: 700; }
+.pk-step.on, .pk-step[aria-current] { background: var(--ink); color: var(--card); }
+.pk-prn.on, .pk-line.ok { box-shadow: inset 0 0 0 2px var(--brand), var(--sh); }
+.pk-line.ok { box-shadow: inset 0 0 0 2px var(--g), var(--sh); }
+.pk-bar, .au-bar { border: 0; border-radius: var(--r-lg); box-shadow: 0 -8px 30px -12px rgb(20 32 43 / .25); }
+.dp-tick { border-radius: 99px; }
+.au-row.match { border-left: 0; box-shadow: inset 4px 0 0 var(--g), var(--sh); }
+.hact { padding: 18px 20px; transition: transform .2s, box-shadow .2s; }
+.hact:hover { transform: translateY(-2px); box-shadow: var(--sh-hover); }
+.hact.pri { background: var(--brand); color: #fff; }
+.home-2 { gap: 18px; }
+/* table toolbars keep search, filters and tools on one row where they fit */
+.tb-s { flex: 1 1 200px; max-width: 260px; }
+.tb-f { max-width: 160px; text-overflow: ellipsis; }

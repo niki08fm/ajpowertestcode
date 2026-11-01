@@ -13,6 +13,14 @@ const ORDER = { ready: 0, held: 1, wait: 2, road: 3 };
 const dash = (v) => (v > 0.0005 ? num(v) : '—');
 const Cell = ({ label, v, cls }) => <span data-l={label} className={cls || ''}>{v}</span>;
 const lossTag = (n) => n.tag;
+// where a PRN stands at the store, as the card's steps: the queue's own states, nothing new
+const STEPS = ['Asked', 'Ready to pack', 'On the road', 'At site'];
+const STEP_AT = { wait: 0, held: 0, ready: 1, road: 2, done: 4 };
+const Steps = ({ at }) => (
+  <div className="wsteps fp-steps" aria-label={`Where it stands: ${STEPS[Math.min(at, 3)]}`}>
+    {STEPS.map((l, n) => <div key={l} className={`s ${n < at ? 'done' : n === at ? 'now' : ''}`}><span className="d" />{l}</div>)}
+  </div>
+);
 
 /**
  * PRNs to fulfil (design/prototype: SCR.Fulfil). What the store still has
@@ -66,6 +74,7 @@ export default function Fulfil() {
           <Btn kind="sm" onClick={() => nav(`/store/fulfil/${o.prn.id}`)}>View</Btn>
         </header>
         <div className="fp-sub">{`Raised ${D(o.prn.raised)} by ${o.prn.by || '—'} · ${sentAll} of ${plural(o.lines.length, 'item')} sent by the store`}</div>
+        <Steps at={STEP_AT[o.key] ?? 0} />
         {op ? (
           <>
             <div className="fp-t" id={ctl(o.prn.id)}>

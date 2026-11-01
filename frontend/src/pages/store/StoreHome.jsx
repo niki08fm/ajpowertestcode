@@ -5,7 +5,7 @@ import { useApi, Loading, ErrorNote } from '../../components/ui';
 import { Btn, Tag, useRo } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { D } from '../../lib/fmt';
-import { MarkLoss, itemsText, ageText, daysSince, q, useStoreQs } from './common';
+import { MarkLoss, itemsText, ageText, daysSince, q, useStoreQs, plural } from './common';
 
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -37,8 +37,9 @@ export default function StoreHome() {
   const r = useApi(`/storeops/home?${qs}`, [qs]);
   const now = new Date();
   const hour = now.getHours();
-  const head = <PageHead title={`${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${(user?.name || '').split(' ')[0]}`}
-    sub={`${DAYS[now.getDay()]} ${now.getDate()} ${MON[now.getMonth()]}, ${now.getFullYear()}${r.data ? ` · ${r.data.store.name}` : ''}`} />;
+  const hello = `${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${(user?.name || '').split(' ')[0]}`;
+  const when = `${DAYS[now.getDay()]} ${now.getDate()} ${MON[now.getMonth()]}, ${now.getFullYear()}${r.data ? `, ${r.data.store.name}` : ''}`;
+  const head = <PageHead title={hello} sub={when} />;
   if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="the board" /></div></>;
   const d = r.data;
@@ -58,14 +59,32 @@ export default function StoreHome() {
     <LCard key={x.poId} go={() => nav('/grns')} title={`${x.docNo} · ${x.supplier}`} sub={itemsText(x.still)}
       chips={[[x.late ? `${daysSince(x.expected)} days late` : `due ${D(x.expected)}`, x.late ? 'stopped' : 'info']]} />
   );
+  const dueNow = d.inbound.filter((x) => x.late || (x.expected && String(x.expected).slice(0, 10) <= t)).length;
   return (
     <>
-      {ro ? null : head}
       <div className="page-body">
-        <div className="home-acts">{[
-          { t: 'Pack & dispatch', s: 'PRNs ready to go out', icon: 'truck', pri: true, n: ready.length, go: () => nav('/store/dispatch') },
-          { t: 'Receive', s: 'Orders due from suppliers', icon: 'down', n: d.inbound.length, go: () => nav('/grns') },
-          { t: 'Stock audit', s: 'Count the shelves', icon: 'check', go: () => nav('/store/audit') }].map(act)}</div>
+        {ro ? null : (
+          <section className="hello" aria-label="Today at the store">
+            <div>
+              <span className="when"><i />{when}</span>
+              <h1>{hello}</h1>
+              <p>
+                <b>{plural(ready.length, 'PRN')}</b> ready to pack, <b>{waits.length}</b> waiting for stock, <b>{d.road.length}</b> on the road
+                {dueNow ? <> and <b>{plural(dueNow, 'delivery', 'deliveries')}</b> due from suppliers</> : null}.
+              </p>
+              <div className="acts">
+                <Btn kind="pri" icon="truck" onClick={() => nav('/store/dispatch')}>Pack & dispatch</Btn>
+                <Btn icon="down" onClick={() => nav('/grns')}>Receive a delivery</Btn>
+                <Btn icon="check" onClick={() => nav('/store/audit')}>Count the shelves</Btn>
+              </div>
+            </div>
+            <div className="today">
+              <button type="button" onClick={() => nav('/store/dispatch')}><b>{ready.length}</b><small>Ready to pack</small></button>
+              <button type="button" onClick={() => nav('/challans')}><b>{d.road.length + d.part.length}</b><small>Challans not received in full</small></button>
+              <button type="button" onClick={() => nav('/grns')}><b>{d.inbound.length}</b><small>Orders coming in</small></button>
+            </div>
+          </section>
+        )}
         <section className="board">
           <header className="board-h"><h3>Going out</h3><span className="muted">What the store still has to send, and what is on the road. Once the site receives it, it leaves the board.</span><span className="sp" /><Btn kind="sm" onClick={() => nav('/store/fulfil')}>PRNs to fulfil</Btn></header>
           <div className="lanes">
