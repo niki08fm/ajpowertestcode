@@ -17,7 +17,7 @@ Skills used (vendored in `.claude/skills/`, licences alongside):
 | Site | not started |
 | Store | not started |
 | Procure | not started |
-| Planning | audited 1 Nov 2026, about 35% vibe-coded, 15 findings ([planning.md](planning.md)) |
+| Planning | audited 1 Nov 2026 (about 35%); 14 of 15 findings fixed, now about 20% ([planning.md](planning.md)) |
 | Billing | not started |
 | Management / GM | not started |
 | Approvals | not started |

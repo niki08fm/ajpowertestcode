@@ -86,7 +86,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
     <Modal
       full
       title={`Amend ${data.docNo}`}
-      sub={`${data.site.name} · against ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
+      sub={`${data.site.name}, against ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
       onClose={onClose}
       footer={<>
         <span style={{ color: 'var(--muted)', fontSize: 12.5, marginRight: 'auto' }}>
@@ -142,9 +142,9 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                       <td>
                         <b>{w.description}</b>
                         <small>
-                          Work order line · {plural(w.item_count, 'item')}
+                          Work order line, {plural(w.item_count, 'item')}
                           {Number(w.var_qty) !== 0
-                            && ` · contracted ${qtyRa(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
+                            && `; contracted ${qtyRa(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
                         </small>
                       </td>
                       <td>{w.uom}</td>
@@ -291,8 +291,8 @@ export function BoqHistory({ boqId, onClose }) {
   return (
     <Modal
       full
-      title={`History · ${data.docNo}`}
-      sub={`${data.site.name} · every edit, approval and amendment, newest first. Nothing is overwritten.`}
+      title={`History: ${data.docNo}`}
+      sub={`${data.site.name}. Every edit, approval and amendment, newest first. Nothing is overwritten.`}
       onClose={onClose}
       footer={<button className="btn" onClick={onClose}>Close</button>}
     >
@@ -313,7 +313,7 @@ export function BoqHistory({ boqId, onClose }) {
               <div style={{ minWidth: 0 }}>
                 <div className="h1"><b>{e.action}</b><time>{when(e.created_at)}</time></div>
                 {e.detail && <div className="d">{e.detail}</div>}
-                <div className="by">{e.by_name || 'System'} · {e.kind === 'amend' ? 'AMENDMENT' : e.kind === 'approval' ? 'APPROVAL' : 'BOQ EDIT'}</div>
+                <div className="by">{e.by_name || 'System'}, {e.kind === 'amend' ? 'amendment' : e.kind === 'approval' ? 'approval' : 'BOQ edit'}</div>
               </div>
             </div>
           ))}
@@ -323,7 +323,7 @@ export function BoqHistory({ boqId, onClose }) {
 
       {tab === 'amendments' && (
         (amendments || []).length ? (amendments.map((a) => (
-          <Card key={a.id} title={`Amended ${dmy(a.at)}`} sub={`${a.by || 'someone'} · ${a.reason}`}>
+          <Card key={a.id} title={`Amended ${dmy(a.at)}`} sub={`${a.by || 'Someone'}: ${a.reason}`}>
             <div className="tw">
               <table>
                 <thead>
@@ -340,7 +340,7 @@ export function BoqHistory({ boqId, onClose }) {
                       <td className="sn">{l.sno}</td>
                       <td>{l.kind === 'WO_LINE'
                         ? <b>{l.description}</b>
-                        : <>{l.itemName}<small><Code>{l.itemCode}</Code> · recorded before amendments moved to the work order line</small></>}
+                        : <>{l.itemName}<small><Code>{l.itemCode}</Code>, recorded before amendments moved to the work order line</small></>}
                       </td>
                       <td>{l.uom || ''}</td>
                       <td className="rt mono">{l.from != null ? qty(l.from) : '—'}</td>
@@ -395,7 +395,7 @@ export function BoqHistory({ boqId, onClose }) {
                           <>
                             <StageTag stage={i.stage} />
                             <small>{Number(i.to_deliver_qty) > 0
-                              ? `${qty(i.at_site_qty)} of ${qty(i.indented_qty)} at site · ${qty(i.to_deliver_qty)} pending`
+                              ? `${qty(i.at_site_qty)} of ${qty(i.indented_qty)} at site, ${qty(i.to_deliver_qty)} pending`
                               : 'Everything asked for is at site'}</small>
                           </>
                         ) : <span style={{ color: 'var(--faint)' }}>—</span>}

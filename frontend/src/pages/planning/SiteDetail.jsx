@@ -16,10 +16,11 @@ import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 
 const STAGE = {
-  NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
+  NOWO: ['No work order yet', 'neutral'], NOBOQ: ['No BOQ yet', 'attention'],
   DRAFT: ['BOQ being prepared', 'attention'], RETURNED: ['BOQ sent back', 'stopped'],
   SUBMITTED: ['BOQ with approval', 'info'], LOCKED: ['Material moving', 'done'], AMEND: ['BOQ amendment due', 'stopped'],
 };
+const STEP_TONE = { done: 'var(--g)', now: 'var(--brand)', bad: 'var(--red)' };
 const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
 /**
@@ -59,20 +60,20 @@ export default function SiteDetail() {
     { t: 'Indented', c: 'var(--c2)', p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
     { t: 'Received at site', c: 'var(--c3)', p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
     { t: 'Consumed', c: 'var(--c4)', p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
-    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)} · against what was indented` : 'against what was indented', bar: o.pct.billed },
+    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)}, against what was indented` : 'against what was indented', bar: o.pct.billed },
   ];
   const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
   const ap = o.approval; const back = ap?.returned;
   const steps = [
     { t: 'Work order', c: 'var(--c1)', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
-      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ' · can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
+      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ', can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
       bar: wo ? 100 : o.draft ? 40 : 0, tone: wo ? 'done' : 'now' },
     { t: 'BOQ prepared', c: 'var(--c2)', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
-      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ' · sent back' : status === 'DRAFT' ? ' · draft' : ''}` : 'items and estimate for each line',
+      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ', sent back' : status === 'DRAFT' ? ' (draft)' : ''}` : 'items and estimate for each line',
       bar: wo ? pct(ready, n) : 0, tone: status === 'SUBMITTED' ? 'done' : wo ? 'now' : '' },
     { t: 'Approval', c: 'var(--c3)', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
-      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} · ${D(back.at)}` : '') : 'GM first, then Management',
+      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} on ${D(back.at)}` : '') : 'GM first, then Management',
       bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
     { t: 'Live', c: 'var(--brand)', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
   ];
@@ -111,15 +112,19 @@ export default function SiteDetail() {
           </div>
         ) : (
           <>
-            <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-              {steps.map((st, i) => (
-                <div key={i} className="fl" role="listitem">
-                  <span className="t"><i style={{ background: st.tone === 'bad' ? 'var(--red)' : st.c }} />{`Step ${i + 1} · ${st.t}`}</span>
-                  <span className="p" style={{ fontSize: '24px', color: st.tone === 'bad' ? 'var(--st-stop)' : '' }}>{st.p}</span>
-                  <span className="s">{st.s}</span>
-                  <span className="bar"><i style={{ width: `${st.bar}%`, background: st.c }} /></span>
-                </div>
-              ))}
+            <div className="flow setup" role="list" aria-label="Setting up the site">
+              {steps.map((st, i) => {
+                // one colour language with the rest of the app: done green, current brand, sent back red
+                const c = STEP_TONE[st.tone] || 'var(--line)';
+                return (
+                  <div key={i} className={`fl ${st.tone || 'todo'}`} role="listitem" aria-current={st.tone === 'now' ? 'step' : undefined}>
+                    <span className="t"><i style={{ background: c }} />{`Step ${i + 1}: ${st.t}`}</span>
+                    <span className="p">{st.p}</span>
+                    <span className="s">{st.s}</span>
+                    <span className="bar"><i style={{ width: `${st.bar}%`, background: c }} /></span>
+                  </div>
+                );
+              })}
             </div>
             <Banner tone={o.stage === 'RETURNED' ? 'bad' : 'info'}><b>Next:</b> {next}{back && back.note ? <> <span>“{back.note}”</span></> : null}</Banner>
           </>
@@ -135,14 +140,14 @@ export default function SiteDetail() {
         <div>
           <Card title="Site details">
             <dl className="dl two">
-              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`their WO ${wo?.clientWoNo || '—'} · ours ${wo?.docNo || '—'}`}</small></dd>
+              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`Their WO ${wo?.clientWoNo || '—'}, ours ${wo?.docNo || '—'}`}</small></dd>
               <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
               {x.billingAddress ? <><dt>Billing address</dt><dd>{x.billingAddress}</dd></> : null}
               <dt>Dates</dt>
               <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
                 {total ? <>
                   <span className="bar" style={{ margin: '6px 0 2px' }}><i style={{ width: `${pct(gone, total)}%` }} /></span>
-                  <small>{String(x.startDate).slice(0, 10) > today ? `starts in ${days(today, x.startDate)} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
+                  <small>{String(x.startDate).slice(0, 10) > today ? `starts in ${days(today, x.startDate)} days` : `Day ${gone} of ${total} (${pct(gone, total)}% of the time gone)`}</small>
                 </> : null}
               </dd>
               {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{`${n} work-order lines`}</small></dd></> : null}
@@ -160,7 +165,7 @@ export default function SiteDetail() {
       </div>
 
       {sheet === 'wo' && (
-        <Modal full title={`Work order · ${x.name}`} sub={`${wo.clientWoNo || wo.docNo} · the client’s lines`} onClose={() => setSheet(null)}
+        <Modal full title={`Work order: ${x.name}`} sub={`${wo.clientWoNo || wo.docNo}: the client’s lines`} onClose={() => setSheet(null)}
           footer={<><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} /><span className="sp" /><Btn onClick={() => setSheet(null)}>Close</Btn></>}>
           <WorkOrderLines siteId={x.id} onChanged={refresh} />
         </Modal>
@@ -172,7 +177,7 @@ export default function SiteDetail() {
       {sheet === 'amendSheet' && b && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
       {sheet === 'boqlog' && b && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
       {sheet === 'boqlog' && !b && (
-        <Modal title={`BOQ change log · ${x.name}`} onClose={() => setSheet(null)}><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></Modal>
+        <Modal title={`BOQ change log: ${x.name}`} onClose={() => setSheet(null)}><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></Modal>
       )}
       {sheet === 'prn' && <PrnsSheet site={x} plan={plan} onClose={() => setSheet(null)} />}
       {sheet === 'amend' && <AmendmentsSheet site={x} boqId={b?.id} onClose={() => setSheet(null)} />}
@@ -197,7 +202,7 @@ function PrnsSheet({ site, plan, onClose }) {
     if (p.status === 'SUBMITTED') return [`With ${p.waiting_on === 'PM' ? p.pm_name || 'the PM' : p.waiting_on === 'GM' ? p.gm_name || 'the GM' : 'Management'}`, 'neutral'];
     if (p.status === 'RETURNED') return ['Sent back', 'stopped'];
     const n = got(p);
-    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved · nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
+    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved, nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
   };
   const rows = all.filter(pick).map((p) => ({
     id: p.doc_no, by: p.raised_by_name, raised: D(p.indent_date || p.created_at), _s_raised: String(p.indent_date || p.created_at).slice(0, 10),
@@ -207,7 +212,7 @@ function PrnsSheet({ site, plan, onClose }) {
     onClick: () => nav(`/indents/${p.id}`),
   }));
   return (
-    <Modal full title={`PRNs · ${site.name}`} onClose={onClose}
+    <Modal full title={`PRNs: ${site.name}`} onClose={onClose}
       sub={plan ? 'Where each PRN stands: needed by, and how much has arrived. Click one to open it.' : 'Every PRN raised for this site. Click one to open it.'}>
       <Chips items={kinds.map(([k, l, fn]) => ({ label: l, n: all.filter(fn).length, on: f === k, go: () => setF(k) }))} />
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the PRNs" /> : (
@@ -227,14 +232,14 @@ function AmendmentsSheet({ site, boqId, onClose }) {
   const r = useApi(boqId ? `/boq/${boqId}/amendments` : null, [boqId]);
   const list = r.data || [];
   return (
-    <Modal full title={`Amendments · ${site.name}`} sub="Every change to the BOQ after it was approved, before → after" onClose={onClose}>
+    <Modal full title={`Amendments: ${site.name}`} sub="Every change to the BOQ after it was approved, before → after" onClose={onClose}>
       {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty>
         : r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the amendments" />
           : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was approved.</Empty></Card>
             : list.map((a) => (
-              <Card key={a.id} title={a.reason} sub={`${a.by || '—'} · ${D(a.at, true)}`} flush>
+              <Card key={a.id} title={a.reason} sub={`${a.by || '—'}, ${D(a.at, true)}`} flush>
                 <DataTable minw={640} rows={a.lines.map((l, i) => ({
-                  line: l.kind === 'WO_LINE' ? `Line ${l.sno} · ${l.description}` : `${l.itemCode} · ${l.itemName}`,
+                  line: l.kind === 'WO_LINE' ? `Line ${l.sno}: ${l.description}` : `${l.itemCode} · ${l.itemName}`,
                   from: l.from != null ? `${num(l.from)} ${l.uom || ''}` : '—', to: l.to != null ? `${num(l.to)} ${l.uom || ''}` : '—',
                   by: `+${num(l.qty)}`, _key: i,
                 }))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
@@ -252,7 +257,7 @@ function ActivitySheet({ site, onClose }) {
     note: l.note ? `“${l.note}”` : '', by: l.by || 'System', _key: l.id,
   }));
   return (
-    <Modal full title={`Activity log · ${site.name}`} sub="Everything that happened on this site, newest first. Read-only." onClose={onClose}>
+    <Modal full title={`Activity log: ${site.name}`} sub="Everything that happened on this site, newest first. Read-only." onClose={onClose}>
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the log" /> : (
         <div className="card">
           <DataTable filters={['area']} minw={760} empty="Nothing has happened on this site yet." rows={rows} cols={[

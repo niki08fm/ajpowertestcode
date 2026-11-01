@@ -40,7 +40,7 @@ export default function Stores() {
 
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Stores" sub="The central store and the site stores." />
+      <PageHead title="Stores" sub="The central store and the site stores." />
       <div className="page-body">
         {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' })}>New store</Btn></div> : null}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the stores" /> : (

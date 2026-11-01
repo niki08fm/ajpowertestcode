@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useApp, PageHead } from '../../App';
-import { api, canWrite } from '../../api';
+import { api, canWrite, money as inr } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 
 const SEES_RATE = ['Management', 'General Manager', 'Store', 'Procurement'];
-const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
 
 /**
  * The item master (design/prototype: SCR.Items): every item we stock and
@@ -22,10 +21,12 @@ export default function Items() {
   const [f, setF] = useState(null);
   const money = SEES_RATE.includes(user.department);
   const can = canWrite('/items');
+  // HSN is shown once the master carries it; a column of dashes says nothing
+  const anyHsn = (r.data || []).some((i) => i.hsn);
   const cols = [
-    { k: 'c', label: 'Code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'cat', label: 'Category' },
-    { k: 'u', label: 'Unit' }, { k: 'ty', label: 'Type' }, { k: 'g', label: 'GST', al: 'r' }, { k: 'h', label: 'HSN' },
-  ].concat(money ? [{ k: 'r', label: 'Store rate', al: 'r' }] : []);
+    { k: 'c', label: 'Code', kind: 'code', nw: true }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'cat', label: 'Category' },
+    { k: 'u', label: 'Unit' }, { k: 'ty', label: 'Type' }, { k: 'g', label: 'GST', al: 'r' },
+  ].concat(anyHsn ? [{ k: 'h', label: 'HSN', kind: 'code' }] : [], money ? [{ k: 'r', label: 'Store rate', al: 'r', nw: true }] : []);
   const rows = (r.data || []).map((i) => ({
     c: i.code, n: i.name, mk: i.makes.join(', '), cat: i.category?.name || '—', u: i.uom,
     ty: i.type === 'CONSUMABLE' ? 'Consumable' : 'Billable', g: `${Number(i.gstRate ?? 18)}%`, h: i.hsn || '—',
@@ -33,13 +34,13 @@ export default function Items() {
   }));
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Item master" sub="Every item we stock and buy." />
+      <PageHead title="Item master" sub="Every item we stock and buy." />
       <div className="page-body">
         {can
           ? <div><Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn></div>
           : <Banner tone="info">Planning and the Store keep the item master. Ask them to add an item you need.</Banner>}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the item master" /> : (
-          <Card flush foot="One item, one code — the duplicate check lives here.">
+          <Card flush foot="One item, one code. A name already in the master is refused when an item is added.">
             <DataTable cols={cols} rows={rows} minw={760} />
           </Card>
         )}

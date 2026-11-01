@@ -125,7 +125,7 @@ export default function PlanningDesk() {
         {amends.length > 0 && <div className="need-list">{amends.map((r) => (
           <div key={r.s.id} className="need">
             <i className="r" />
-            <span className="t"><b>Amendment due on {r.s.name}</b><span>{r.s.code} · {r.s.client?.name || ''} · {describe(r.s, r.boq).label}</span></span>
+            <span className="t"><b>Amendment due on {r.s.name}</b><span>{[r.s.code, r.s.client?.name].filter(Boolean).join(', ')}. {describe(r.s, r.boq).label}</span></span>
             <span className="a"><button type="button" className="btn sm" onClick={() => act(r)}>{ACT[r.k]}</button></span>
           </div>
         ))}</div>}
@@ -148,7 +148,7 @@ export default function PlanningDesk() {
       return (
         <MiniList title="Issues for Planning" sub={iss.length ? 'Worked out live from the documents' : ''} empty="No open issues"
           rows={iss.map((n) => ({
-            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'} · ${n.site.name}`, r: n.age,
+            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'}: ${n.site.name}`, r: n.age,
             tone: n.tone === 'r' ? 'bad' : '', go: () => act({ s: n.site, k: n.k }),
           }))} />
       );
@@ -199,7 +199,8 @@ function TrackRow({ r, onAct }) {
           </div>
         );
       })}
-      <button type="button" className={`go ${kind === 'bad' ? 'r' : ''}`} onClick={onAct}>{ACT[r.k]} →</button>
+      <span className={`now ${kind === 'bad' ? 'r' : ''}`}>{kind === 'done' ? 'Ready for PRNs' : `${STEPS[idx]}: ${text}`}</span>
+      <button type="button" className={`btn sm go ${kind === 'bad' ? 'bad' : ''}`} onClick={onAct}>{ACT[r.k]}</button>
     </div>
   );
 }

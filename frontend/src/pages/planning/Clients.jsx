@@ -7,27 +7,28 @@ import DataTable from '../../components/DataTable';
 
 /**
  * Clients (design/prototype: SCR.Clients). Who gives us work orders, in
- * the branch picked at the top. A client's branch can be corrected right
- * in the table until it has its first site; the server refuses it after.
+ * the branch picked at the top. A client's branch can be corrected from
+ * its row (Change) until it has its first site; the server refuses it after.
  */
 export default function Clients() {
   const { branches, branchId, board } = useApp();
   const toast = useToast();
   const r = useApi('/masters/clients', []);
   const [f, setF] = useState(null);
+  const [moving, setMoving] = useState(null);   // the client whose branch is being changed
   const plan = canWrite('/masters/clients');
   const br = branchId || null;
   const brName = branches.find((b) => b.id === br)?.name;
   const sitesOf = (cid) => (board.sites || []).filter((s) => String(s.client?.id) === String(cid)).map((s) => s.name);
 
   const move = async (c, to) => {
-    try { await api.patch(`/masters/clients/${c.id}`, { branchId: Number(to) }); toast(`${c.name} moved to ${branches.find((b) => b.id === Number(to))?.name}.`, 'ok'); r.reload(); }
+    try { await api.patch(`/masters/clients/${c.id}`, { branchId: Number(to) }); toast(`${c.name} moved to ${branches.find((b) => b.id === Number(to))?.name}.`, 'ok'); setMoving(null); r.reload(); }
     catch (e) { toast(e.message, 'bad'); }
   };
   const rows = (r.data || []).filter((c) => !br || c.branch_id === br).map((c) => {
     const names = sitesOf(c.id);
     return {
-      n: c.name, who: [c.contact_name, c.contact_phone].filter(Boolean).join(' · '), _b: c.branch_id, _bn: c.branch_name,
+      n: c.name, who: [c.contact_name, c.contact_phone].filter(Boolean).join(', '), _b: c.branch_id, _bn: c.branch_name,
       _used: Number(c.site_count) > 0, p: names.join(', ') || (Number(c.site_count) ? `${c.site_count} site${Number(c.site_count) === 1 ? '' : 's'}` : 'No site yet'),
       g: c.gstin || '—', a: c.address || '—', _key: c.id, _c: c,
     };
@@ -35,18 +36,21 @@ export default function Clients() {
 
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Clients" sub="Who gives us work orders." />
+      <PageHead title="Clients" sub="Who gives us work orders." />
       <div className="page-body">
         {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(br || branches[0]?.id || ''), gstin: '', contact: '', phone: '', address: '' })}>Add a client</Btn></div> : null}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the clients" /> : (
-          <Card flush foot={`Who the work is for. One client belongs to one branch${br ? ` — showing ${brName}; choose All branches at the top to see every client.` : '.'} The branch can be corrected until the client has its first site.`}>
+          <Card flush foot={`One client belongs to one branch${br ? ` (showing ${brName}; choose All branches at the top to see every client)` : ''}. The branch can be changed until the client has its first site.`}>
             <DataTable minw={760} rows={rows} cols={[
               { k: 'n', label: 'Client', sub: 'who' },
-              { k: 'b', label: 'Branch', render: (x) => (plan && !x._used
-                ? <select className="inp" style={{ width: '140px' }} value={x._b} aria-label={`Branch of ${x.n}`} onChange={(e) => move(x._c, e.target.value)}>
+              { k: 'b', label: 'Branch', render: (x) => (moving === x._key
+                ? <select className="inp tb-f" value={x._b} aria-label={`Branch of ${x.n}`} autoFocus
+                  onChange={(e) => move(x._c, e.target.value)} onBlur={() => setMoving(null)}>
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </select>
-                : x._bn) },
+                : <span className="cell-act">{x._bn}{plan && !x._used && (
+                  <button type="button" className="btn link" aria-label={`Change the branch of ${x.n}`} onClick={(e) => { e.stopPropagation(); setMoving(x._key); }}>Change</button>
+                )}</span>) },
               { k: 'p', label: 'Sites' }, { k: 'g', label: 'GSTIN', kind: 'code' }, { k: 'a', label: 'Address' },
             ]} />
           </Card>

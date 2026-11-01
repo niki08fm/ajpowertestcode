@@ -41,3 +41,47 @@ a.nav-item { text-decoration: none; }
 .ro-desk > .page-body, .ro-desk .page-body { padding: 0; max-width: none; }
 .ro-desk .lcard, .ro-desk .mi, .ro-desk .tile, .ro-desk .brow, .ro-desk tr.go, .ro-desk a, .ro-desk .track-row .go { pointer-events: none; }
 .ro-desk .track-row .go { visibility: hidden; }
+
+/* ---- UI audit, Planning (docs/ui-audit/planning.md) ---------------------------------------- */
+/* Tables: codes, names and dates stay on one line; a column marked nw never breaks */
+table.t td.nw, table.t .code { white-space: nowrap; }
+/* Table toolbar: count, Sort, Group, Columns and Copy travel together, right-aligned, on every list */
+.tb-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.tb-s { flex: 1 1 200px; max-width: 260px; }
+.tb-f { max-width: 150px; text-overflow: ellipsis; }
+/* a value with a small action beside it (a client's branch and Change) */
+.cell-act { display: inline-flex; align-items: baseline; gap: 10px; }
+/* a select inside a field's label row keeps the input's size, not the label's */
+.field > span.gap { font-size: inherit; color: inherit; }
+/* BOQ sheet: one line of where the sheet stands, and the agreed rule as a sentence */
+.sheet-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 4px 0 0; font-size: 14px; }
+.sheet-sum span:not(.tag) { color: var(--muted); }
+.sheet-rule { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+/* Site detail, before the BOQ is approved: the four steps in the app's status colours, at text size */
+.flow.setup { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.flow.setup .fl .p { font-family: var(--font-sans); font-size: 17px; }
+.flow.setup .fl.bad .p { color: var(--st-stop); }
+.flow.setup .fl.todo .p { color: var(--muted); font-weight: 500; }
+@media (max-width: 900px) { .flow.setup { grid-template-columns: 1fr 1fr; } }
+/* Planning home: the action on each site is a button, as in Needs you */
+.track-row .go.btn { justify-self: end; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 400; padding: 6px 11px; }
+/* a red button's border mixed in sRGB: mixed in oklch it drifts to purple */
+.btn.bad, .track-row .go.btn.bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--line)); }
+.track-row .now { display: none; }
+.track-row .who small { display: block; max-width: 100%; }  /* a long client name ends in … instead of running into the road */
+@media (max-width: 700px) {
+  /* a phone has no room for five stages side by side: each site is its name, where it is, and its action */
+  .track-scroll { padding: 0 16px; max-height: none; }
+  .track { min-width: 0; }
+  .track-row.head, .track-row .cell, .track-card .legend { display: none; }
+  .track-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who go" "now go"; column-gap: 12px; row-gap: 2px; padding: 12px 0; min-height: 0; }
+  .track-row .who { grid-area: who; padding-right: 0; }
+  .track-row .now { display: block; grid-area: now; font-size: 12.5px; font-weight: 600; color: var(--brand-ink); }
+  .track-row .now.r { color: var(--st-stop); }
+  .track-row .go.btn { grid-area: go; align-self: center; }
+  .track-head .ready { text-align: left; }
+  /* Needs you: the text takes the width; the age and the button go under it */
+  .needs .need { grid-template-columns: 10px minmax(0, 1fr); row-gap: 8px; padding: 12px 16px; }
+  .needs .need .a { grid-column: 2; justify-content: space-between; }
+  .needs .card-h { flex-wrap: wrap; }
+}
