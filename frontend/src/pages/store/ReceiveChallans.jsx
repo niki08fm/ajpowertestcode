@@ -46,13 +46,11 @@ export function StoreReceive() {
       <div className="page-body">
         <Chips items={[{ label: 'To receive', n: due.length, on: tab === 'due', go: () => setTab('due') }, { label: 'Received', n: got.length, on: tab === 'done', go: () => setTab('done') }]} />
         {tab === 'due' ? (
-          <Card title="Orders to receive" sub="Only orders delivering to the central store; an order straight to a site is received by that site." flush>
-            <DataTable minw={640} empty="Nothing due at the store."
-              rows={due.map((x) => { const late = x.expected_date ? daysSince(String(x.expected_date).slice(0, 10)) : 0;
-                return { id: x.doc_no, sup: x.supplier_name, what: left.get(x.po_id) || '—', due: x.expected_date ? D(x.expected_date) : '—', late: late > 0 ? `${late} days late` : '', dueTone: late > 0 ? 'bad' : '', _po: x.po_id, _key: x.po_id }; })}
-              cols={[{ k: 'id', label: 'Order', kind: 'code', sub: 'sup' }, { k: 'what', label: 'Still to come' }, { k: 'due', label: 'Due', sub: 'late' },
-                { k: 'x', label: '', render: (row) => <Btn kind="sm pri" onClick={() => setRcv(row._po)}>Receive</Btn> }]} />
-          </Card>
+          due.length ? (
+            <div className="wcards" aria-label="Orders to receive">
+              {due.map((x, i) => <OrderCard key={x.po_id} x={x} i={i} still={left.get(x.po_id)} onReceive={() => setRcv(x.po_id)} />)}
+            </div>
+          ) : <div className="empty"><b>Nothing due at the store</b>An order straight to a site is received by that site.</div>
         ) : (
           <Card title="Received at the store" sub="Newest first. Each GRN downloads on its own; the GRN book under Reports has them all." flush>
             <DataTable minw={700}
@@ -64,6 +62,49 @@ export function StoreReceive() {
       </div>
       {rcv ? <ReceiveGrn poId={rcv} at={store.name} atSiteId={store.id} onClose={() => setRcv(null)} onDone={() => { setRcv(null); r.reload(); done.reload(); still.reload(); }} /> : null}
     </>
+  );
+}
+
+/**
+ * One order coming to the store, as a card: who, which order, how late,
+ * where it stands (ordered, on the way, part in), what is still to come
+ * and how much has arrived, with Receive.
+ */
+const PO_STEPS = ['Ordered', 'On the way', 'Part in', 'Received'];
+function OrderCard({ x, i, still, onReceive }) {
+  // days until it is due: negative once it is late
+  const until = x.expected_date ? Math.round((new Date(`${String(x.expected_date).slice(0, 10)}T00:00:00`) - new Date(new Date().toDateString())) / 864e5) : null;
+  const late = until != null && until < 0 ? -until : 0;
+  const ordered = Number(x.ordered_qty) || 0; const got = Number(x.received_qty) || 0;
+  const at = got > 0 ? 2 : until != null && until <= 1 ? 1 : 0;
+  const initials = String(x.supplier_name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  const chip = late > 0 ? <span className="tag bad">{`${late} ${late === 1 ? 'day' : 'days'} late`}</span>
+    : until === 0 ? <span className="tag warn">Due today</span>
+      : x.expected_date ? <span className="tag info">{`Due ${D(x.expected_date)}`}</span> : <span className="tag">No date given</span>;
+  return (
+    <article className="wcard" style={{ '--i': i }}>
+      <div className="wcard-h">
+        <div className={`sq ${late > 0 ? 'red' : 'blue'}`}>{initials}</div>
+        <div className="who"><b>{x.supplier_name}</b><small><span className="code">{x.doc_no}</span>{x.po_date ? `, ordered ${D(x.po_date)}` : ''}</small></div>
+        {chip}
+      </div>
+      <div className="wsteps">
+        {PO_STEPS.map((l, n) => <div key={l} className={`s ${n < at ? 'done' : n === at ? 'now' : ''}`}><span className="d" />{l}</div>)}
+      </div>
+      <div className="wlines">
+        {(still ? still.split(', ') : ['Lines load with the order']).map((s) => <div key={s} className="wline" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}><span className="n">{s}</span></div>)}
+      </div>
+      <div className="wmeta">
+        <div><div className="lbl2">Received <b>{`${got.toLocaleString('en-IN')} of ${ordered.toLocaleString('en-IN')}`}</b></div>
+          <span className="bar"><i style={{ width: `${ordered ? Math.min(100, (got / ordered) * 100) : 0}%` }} /></span></div>
+        <div><div className="lbl2">Due <b>{x.expected_date ? D(x.expected_date) : '—'}</b></div>
+          <span className="bar"><i style={{ width: `${late > 0 || until == null ? 100 : Math.max(10, 100 - until * 10)}%`, background: late > 0 ? 'var(--red)' : undefined }} /></span></div>
+      </div>
+      <div className="wcard-f">
+        <span className="sum">Order value<b>{x.po_value != null ? `₹${Math.round(Number(x.po_value)).toLocaleString('en-IN')}` : '—'}</b></span>
+        <Btn kind="sm pri" icon="down" onClick={onReceive}>Receive</Btn>
+      </div>
+    </article>
   );
 }
 
