@@ -7,6 +7,7 @@ import { Btn, Card, Tag, Empty, Field, Inp, Sel, Avatar } from '../../components
 import DataTable from '../../components/DataTable';
 import { PhotoPick } from '../../components/Photos';
 import { Icon } from '../../components/icons';
+import Success from '../../components/Success';
 import { D, num, todayIso } from '../../lib/fmt';
 import { useStoreQs, plural, q, clean, r3, DcPapers } from './common';
 
@@ -90,17 +91,16 @@ function PackForm({ siteId, store, lines }) {
       <>
         {head}
         <div className="page-body">
-          <div className="pack-done">
-            <div className="pd-ic"><Icon name="check" size={34} /></div>
-            <h2>{done.dc ? `${done.dc.docNo} is on its way to ${site}` : 'Shortfall reported'}</h2>
-            <p className="muted">{done.dc ? `${plural(done.dc.lines, 'item')} · vehicle ${done.dc.vehicle}. The site acknowledges it when it arrives.` : 'Nothing went out on a challan.'}{done.dm ? ` ${done.dm.docNo} is with Procurement to check, then Management.` : ''}</p>
-            <div className="gap" style={{ justifyContent: 'center' }}>
-              {done.dc ? <DcPapers id={done.dc.id} kind="pri" label="Challan papers" /> : null}
-              {done.dc ? <Btn onClick={() => nav(`/challans/${done.dc.id}`)}>Open the challan</Btn> : null}
-              {done.dm ? <Btn onClick={() => nav(`/store/losses/${done.dm.id}`)}>{`Open ${done.dm.docNo}`}</Btn> : null}
-              <Btn onClick={() => nav('/store/dispatch')}>Pack for another site</Btn>
-            </div>
-          </div>
+          <Success title={done.dc ? `${done.dc.docNo} is on its way to ${site}` : 'Shortfall reported'}
+            lead={done.dc ? 'The site signs for it when it arrives. Download the challan papers for the driver.' : 'Nothing went out on a challan.'}
+            facts={[...(done.dc ? [['Challan', done.dc.docNo], ['Items', done.dc.lines], ['Vehicle', done.dc.vehicle || '—']] : []), ...(done.dm ? [['Damage & missing', done.dm.docNo]] : [])]}
+            steps={done.dc ? ['Packed', 'On the road', 'Received at site'] : null} at={1}
+            actions={<>
+              {done.dc ? <DcPapers id={done.dc.id} kind="pri" label="Download the challan" /> : null}
+              {done.dc ? <Btn icon="receipt" onClick={() => nav(`/challans/${done.dc.id}`)}>Open the challan</Btn> : null}
+              {done.dm ? <Btn icon="alert" onClick={() => nav(`/store/losses/${done.dm.id}`)}>{`Open ${done.dm.docNo}`}</Btn> : null}
+              <Btn icon="truck" onClick={() => nav('/store/dispatch')}>Pack for another site</Btn>
+            </>} />
         </div>
       </>
     );

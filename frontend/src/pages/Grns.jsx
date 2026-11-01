@@ -7,6 +7,7 @@ import {
   DateField, DocHead, NextStep,
 } from '../components/ui';
 import { Icon } from '../components/icons';
+import Success from '../components/Success';
 
 /**
  * Goods receipt notes.
@@ -94,22 +95,27 @@ export function ReceiveGrn({ poId, at, atSiteId, onClose, onDone }) {
   if (loading) return <Modal wide title="Receive from supplier" onClose={onClose}><Loading what="the purchase order" /></Modal>;
 
   if (done) {
+    const full = done.poState === 'RECEIVED';
+    const grnPaper = async () => {
+      try {
+        const g = await api.get(`/grns/${done.id}`);
+        const { grnPdf } = await import('../lib/docFiles');
+        const { saveFile } = await import('../lib/reportFiles');
+        const res = await saveFile(`Goods receipt note ${done.docNo.replace(/\//g, '-')}.pdf`, grnPdf(g));
+        if (res === 'saved') toast(`${done.docNo} downloaded.`, 'ok');
+      } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
+    };
     return (
-      <Modal title={`${done.docNo} created`} onClose={() => onDone(done)}
-        footer={<>
-          <button className="btn" onClick={() => onDone(done)}>Done</button>
-          <button className="btn pri" onClick={printForDriver}><Icon name="print" size={14} />Print receipt for the driver</button>
-        </>}>
-        <Banner kind="ok">
-          {qty(total)} received against {data.docNo} and recorded on <b>{done.docNo}</b>.{' '}
-          {done.poState === 'RECEIVED'
-            ? 'The purchase order is now received in full.'
-            : `${qty(done.pendingQty)} is still to come on this order — the next delivery gets its own GRN.`}
-        </Banner>
-        <p style={{ margin: 0, color: 'var(--muted)' }}>
-          Print the receipt and sign it with the driver: one copy stays with the store, one goes with him
-          as proof of what was handed over.
-        </p>
+      <Modal wide title="Received" onClose={() => onDone(done)}>
+        <Success title={`${done.docNo} created`}
+          lead={full ? `${data.docNo} is received in full and the stock is on the shelf.` : `${qty(done.pendingQty)} is still to come on ${data.docNo}; the next delivery gets its own GRN.`}
+          facts={[['Order', data.docNo], ['Supplier', data.supplier], ['Received now', qty(total)], ['Still to come', full ? 'Nothing' : qty(done.pendingQty)]]}
+          steps={['Ordered', 'Part in', 'Received in full']} at={full ? 3 : 1}
+          actions={<>
+            <button type="button" className="btn pri" onClick={printForDriver}><Icon name="print" size={14} />Print the receipt for the driver</button>
+            <button type="button" className="btn" onClick={grnPaper}><Icon name="down" size={14} />Download the GRN</button>
+            <button type="button" className="btn" onClick={() => onDone(done)}>Done</button>
+          </>} />
       </Modal>
     );
   }
