@@ -1,0 +1,6 @@
+AJ Power ERP API on :4000 (development)
+demo: approve PRN — POST /indents/2/decide: 409 {"error":{"code":"CONFLICT","message":"This PRN is approved, not waiting for approval"}}
+demo: approve PRN — POST /indents/2/decide: 409 {"error":{"code":"CONFLICT","message":"This PRN is approved, not waiting for approval"}}
+demo: sign PO/26-27/0001 — POST /purchase-orders/1/decide: 409 {"error":{"code":"CONFLICT","message":"This is not yours to approve at this level"}}
+demo: sign RA-1 — POST /bills/1/decide: 409 {"error":{"code":"CONFLICT","message":"This bill is raised, not waiting for approval"}}
+demo: done
