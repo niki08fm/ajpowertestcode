@@ -40,6 +40,10 @@ const APR = await client('Aparna Constructions');
 const itemsRes = await plan.get('/items?pageSize=40&type=BILLABLE').catch(() => ({ items: [] }));
 const items = (itemsRes.items || itemsRes || []).slice(0, 12);
 
+// Kokapet towers is the big one: 100 work-order lines, 5+ BOQ items each, with makes
+const { bigProject } = await import('./demo-big.mjs');
+const BIG = bigProject(await plan.get('/items/all'));
+
 const WO = [
   ['4 core 25 sqmm armoured cable, laid in trench', 'm', 1200, 452, 38],
   ['LT panel, 800A ACB incomer, 6 outgoings', 'nos', 2, 385000, 22000],
@@ -69,7 +73,7 @@ for (const p of PROJECTS) {
   if (!site || p.to === 'NOWO') continue;
   const wo = await step(`work order ${p.name}`, () => plan.post('/work-orders', {
     siteId: site.id, clientWoNo: `${p.k}/WO/26-27/01`, woDate: p.start,
-    lines: WO.map(([description, uom, qty, supplyRate, instRate]) => ({ description, uom, qty, supplyRate, instRate })),
+    lines: p.k === 'KOK' ? BIG.lines : WO.map(([description, uom, qty, supplyRate, instRate]) => ({ description, uom, qty, supplyRate, instRate })),
   }));
   if (!wo || p.to === 'NOBOQ' || !items.length) continue;
   const prep = await step(`BOQ ${p.name}`, () => plan.post('/boq/prepare', { workOrderId: wo.id }));
@@ -78,9 +82,10 @@ for (const p of PROJECTS) {
   const fill = p.to === 'DRAFT' ? boq.woLines.slice(0, 3) : boq.woLines;
   for (const [i, w] of fill.entries()) {
     const it = items[i % items.length];
-    await step(`BOQ line ${p.name} ${w.sno}`, () => plan.put(`/boq/${prep.boqId}/wo-line/${w.wo_line_id}`, {
-      estQty: Number(w.qty) || 1, items: [{ itemId: it.id, itemQty: 1 }],
-    }));
+    const big = p.k === 'KOK' ? BIG.boq[i] : null;
+    await step(`BOQ line ${p.name} ${w.sno}`, () => plan.put(`/boq/${prep.boqId}/wo-line/${w.wo_line_id}`, big
+      ? { estQty: Math.ceil((Number(w.qty) || 1) * big.estPct), items: big.items }
+      : { estQty: Number(w.qty) || 1, items: [{ itemId: it.id, itemQty: 1 }] }));
   }
   if (p.to === 'DRAFT') continue;
   await step(`submit ${p.name}`, () => plan.post(`/boq/${prep.boqId}/submit`, { overAllow: true, overPct: 10 }));
@@ -113,6 +118,11 @@ await step('central store', async () => {
   }
   const [[kok]] = await db.query(`SELECT s.id, b.id AS boq_id FROM sites s JOIN boqs b ON b.site_id = s.id WHERE s.name = 'Kokapet towers' AND b.status = 'LOCKED'`);
   const lines = await plan.get(`/indents/boq/${kok.boq_id}/lines`);
+  // the store holds some of what the big project uses, so it can send part of the first PRN
+  for (const l of lines.slice(0, 12)) {
+    await db.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on) VALUES (?, ?, ?, ?, 'OPENING', 'OPENING', 'OPENING/26-27', '2026-09-01')`,
+      [store.id, l.item_id, 60 + (l.item_id % 7) * 40, 100]);
+  }
   let site = null;
   for (const e of ['site1', 'site2']) { site = await step(`login ${e}`, () => login(`${e}@ajpower.test`)); if (!site) continue;
     const made = await step(`PRN by ${e}`, () => site.post('/indents', { siteId: kok.id, indentDate: new Date().toISOString().slice(0, 10), neededBy: '2026-11-20', send: true,

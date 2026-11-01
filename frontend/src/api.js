@@ -1,3 +1,5 @@
+import { PROTO, protoRequest, ProtoError } from './proto/mock';
+
 /**
  * The one place that talks to the API.
  *
@@ -49,6 +51,16 @@ async function request(path, { method = 'GET', body, raw } = {}) {
   if (method !== 'GET' && !path.startsWith('/auth/') && !canWrite(path)) {
     throw new ApiError(403, { error: { code: 'FORBIDDEN',
       message: 'Your login can only view this — the department that owns it does this step' } });
+  }
+  // the prototype answers from recorded data, with no server (src/proto/mock.js)
+  if (PROTO) {
+    try { return await protoRequest(path, { method, body, token }); } catch (e) {
+      if (e instanceof ProtoError) {
+        if (e.status === 401 && !path.startsWith('/auth/login')) { setToken(null); onSignedOut(); }
+        throw new ApiError(e.status, e.body);
+      }
+      throw e;
+    }
   }
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;

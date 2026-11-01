@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, setToken } from '../api';
+import { PROTO, protoLogins } from '../proto/mock';
 import {
   Banner, Field,
 } from '../components/ui';
@@ -73,8 +74,31 @@ export default function Login({ onSignedIn, ended }) {
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
           <p className="login-foot">Forgotten your password? Ask Management to reset it.</p>
+          {PROTO ? <ProtoLogins onPick={(e) => { setEmail(e); setPassword('prototype'); }} /> : null}
         </form>
       </main>
+    </div>
+  );
+}
+
+// who each demo login is, for the prototype's sign-in list
+const ROLE = {
+  'planning@ajpower.test': 'Planning', 'site1@ajpower.test': 'Site engineer', 'site2@ajpower.test': 'Site engineer 2',
+  'sitestore1@ajpower.test': 'Site store keeper', 'projectmanager@ajpower.test': 'Project Manager', 'store@ajpower.test': 'Central store',
+  'procurement@ajpower.test': 'Procurement', 'billing@ajpower.test': 'Billing', 'generalmanager@ajpower.test': 'General Manager',
+  'management1@ajpower.test': 'Management', 'management2@ajpower.test': 'Management 2',
+};
+
+/** The prototype: every demo login, one click to fill it in. Any password works. */
+function ProtoLogins({ onPick }) {
+  const [list, setList] = useState(null);
+  useEffect(() => { protoLogins().then(setList).catch(() => setList({ emails: [] })); }, []);
+  if (!list) return null;
+  return (
+    <div className="proto-logins">
+      <b>Prototype · demo data</b>
+      <span>Sign in as anyone. Nothing you change is saved.</span>
+      <div>{list.emails.map((e) => <button key={e} type="button" onClick={() => onPick(e)}>{ROLE[e] || e}</button>)}</div>
     </div>
   );
 }
