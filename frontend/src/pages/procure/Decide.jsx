@@ -12,7 +12,7 @@ const ctl = (id) => `ln-${String(id).replace(/\W/g, '')}`;
 /**
  * PRNs (design/prototype: SCR.Decide). Decide each approved PRN line —
  * the store sends it, or you buy it — and follow every decided PRN
- * until it is at site. Store requests are here too.
+ * until it is at site. Store indents are here too.
  */
 export default function Decide() {
   const nav = useNavigate();
@@ -25,7 +25,7 @@ export default function Decide() {
   const [busy, setBusy] = useState(false);
   const fold = useFold(find);
   const r = useApi(`/procure/prns${branchId ? `?branchId=${branchId}` : ''}`, [branchId]);
-  const head = <PageHead title="PRNs" sub="Decide each approved PRN line — the store sends it, or you buy it — and follow every decided PRN until it is at site. Store requests are here too." />;
+  const head = <PageHead title="PRNs" sub="Decide each approved PRN line — the store sends it, or you buy it — and follow every decided PRN until it is at site. Store indents are here too." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
   const { todo, sr, prog } = r.data;
@@ -121,13 +121,13 @@ export default function Decide() {
         <div className="st-tools"><SearchBox value={find} set={setFind} ph="Find a PRN, site or item" />{fold.btn(keys)}<span className="sp" style={{ flex: 1 }} />
           {todo.length > 1 && tab === 'todo' ? <Btn disabled={busy} onClick={() => act(() => api.post('/procure/prns/suggested', branchId ? { branchId } : {}))}>Use every suggestion</Btn> : null}
           <Btn icon="cart" onClick={() => nav('/procure/cart')}>Cart</Btn></div>
-        <Chips items={[chip('todo', 'To decide', todo.length), chip('sr', 'Store requests', srOpen || sr.length), chip('prog', 'Decided · on the way', prog.length)]} />
+        <Chips items={[chip('todo', 'To decide', todo.length), chip('sr', 'Store indents', srOpen || sr.length), chip('prog', 'Decided · on the way', prog.length)]} />
         {tab === 'todo' ? <Tip n="✓" title="For each line: the store sends it, or you buy it.">The suggestion takes free stock first, for the PRN needed soonest. Use it as it is, or decide line by line.</Tip> : null}
         {tab === 'prog' ? <Tip n="%" title="Everything decided, until it reaches the site.">Green is what the store sent from its own stock, blue is what was bought. Dark is at site; light is still on its way. A PRN leaves this list once all of it is at site.</Tip> : null}
         <div className="fp-list">
           {tab === 'todo' ? shown.map(todoCard) : tab === 'sr' ? shown.map(srCard) : shown.map(progCard)}
           {!shown.length ? (
-            <Card><Empty title={words.length ? `Nothing matches “${find}”` : tab === 'todo' ? 'Every approved PRN is decided' : tab === 'sr' ? 'No store requests' : 'Nothing on the way'}>
+            <Card><Empty title={words.length ? `Nothing matches “${find}”` : tab === 'todo' ? 'Every approved PRN is decided' : tab === 'sr' ? 'No store indents' : 'Nothing on the way'}>
               {tab === 'todo' ? 'New PRNs show here once their approval is done.' : tab === 'sr' ? 'When the store asks for stock it shows here.' : 'Decided PRNs show here until all of it is at site.'}</Empty></Card>
           ) : null}
         </div>

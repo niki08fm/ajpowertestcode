@@ -46,7 +46,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
-> **Note — Migrations**: 001–041. Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–041 add BOQ line makes, expense photos, the store's operations and the procurement cart.
+> **Note — Migrations**: 001–042. Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in the Tracker).
 
 ---
 
@@ -108,7 +108,7 @@ ajpowertestcode/
 │   │   ├── config/db.js         ← MySQL pool: many, one, run, tx
 │   │   ├── config/env.js        ← Env vars with defaults (auth flag, trialPassword, sessionDays)
 │   │   ├── db/
-│   │   │   ├── migrations/      ← 001–041 SQL migration files
+│   │   │   ├── migrations/      ← 001–042 SQL migration files
 │   │   │   ├── seeds/           ← 001_reference, 002_items
 │   │   │   ├── openingStock.js  ← One-time central store opening stock loader
 │   │   │   └── setup.js         ← Migration + seed runner (idempotent, --fresh flag)

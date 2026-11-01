@@ -111,7 +111,7 @@ export default function StoreHome() {
               <div className="need-list">{d.short.map((x) => (
                 <div key={x.itemId} className="need"><i className="r" />
                   <span className="t"><b>{x.name}</b><span>{`${q(Math.max(0, x.free), x.uom)} free · PRNs still need ${q(x.need, x.uom)}${x.order ? ` · ${q(x.order, x.uom)} on order` : ''}`}</span></span>
-                  <span className="a"><Btn kind="sm" onClick={() => nav(`/store/requests?item=${x.itemId}`)}>Request</Btn><Btn kind="sm" onClick={() => nav(`/stock/${x.itemId}`)}>Open</Btn></span></div>
+                  <span className="a"><Btn kind="sm" onClick={() => nav(`/store/requests?item=${x.itemId}`)}>Add to cart</Btn><Btn kind="sm" onClick={() => nav(`/stock/${x.itemId}`)}>Open</Btn></span></div>
               ))}</div>
             ) : <div className="empty" style={{ textAlign: 'left' }}>Nothing is short. Procurement watches this too.</div>}
           </div>

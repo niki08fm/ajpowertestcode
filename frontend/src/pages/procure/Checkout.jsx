@@ -213,7 +213,7 @@ function CheckoutBody({ data }) {
           <section className="ad-card store">
             <div className="ad-h"><span className="ic"><Icon name="store" size={20} /></span><span className="t"><b>{store?.name || 'Central store'}</b><small>{store?.location || ''}</small></span></div>
             <div className="ad-for"><span className="lbl">Gets</span>{whatFor(String(store?.id))}</div>
-            <small className="muted">Everything not sent straight to a site: store requests, extra stock, and the sites’ shares you keep at the store. The store receives it (GRN) and sends PRN material on to its site.</small>
+            <small className="muted">Everything not sent straight to a site: store indents, extra stock, and the sites’ shares you keep at the store. The store receives it (GRN) and sends PRN material on to its site.</small>
           </section>
         </div>
         <div className="card ad-sum"><b>Deliveries on this order</b>{places.map((pl) => <div key={pl} className="ck-row"><span>{placeName(pl)}</span><span className="muted">{whatFor(pl)}</span></div>)}</div>

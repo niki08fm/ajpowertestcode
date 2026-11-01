@@ -12,7 +12,7 @@ const partLabel = (pt) => (pt.sr ? `${pt.sr} · central store` : `${pt.prn} · $
 
 /**
  * Cart (design/prototype: SCR.Cart). What you decided to buy, item by
- * item, across PRNs and store requests. Pick what to order and compare
+ * item, across PRNs and store indents. Pick what to order and compare
  * quotes.
  */
 export default function Cart() {
@@ -25,7 +25,7 @@ export default function Cart() {
   const [ed, setEd] = useState({});
   const [where, setWhere] = useState(null);
   const [busy, setBusy] = useState(false);
-  const head = <PageHead title="Cart" sub="What you decided to buy, item by item, across PRNs and store requests. Pick what to order and compare quotes." />;
+  const head = <PageHead title="Cart" sub="What you decided to buy, item by item, across PRNs and store indents. Pick what to order and compare quotes." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the cart" /></div></>;
   const { groups, reqs } = r.data;
@@ -104,7 +104,7 @@ export default function Cart() {
   const waitReqs = reqs.filter((c) => !actReqs.includes(c));
   const lockedRows = rows.filter((x) => x.avail < 0.0005);
   if (!groups.length && !reqs.length) {
-    return (<>{head}<div className="page-body"><Card><Empty title="The cart is empty">Lines you decide to buy, and store requests you add, collect here.</Empty>
+    return (<>{head}<div className="page-body"><Card><Empty title="The cart is empty">Lines you decide to buy, and store indents you add, collect here.</Empty>
       <div className="gap" style={{ justifyContent: 'center' }}><Btn kind="pri" onClick={() => nav('/procure/prns')}>Go to PRNs</Btn></div></Card></div></>);
   }
   return (
@@ -125,7 +125,7 @@ export default function Cart() {
           <aside className="ct-sum">
             <h3>Order summary</h3>
             <div className="ck-row"><span>Items to order</span><b>{`${sel.length} of ${orderable.length}`}</b></div>
-            <div className="ck-row"><span>For</span><b>{[nPrn ? plural(nPrn, 'PRN') : '', nSr ? plural(nSr, 'store request') : ''].filter(Boolean).join(' · ') || '—'}</b></div>
+            <div className="ck-row"><span>For</span><b>{[nPrn ? plural(nPrn, 'PRN') : '', nSr ? plural(nSr, 'store indent') : ''].filter(Boolean).join(' · ') || '—'}</b></div>
             <div className="ck-row big"><span>Estimate</span><b>{M(est)}</b></div><small className="muted">At last paid rates, before GST. The real price comes from the quotes.</small>
             {branches.size > 1 ? <small className="warn-t">One order is one branch. Tick the items of one branch.</small> : null}
             <Btn kind="pri" icon="cart" disabled={!sel.length || branches.size > 1} onClick={() => nav(`/procure/checkout?keys=${encodeURIComponent(sel.map((x) => x.g.key).join(','))}`)}>Compare quotes and order</Btn>

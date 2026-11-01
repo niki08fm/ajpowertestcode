@@ -212,7 +212,7 @@ export const SECTIONS = [
     screens: [
       { to: '/procure/home', icon: 'home', label: 'Home', head: true, end: true },
       { to: '/report-center', icon: 'chart', label: 'Reports', head: true },
-      { to: '/procure/prns', icon: 'clip', label: 'PRNs', badge: 'dec', tone: 'y', badgeSays: 'PRNs and store requests to decide' },
+      { to: '/procure/prns', icon: 'clip', label: 'PRNs', badge: 'dec', tone: 'y', badgeSays: 'PRNs and store indents to decide' },
       { to: '/procure/cart', icon: 'cart', label: 'Cart', end: true, badge: 'cart', badgeSays: 'items to order' },
       { to: '/procure/orders', icon: 'receipt', label: 'Orders', badge: 'ord', tone: 'y', badgeSays: 'orders that need you' },
       { to: '/procure/stock', icon: 'box', label: 'Stock', more: true, badge: 'short', tone: 'r', badgeSays: 'items short for open PRNs' },

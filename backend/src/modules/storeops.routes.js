@@ -13,6 +13,7 @@
  *   GET  /storeops/audits                my count in progress and past audits
  *   PUT  /storeops/audits/draft          save the count;  POST /storeops/audits/submit
  *   GET  /storeops/requests              the store's requests to Procurement;  POST, POST /:id/withdraw
+ *   GET  /storeops/request-cart          the store's draft;  PUT /:itemId (set qty), DELETE /:itemId, POST /send
  *
  * Quantities everywhere; the stock value only where the login may see it.
  */
@@ -584,13 +585,91 @@ router.post('/requests', validate(z.object({
   const store = await storeOf(req);
   const b = req.body;
   const out = await tx(async (conn) => {
-    const docNo = await nextDocNo(conn, 'SRQ', today());
+    const docNo = await nextDocNo(conn, 'IND', today());
     const r = await run(
       `INSERT INTO store_requests (doc_no, branch_id, store_id, for_whom, needed_by, note, raised_by, raised_on)
        VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`, [docNo, store.branch_id, store.id, b.forWhom, b.neededBy || null, b.note || null, req.user?.id || null], conn);
     for (const l of b.lines) await run(`INSERT INTO store_request_lines (request_id, item_id, qty) VALUES (?, ?, ?)`, [r.insertId, l.itemId, r3(l.qty)], conn);
     await log(conn, { entity: 'SRQ', entityId: r.insertId, docNo, action: 'Asked of Procurement', detail: `${b.lines.length} item(s) · ${b.forWhom}`, user: req.user });
     return { id: r.insertId, docNo };
+  });
+  res.status(201).json(out);
+}));
+
+/* ============================================================ the request cart
+ * A draft the store team builds up: add an item, change how much, remove
+ * it, then send the lot to Procurement as one store request. Shared by the
+ * store; every change is in the audit log. */
+async function cartLines(store) {
+  const rows = await many(
+    `SELECT c.item_id, c.qty, c.note, c.updated_at, u.name AS by_name, it.code, it.name, um.code AS uom
+       FROM store_request_cart c JOIN items it ON it.id = c.item_id JOIN uoms um ON um.id = it.uom_id
+       LEFT JOIN users u ON u.id = c.updated_by
+      WHERE c.store_id = ? ORDER BY it.name`, [store.id]);
+  const stock = new Map((await stockRows(store)).map((x) => [x.itemId, x]));
+  return rows.map((r) => { const s = stock.get(r.item_id) || {};
+    return { itemId: r.item_id, code: r.code, name: r.name, uom: r.uom, qty: N(r.qty), note: r.note || '', by: r.by_name, at: r.updated_at,
+      free: s.free || 0, need: s.need || 0, order: s.order || 0 }; });
+}
+
+router.get('/request-cart', validate(storeQuery, 'query'), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  res.json({ store, lines: await cartLines(store) });
+}));
+
+/** Set how much of an item is in the cart (adds the line if it is not there). */
+router.put('/request-cart/:itemId', validate(z.object({
+  storeId: z.coerce.number().int().positive(),
+  qty: z.coerce.number().positive('Type a quantity more than 0').max(1e9),
+  note: z.string().trim().max(400).optional(),
+})), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  const it = await one(`SELECT id, code, name FROM items WHERE id = ?`, [req.params.itemId]);
+  if (!it) throw notFound('No such item');
+  await tx(async (conn) => {
+    const had = await one(`SELECT qty FROM store_request_cart WHERE store_id = ? AND item_id = ? FOR UPDATE`, [store.id, it.id], conn);
+    await run(`INSERT INTO store_request_cart (store_id, item_id, qty, note, updated_by) VALUES (?, ?, ?, ?, ?)
+               ON DUPLICATE KEY UPDATE qty = VALUES(qty), note = COALESCE(VALUES(note), note), updated_by = VALUES(updated_by)`,
+      [store.id, it.id, r3(req.body.qty), req.body.note ?? null, req.user?.id || null], conn);
+    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code, action: had ? 'Cart changed' : 'Added to the cart',
+      detail: `${it.code} ${it.name}: ${had ? `${N(had.qty)} to ` : ''}${r3(req.body.qty)}`, user: req.user });
+  });
+  res.json({ lines: await cartLines(store) });
+}));
+
+router.delete('/request-cart/:itemId', validate(storeQuery, 'query'), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  await tx(async (conn) => {
+    const had = await one(`SELECT c.qty, it.code, it.name FROM store_request_cart c JOIN items it ON it.id = c.item_id
+                            WHERE c.store_id = ? AND c.item_id = ? FOR UPDATE`, [store.id, req.params.itemId], conn);
+    if (!had) throw notFound('That item is not in the cart');
+    await run(`DELETE FROM store_request_cart WHERE store_id = ? AND item_id = ?`, [store.id, req.params.itemId], conn);
+    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code, action: 'Removed from the cart', detail: `${had.code} ${had.name}: ${N(had.qty)}`, user: req.user });
+  });
+  res.json({ lines: await cartLines(store) });
+}));
+
+/** Send the cart: it becomes one store request to Procurement and the cart is emptied. */
+router.post('/request-cart/send', validate(z.object({
+  storeId: z.coerce.number().int().positive(),
+  forWhom: z.string().trim().min(2, 'Say what it is for').max(200),
+  neededBy: DAY.nullish(),
+  note: z.string().trim().max(400).optional(),
+})), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  const b = req.body;
+  const out = await tx(async (conn) => {
+    const lines = await many(`SELECT item_id, qty FROM store_request_cart WHERE store_id = ? FOR UPDATE`, [store.id], conn);
+    if (!lines.length) throw badRequest('The cart is empty. Add what the store needs first.');
+    if (lines.length > 100) throw badRequest('A request takes up to 100 items. Send part of the cart first.');
+    const docNo = await nextDocNo(conn, 'IND', today());
+    const r = await run(
+      `INSERT INTO store_requests (doc_no, branch_id, store_id, for_whom, needed_by, note, raised_by, raised_on)
+       VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`, [docNo, store.branch_id, store.id, b.forWhom, b.neededBy || null, b.note || null, req.user?.id || null], conn);
+    for (const l of lines) await run(`INSERT INTO store_request_lines (request_id, item_id, qty) VALUES (?, ?, ?)`, [r.insertId, l.item_id, r3(l.qty)], conn);
+    await run(`DELETE FROM store_request_cart WHERE store_id = ?`, [store.id], conn);
+    await log(conn, { entity: 'SRQ', entityId: r.insertId, docNo, action: 'Asked of Procurement', detail: `${lines.length} item(s) from the cart · ${b.forWhom}`, user: req.user });
+    return { id: r.insertId, docNo, lines: lines.length };
   });
   res.status(201).json(out);
 }));

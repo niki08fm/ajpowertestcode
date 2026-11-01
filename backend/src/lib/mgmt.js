@@ -106,7 +106,7 @@ async function atSite(siteIds) {
 }
 
 /* ------------------------------------------------------------ the tracker */
-const TYPES = [['PRN', 'PRNs'], ['CMP', 'Rate comparisons'], ['PO', 'Purchase orders'], ['DC', 'Challans'], ['BILL', 'RA bills'], ['EXP', 'Expenses'], ['DMG', 'Damage and missing'], ['SR', 'Store requests'], ['TR', 'Site transfers']];
+const TYPES = [['PRN', 'PRNs'], ['CMP', 'Rate comparisons'], ['PO', 'Purchase orders'], ['DC', 'Challans'], ['BILL', 'RA bills'], ['EXP', 'Expenses'], ['DMG', 'Damage and missing'], ['SR', 'Store indents'], ['TR', 'Site transfers']];
 const AGE = [[0, 2, 'Up to 2 days'], [3, 7, '3 to 7 days'], [8, 14, '8 to 14 days'], [15, 99999, 'More than 2 weeks']];
 
 /** Who a pending chain is waiting on, the way lib/approvals routes it. */
@@ -240,10 +240,16 @@ async function tracker(user, { branchId, siteId } = {}) {
     if (x.status !== 'PENDING') { push({ ...base, open: false, closed: x.decided_at || x.reported_on, stage: x.status === 'APPROVED' ? 'Approved · stock adjusted' : 'Refused', tone: 'done' }); continue; }
     push({ ...base, open: true, stage: x.level === 1 ? 'With Procurement to check' : 'With Management to approve', tone: 'attention', who: x.level === 1 ? 'Procurement' : 'Management' });
   }
+  // a store indent needs no approval; Management follows it here as Procurement moves it along
+  const { srLines, srState } = require('./procure');
+  const srLn = srs.length ? await srLines(null, srs.map((x) => x.id)) : [];
   for (const x of srs) {
     const base = { type: 'SR', id: x.doc_no, key: `SR${x.id}`, where: `Central store · ${x.for_whom}`, value: x.v, since: x.raised_on, go: '/store/requests' };
     if (x.status === 'CLOSED') { push({ ...base, open: false, closed: x.raised_on, stage: `Closed${x.close_note ? ` · ${x.close_note}` : ''}`, tone: 'done' }); continue; }
-    push({ ...base, open: true, stage: 'With Procurement', tone: 'attention', who: 'Procurement', late: !!x.needed_by && iso(x.needed_by) < today });
+    const st = srState(x, srLn.filter((l) => l.requestId === x.id));
+    if (st.k === 'done') { push({ ...base, open: false, closed: x.raised_on, stage: 'Received at the store', tone: 'done' }); continue; }
+    const store = st.k === 'ordered' || st.k === 'part';
+    push({ ...base, open: true, stage: st.label, tone: store ? 'info' : 'attention', who: store ? 'Supplier · then the store receives' : 'Procurement', late: !!x.needed_by && iso(x.needed_by) < today });
   }
   for (const x of trs) {
     if (siteId && Number(x.to_site_id) !== Number(siteId) && Number(x.from_site_id) !== Number(siteId)) continue;

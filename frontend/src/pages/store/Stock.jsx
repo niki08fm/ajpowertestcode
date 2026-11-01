@@ -100,7 +100,7 @@ export function StoreStockItem() {
       <div className="page-body">
         <div className="si-head"><Avatar code={d.item.code} cat={d.item.category} size={48} /><span className="t"><small className="muted">Category</small><b style={{ fontSize: '15px' }}>{d.item.category || '—'}</b></span><Tag tone={x.st.tone}>{x.st.label}</Tag>
           <span style={{ flex: 1 }} />
-          {access?.role === 'Store' ? <><Btn icon="cart" onClick={() => nav(`/store/requests?item=${d.item.id}`)}>Request from Procurement</Btn><Btn kind="bad" icon="alert" onClick={() => setMark(true)}>Mark damaged or missing</Btn></> : null}</div>
+          {access?.role === 'Store' ? <><Btn icon="cart" onClick={() => nav(`/store/requests?item=${d.item.id}`)}>Add to the request cart</Btn><Btn kind="bad" icon="alert" onClick={() => setMark(true)}>Mark damaged or missing</Btn></> : null}</div>
         <Tiles items={[{ label: 'On the shelf', value: u(x.on) }, { label: 'Set aside for PRNs', value: u(x.aside) }, { label: 'Under review', value: u(x.rev), tone: x.rev > 0.0005 ? 'stopped' : '', sub: 'damage / missing waiting for approval' },
           { label: 'Free', value: u(Math.max(0, x.free)), tone: x.free > 0.0005 ? 'done' : '' }, { label: 'Coming in', value: u(x.order), sub: x.pending ? `${u(x.pending)} more waiting approval` : 'on approved orders' }]} />
         <div className="home-2">

@@ -304,7 +304,7 @@ router.post('/store-requests/:id/cart', validate(z.object({ qtys: z.record(z.coe
   mustBuy(req);
   const message = await tx(async (conn) => {
     const r = await one(`SELECT * FROM store_requests WHERE id = ? FOR UPDATE`, [req.params.id], conn);
-    if (!r) throw notFound('No such store request');
+    if (!r) throw notFound('No such store indent');
     if (r.status !== 'OPEN') throw conflict(`${r.doc_no} is closed`);
     const ls = await P.srLines(conn, [r.id]);
     let n = 0;
@@ -324,7 +324,7 @@ router.post('/store-requests/:id/close', validate(z.object({ note: z.string().tr
   mustBuy(req);
   await tx(async (conn) => {
     const r = await one(`SELECT * FROM store_requests WHERE id = ? FOR UPDATE`, [req.params.id], conn);
-    if (!r) throw notFound('No such store request');
+    if (!r) throw notFound('No such store indent');
     if (r.status !== 'OPEN') throw conflict(`${r.doc_no} is already closed`);
     const ls = await P.srLines(conn, [r.id]);
     if (ls.some((l) => l.ord + l.rcv > 0.0005)) throw conflict('Part of it is on an order already. It closes itself when that arrives.');
@@ -365,7 +365,7 @@ router.put('/cart/part', validate(z.object({
 })), wrap(async (req, res) => {
   mustBuy(req);
   const b = req.body;
-  if (!b.indentId === !b.srLineId) throw badRequest('Name the PRN or the store request line');
+  if (!b.indentId === !b.srLineId) throw badRequest('Name the PRN or the store indent line');
   const message = await tx(async (conn) => {
     if (b.indentId) {
       const l = (await P.prnLines(conn, { indentId: b.indentId })).find((x) => x.itemId === b.itemId);
@@ -376,7 +376,7 @@ router.put('/cart/part', validate(z.object({
       return `${l.docNo}: ${b.qty > 0.0005 ? 'cart quantity changed.' : 'taken out of the cart. It is back with you to decide.'}`;
     }
     const sl = await one(`SELECT l.request_id FROM store_request_lines l WHERE l.id = ?`, [b.srLineId], conn);
-    if (!sl) throw notFound('No such store request line');
+    if (!sl) throw notFound('No such store indent line');
     const r = await one(`SELECT * FROM store_requests WHERE id = ?`, [sl.request_id], conn);
     const l = (await P.srLines(conn, [r.id])).find((x) => x.lineId === b.srLineId);
     const max = r3(l.cart + l.left);

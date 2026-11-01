@@ -217,4 +217,30 @@ describe('the central store', () => {
     const list = (await call(U.store)(`/storeops/requests?storeId=${S.store}`)).body.rows;
     assert.equal(list[0].status, 'CLOSED');
   });
+
+  test('the store builds a request cart, changes it, and sends it as one request', async (t) => {
+    if (!live) return t.skip('no database');
+    const put = (itemId, qty, who = U.store) => call(who)(`/storeops/request-cart/${itemId}`, { method: 'PUT', body: { storeId: S.store, qty } });
+    // only the store team writes to it (the rule the API enforces when sign-in is on)
+    const { canWrite } = require('../src/lib/access');
+    assert.equal(canWrite('Store', `/storeops/request-cart/${S.cable}`), true);
+    assert.equal(canWrite('Procurement', `/storeops/request-cart/${S.cable}`), false);
+    assert.equal(canWrite('Site', '/storeops/request-cart/send'), false);
+    assert.equal((await put(S.cable, 50)).status, 200);
+    assert.equal((await put(S.mcb, 10)).status, 200);
+    const more = await put(S.cable, 80);
+    assert.deepEqual(more.body.lines.map((l) => [l.itemId, l.qty]).sort(), [[S.cable, 80], [S.mcb, 10]].sort());
+    assert.equal((await put(S.cable, 0)).status, 400, 'zero is refused; remove the line instead');
+    assert.equal((await call(U.store)(`/storeops/request-cart/${S.mcb}?storeId=${S.store}`, { method: 'DELETE' })).status, 200);
+    const cart = (await call(U.store)(`/storeops/request-cart?storeId=${S.store}`)).body;
+    assert.deepEqual(cart.lines.map((l) => [l.itemId, l.qty]), [[S.cable, 80]]);
+    const sent = await call(U.store)('/storeops/request-cart/send', { method: 'POST', body: { storeId: S.store, forWhom: 'November buffer' } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    assert.equal(sent.body.lines, 1);
+    assert.equal((await call(U.store)(`/storeops/request-cart?storeId=${S.store}`)).body.lines.length, 0, 'the cart empties once sent');
+    const reqs = (await call(U.store)(`/storeops/requests?storeId=${S.store}`)).body.rows;
+    const mine = reqs.find((x) => x.id === sent.body.id);
+    assert.deepEqual(mine.lines.map((l) => [l.itemId, l.qty]), [[S.cable, 80]]);
+    assert.equal((await call(U.store)('/storeops/request-cart/send', { method: 'POST', body: { storeId: S.store, forWhom: 'Again' } })).status, 400, 'an empty cart cannot be sent');
+  });
 });

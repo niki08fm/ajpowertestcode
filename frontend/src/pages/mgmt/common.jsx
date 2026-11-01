@@ -152,7 +152,7 @@ export function sitePL(mo, open, atSite) {
 }
 
 /* ------------------------------------------------------------ open documents by type */
-export const TYPES = [['PRN', 'PRNs'], ['CMP', 'Rate comparisons'], ['PO', 'Purchase orders'], ['DC', 'Challans'], ['BILL', 'RA bills'], ['EXP', 'Expenses'], ['DMG', 'Damage and missing'], ['SR', 'Store requests'], ['TR', 'Site transfers']];
+export const TYPES = [['PRN', 'PRNs'], ['CMP', 'Rate comparisons'], ['PO', 'Purchase orders'], ['DC', 'Challans'], ['BILL', 'RA bills'], ['EXP', 'Expenses'], ['DMG', 'Damage and missing'], ['SR', 'Store indents'], ['TR', 'Site transfers']];
 export const AGE = [[0, 2, 'Up to 2 days'], [3, 7, '3 to 7 days'], [8, 14, '8 to 14 days'], [15, 99999, 'More than 2 weeks']];
 export const typeName = (k) => (TYPES.find((t) => t[0] === k) || [k, k])[1];
 
