@@ -65,7 +65,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
       });
       toast(r.state === 'LOCKED'
         ? `${data.docNo} amended and back in line`
-        : `${data.docNo} amended. ${plural(r.overLines, 'line')} still past the estimate`, 'ok');
+        : `${data.docNo} amended — ${plural(r.overLines, 'line')} still past the estimate`, 'ok');
       onDone?.();
       onClose();
     } catch (e) { toast(e.message, 'bad'); }
@@ -86,7 +86,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
     <Modal
       full
       title={`Amend ${data.docNo}`}
-      sub={`${data.site.name}, against ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
+      sub={`${data.site.name} · against ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
       onClose={onClose}
       footer={<>
         <span style={{ color: 'var(--muted)', fontSize: 12.5, marginRight: 'auto' }}>
@@ -102,7 +102,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
     >
       <div className="vstack" style={{ padding: '4px 24px 24px' }}>
       <Banner kind="info">
-        Type the change against the <b>work order line</b>: a plus to add, a minus to cut. Every item
+        Type the change against the <b>work order line</b> — a plus to add, a minus to cut. Every item
         under it recomputes the way it did when the BOQ was prepared: <b>item qty × the line quantity</b>.
         The client&apos;s own quantity is never overwritten; it sits beside the amended one.
       </Banner>
@@ -142,9 +142,9 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                       <td>
                         <b>{w.description}</b>
                         <small>
-                          Work order line, {plural(w.item_count, 'item')}
+                          Work order line · {plural(w.item_count, 'item')}
                           {Number(w.var_qty) !== 0
-                            && `; contracted ${qtyRa(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
+                            && ` · contracted ${qtyRa(w.contracted_qty)}, amended by ${Number(w.var_qty) > 0 ? '+' : ''}${qty(w.var_qty)}`}
                         </small>
                       </td>
                       <td>{w.uom}</td>
@@ -238,12 +238,7 @@ function download(name, text) {
   URL.revokeObjectURL(a.href);
 }
 
-/** The history's content without a window, for a tab on the site page. */
-const InlineFrame = ({ children }) => <div className="vstack">{children}</div>;
-
-export function BoqHistory({ boqId, onClose, inline }) {
-  // in a window of its own, or under the BOQ change log tab on the site page
-  const Frame = inline ? InlineFrame : Modal;
+export function BoqHistory({ boqId, onClose }) {
   const toast = useToast();
   const { data, loading, error, reload } = useApi(`/boq/${boqId}/history`, [boqId]);
   const { data: amendments } = useApi(`/boq/${boqId}/amendments`, [boqId]);
@@ -265,12 +260,12 @@ export function BoqHistory({ boqId, onClose, inline }) {
     } catch (e) { toast(e.message, 'bad'); }
   };
 
-  if (loading) return <Frame full title="History" onClose={onClose}><Loading /></Frame>;
+  if (loading) return <Modal full title="History" onClose={onClose}><Loading /></Modal>;
   if (error) {
     return (
-      <Frame full title="History" onClose={onClose}>
+      <Modal full title="History" onClose={onClose}>
         <ErrorNote error={error} onRetry={reload} />
-      </Frame>
+      </Modal>
     );
   }
 
@@ -290,32 +285,25 @@ export function BoqHistory({ boqId, onClose, inline }) {
   const trail = tab === 'all' ? events : events.filter((e) => e.kind === tab);
   const when = (t) => {
     const d = new Date(t);
-    return `${dmy(t)}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+    return `${dmy(t)} · ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
   };
 
   return (
-    <Frame
+    <Modal
       full
-      title={`History: ${data.docNo}`}
-      sub={`${data.site.name}. Every edit, approval and amendment, newest first. Nothing is overwritten.`}
+      title={`History · ${data.docNo}`}
+      sub={`${data.site.name} · every edit, approval and amendment, newest first. Nothing is overwritten.`}
       onClose={onClose}
+      footer={<button className="btn" onClick={onClose}>Close</button>}
     >
-      <div className="vstack" style={inline ? undefined : { padding: '4px 24px 24px' }}>
-      {inline ? (
-        <div className="fchips" role="group" aria-label="Show">
-          {tabs.map(([k, label, n]) => (
-            <button key={k} type="button" className="fchip" aria-pressed={tab === k} onClick={() => setTab(k)}>{label} <span className="n">{n}</span></button>
-          ))}
-        </div>
-      ) : (
-        <div className="chiprow" role="group" aria-label="Show">
-          {tabs.map(([k, label, n]) => (
-            <button key={k} type="button" className={`chip ${tab === k ? 'on' : ''}`} aria-pressed={tab === k} onClick={() => setTab(k)}>
-              {label}<span className="n">{n}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="vstack" style={{ padding: '4px 24px 24px' }}>
+      <div className="fchips" role="group" aria-label="Show">
+        {tabs.map(([k, label, n]) => (
+          <button key={k} type="button" className="fchip sm" aria-pressed={tab === k} onClick={() => setTab(k)}>
+            <span>{label}</span><span className="n">{n}</span>
+          </button>
+        ))}
+      </div>
 
       {(tab === 'all' || tab === 'edit' || tab === 'approval') && (
         <Card className="pad" >
@@ -325,7 +313,7 @@ export function BoqHistory({ boqId, onClose, inline }) {
               <div style={{ minWidth: 0 }}>
                 <div className="h1"><b>{e.action}</b><time>{when(e.created_at)}</time></div>
                 {e.detail && <div className="d">{e.detail}</div>}
-                <div className="by">{e.by_name || 'System'}, {e.kind === 'amend' ? 'amendment' : e.kind === 'approval' ? 'approval' : 'BOQ edit'}</div>
+                <div className="by">{e.by_name || 'System'} · {e.kind === 'amend' ? 'AMENDMENT' : e.kind === 'approval' ? 'APPROVAL' : 'BOQ EDIT'}</div>
               </div>
             </div>
           ))}
@@ -335,7 +323,7 @@ export function BoqHistory({ boqId, onClose, inline }) {
 
       {tab === 'amendments' && (
         (amendments || []).length ? (amendments.map((a) => (
-          <Card key={a.id} title={`Amended ${dmy(a.at)}`} sub={`${a.by || 'Someone'}: ${a.reason}`}>
+          <Card key={a.id} title={`Amended ${dmy(a.at)}`} sub={`${a.by || 'someone'} · ${a.reason}`}>
             <div className="tw">
               <table>
                 <thead>
@@ -352,7 +340,7 @@ export function BoqHistory({ boqId, onClose, inline }) {
                       <td className="sn">{l.sno}</td>
                       <td>{l.kind === 'WO_LINE'
                         ? <b>{l.description}</b>
-                        : <>{l.itemName}<small><Code>{l.itemCode}</Code>, recorded before amendments moved to the work order line</small></>}
+                        : <>{l.itemName}<small><Code>{l.itemCode}</Code> · recorded before amendments moved to the work order line</small></>}
                       </td>
                       <td>{l.uom || ''}</td>
                       <td className="rt mono">{l.from != null ? qty(l.from) : '—'}</td>
@@ -407,7 +395,7 @@ export function BoqHistory({ boqId, onClose, inline }) {
                           <>
                             <StageTag stage={i.stage} />
                             <small>{Number(i.to_deliver_qty) > 0
-                              ? `${qty(i.at_site_qty)} of ${qty(i.indented_qty)} at site, ${qty(i.to_deliver_qty)} pending`
+                              ? `${qty(i.at_site_qty)} of ${qty(i.indented_qty)} at site · ${qty(i.to_deliver_qty)} pending`
                               : 'Everything asked for is at site'}</small>
                           </>
                         ) : <span style={{ color: 'var(--faint)' }}>—</span>}
@@ -434,6 +422,6 @@ export function BoqHistory({ boqId, onClose, inline }) {
       {peek && <PrnPeek id={peek} onClose={() => setPeek(null)} />}
 
       </div>
-    </Frame>
+    </Modal>
   );
 }

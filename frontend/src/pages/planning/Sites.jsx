@@ -14,8 +14,8 @@ import { describe } from './board';
  * copies. A row opens the site.
  */
 export const STAGE = {
-  NOWO: ['No work order yet', 'kind'],
-  NOBOQ: ['No BOQ yet', 'warn'],
+  NOWO: ['Site created · no work order', 'kind'],
+  NOBOQ: ['Work order in · no BOQ', 'warn'],
   DRAFT: ['BOQ being prepared', 'warn'],
   RETURNED: ['BOQ sent back', 'bad'],
   SUBMITTED: ['BOQ with approval', 'info'],
@@ -42,47 +42,47 @@ export default function Sites() {
   const rows = list.map(({ s, k }) => {
     const lines = s.workOrder?.lineCount || 0;
     const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
+    const team = [s.head ? `engineer ${s.head.name}` : null, s.keeper ? `keeper ${s.keeper.name}` : null].filter(Boolean).join(' · ');
     return {
       _key: s.id,
-      n: s.name, c: [s.client?.name || 'No client', s.branch?.name].filter(Boolean).join(', '),
+      n: s.name, c: `${s.client?.name || 'no client'} · ${s.branch?.name || ''}`,
       st: STAGE[k] || [k, 'kind'],
       prep: lines ? [Math.round((ready / lines) * 100), `${ready} of ${lines} lines`] : [0, 'no work order yet'],
-      gm: s.gm?.name || '—', pm: s.pm ? `PM: ${s.pm.name}` : 'No PM',
-      eng: s.head?.name || 'Not named', engTone: s.head ? '' : 'warn',
-      kp: s.keeper?.name || 'Not named', kpTone: s.keeper ? '' : 'warn',
-      start: short(s.startDate), _s_start: s.startDate,
-      end: short(s.targetCompletion), _s_end: s.targetCompletion,
+      gm: s.gm?.name || '—', pm: s.pm ? `PM ${s.pm.name}` : 'no PM',
+      team: team || 'nobody named yet', teamTone: team ? '' : 'warn',
+      when: `${short(s.startDate)} → ${short(s.targetCompletion)}`, _s_when: s.startDate,
       onClick: () => nav(`/sites/${s.id}`),
     };
   });
 
   return (
     <>
-      <PageHead title="Sites"
-        sub="Every project with its client, team and work order."
-        actions={canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null} />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Sites"
+        sub="Every project: its client, its team, and the work order it runs on." />
       <div className="page-body">
+        {canWrite('/sites') && (
+          <div><Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} /> New site</Link></div>
+        )}
         <div className="chiprow" role="group" aria-label="Show sites by stage">
           {chips.map(([k, label, c]) => (
             <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
               {label}<span className="n">{c}</span>
             </button>
           ))}
-          {client && <Link className="chip" to="/sites">One client only. Show all</Link>}
+          {client && <Link className="chip" to="/sites">One client only · show all</Link>}
         </div>
         {!board.loaded ? <Loading what="sites" /> : (
           <Card className="flush">
             <DataTable minw={900} rows={rows} empty={all.length ? 'No site in this stage.' : 'No sites yet. Create the first one with New site.'}
               cols={[
                 { k: 'n', label: 'Site', sub: 'c' },
-                { k: 'st', label: 'Stage', kind: 'tag', filter: false, nw: true },
+                { k: 'st', label: 'Stage', kind: 'tag' },
                 { k: 'prep', label: 'BOQ lines ready', kind: 'bar' },
-                { k: 'gm', label: 'GM', sub: 'pm', nw: true },
-                { k: 'eng', label: 'Engineer', nw: true, filter: false },
-                { k: 'kp', label: 'Store keeper', nw: true, filter: false },
-                { k: 'start', label: 'Start', nw: true },
-                { k: 'end', label: 'Finish', nw: true },
+                { k: 'gm', label: 'GM', sub: 'pm' },
+                { k: 'team', label: 'At site' },
+                { k: 'when', label: 'Start → finish' },
               ]} />
+            <div className="card-f">Every project: its client, its team, and the work order it runs on. Click one for its work order, BOQ, amendments and team.</div>
           </Card>
         )}
       </div>

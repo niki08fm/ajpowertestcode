@@ -23,6 +23,10 @@ import {
  * Ready sites are not on the track: there is nothing to do on them.
  */
 
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+};
 const today = () => new Date().toLocaleDateString('en-IN', {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
@@ -57,14 +61,14 @@ export default function PlanningDesk() {
   const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
 
   const parts = [
-    { key: 'track', title: 'Sites being set up', render: () => (
+    { key: 'track', title: 'Where every site stands', render: () => (
       <section className="card track-card">
         <div className="track-head">
           <div>
-            <h2>Sites being set up</h2>
-            <p>From the client's work order to an approved BOQ the site can order against.</p>
+            <h2>Where every site stands</h2>
+            <p>Each site's road from the client's work order to a BOQ the site can order against.</p>
           </div>
-          <p className="ready-note"><b>{ready} of {rows.length}</b> sites ready for PRNs</p>
+          <div className="ready"><b>{ready}</b><span>of {rows.length} ready for PRNs</span></div>
         </div>
         <div className="track-scroll">
           <div className="track">
@@ -91,7 +95,7 @@ export default function PlanningDesk() {
         </div>
         <div className="legend" style={{ padding: '10px 20px 14px' }}>
           <span><i style={{ background: 'var(--g)' }} />Done</span>
-          <span><i style={{ background: 'var(--brand)' }} />Current step</span>
+          <span><i style={{ background: 'var(--brand)' }} />Where it is</span>
           <span><i style={{ background: 'var(--red)' }} />Needs Planning</span>
           <span><i style={{ background: 'var(--line)' }} />Still to come</span>
         </div>
@@ -121,7 +125,7 @@ export default function PlanningDesk() {
         {amends.length > 0 && <div className="need-list">{amends.map((r) => (
           <div key={r.s.id} className="need">
             <i className="r" />
-            <span className="t"><b>Amendment due on {r.s.name}</b><span>{[r.s.code, r.s.client?.name].filter(Boolean).join(', ')}. {describe(r.s, r.boq).label}</span></span>
+            <span className="t"><b>Amendment due on {r.s.name}</b><span>{r.s.code} · {r.s.client?.name || ''} · {describe(r.s, r.boq).label}</span></span>
             <span className="a"><button type="button" className="btn sm" onClick={() => act(r)}>{ACT[r.k]}</button></span>
           </div>
         ))}</div>}
@@ -144,7 +148,7 @@ export default function PlanningDesk() {
       return (
         <MiniList title="Issues for Planning" sub={iss.length ? 'Worked out live from the documents' : ''} empty="No open issues"
           rows={iss.map((n) => ({
-            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'}: ${n.site.name}`, r: n.age,
+            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'} · ${n.site.name}`, r: n.age,
             tone: n.tone === 'r' ? 'bad' : '', go: () => act({ s: n.site, k: n.k }),
           }))} />
       );
@@ -153,8 +157,8 @@ export default function PlanningDesk() {
 
   return (
     <>
-      {ro ? null : <PageHead sub={`${today()}. ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}${branchId ? ` in ${branchName}` : ' across all branches'}.`}
-        title="Planning"
+      {ro ? null : <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
+        title={`${greeting()}, ${user.name.split(' ')[0]}`}
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
           {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}
@@ -195,8 +199,7 @@ function TrackRow({ r, onAct }) {
           </div>
         );
       })}
-      <span className={`now ${kind === 'bad' ? 'r' : ''}`}>{kind === 'done' ? 'Ready for PRNs' : `${STEPS[idx]}: ${text}`}</span>
-      <button type="button" className={`btn sm go ${kind === 'bad' ? 'bad' : ''}`} onClick={onAct}>{ACT[r.k]}</button>
+      <button type="button" className={`go ${kind === 'bad' ? 'r' : ''}`} onClick={onAct}>{ACT[r.k]} →</button>
     </div>
   );
 }

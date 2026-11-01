@@ -9,7 +9,7 @@ import { money } from '../api';
  * totals), Columns and Copy, sortable headings, a chevron on rows that open,
  * the first 20 rows with "Show all", and an empty state that says what to do.
  *
- * cols: [{ k, label, kind?: 'code'|'tag'|'bar', sub?, al?: 'r', nw?: true (keep on one line), render?, filter? }]
+ * cols: [{ k, label, kind?: 'code'|'tag'|'bar', sub?, al?: 'r', render?, filter? }]
  *   tag  value is [label, tone]  (tone: ok | warn | bad | info | kind)
  *   bar  value is [percent, label]
  *   sub  key of a second line under the value
@@ -148,7 +148,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
   const tr = (r, i, k = '') => (
     <tr key={`${r._key ?? i}${k}`} className={r.onClick ? 'go' : ''} onClick={r.onClick} tabIndex={r.onClick ? 0 : undefined}
       onKeyDown={r.onClick ? (e) => { if (e.key === 'Enter') r.onClick(); } : undefined}>
-      {shown.map((c, j) => <td key={j} className={[c.al === 'r' && 'r', c.nw && 'nw'].filter(Boolean).join(' ') || undefined} data-l={c.label}><Cell c={c} r={r} /></td>)}
+      {shown.map((c, j) => <td key={j} className={c.al === 'r' ? 'r' : ''} data-l={c.label}><Cell c={c} r={r} /></td>)}
       {anyGo && <td className="chev">{r.onClick ? '›' : ''}</td>}
     </tr>
   );
@@ -230,7 +230,6 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
           })}
           {nf > 0 && <button type="button" className="btn link" onClick={clear}>Clear {nf === 1 ? 'filter' : `${nf} filters`}</button>}
           <span className="sp" />
-          <span className="tb-r">
           <span className="tb-n">{rows.length === all.length ? `${all.length} ${all.length === 1 ? 'row' : 'rows'}` : `${rows.length} of ${all.length}`}</span>
           {canSort && (
             <Menu icon="sort" label={sort ? `${cols.find((c) => c.k === sort.k)?.label}${sort.dir === 'asc' ? ' ↑' : ' ↓'}` : 'Sort'}
@@ -267,7 +266,6 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
             })}
           </Menu>
           <button type="button" className="btn sm" onClick={copy} title="Copy the rows you see, as CSV"><Icon name="copy" size={14} />Copy</button>
-          </span>
         </div>
       )}
       {copied && copied !== 'blocked' && <div className="tb-ok">{copied}</div>}

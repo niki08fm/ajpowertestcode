@@ -31,30 +31,23 @@ const pmUser = of('Project Manager')[0];
 const siteUsers = of('Site');
 
 const clients = await plan.get(`/masters/clients?branchId=${branch.id}`).catch(() => []);
-// the reference seed's clients where it has them, so no client appears twice under two names
-const client = async (name, more = {}) => (clients.find((c) => c.name === name)
-  || await step(`client ${name}`, () => plan.post('/masters/clients', { name, branchId: branch.id, ...more })));
-const BRG = await client('Brigade Enterprises Ltd');
-const GMR = await client('GMR Infrastructure Ltd');
-const APR = await client('Aparna Constructions and Estates Pvt Ltd', { address: 'Kondapur, Hyderabad', contactName: 'Site office' });
+const client = async (name) => (clients.find((c) => c.name === name)
+  || await step(`client ${name}`, () => plan.post('/masters/clients', { name, branchId: branch.id })));
+const BRG = await client('Brigade Group');
+const GMR = await client('GMR Infra');
+const APR = await client('Aparna Constructions');
 
 const itemsRes = await plan.get('/items?pageSize=40&type=BILLABLE').catch(() => ({ items: [] }));
 const items = (itemsRes.items || itemsRes || []).slice(0, 12);
 
-// work order lines a contractor would get, each with the item from the real item master it is built from
 const WO = [
-  ['4 core 25 sqmm copper armoured cable, laid in trench', 'm', 1200, 452, 38, 'ARM-0040'],
-  ['12 way TPN distribution board with MCBs, wall mounted', 'nos', 18, 6200, 700, 'DBM-0003'],
-  ['20 mm GI conduit, surface run with saddles', 'm', 240, 180, 45, 'CDT-0049'],
-  ['Cable tray, 300 mm GI perforated, with supports', 'm', 340, 640, 90, 'CTR-0064'],
-  ['40 W LED flood light, fixed on existing pole', 'nos', 26, 4200, 350, 'LIT-0014'],
-  ['15 W LED downlight, recessed in false ceiling', 'nos', 120, 650, 80, 'LIT-0007'],
+  ['4 core 25 sqmm armoured cable, laid in trench', 'm', 1200, 452, 38],
+  ['LT panel, 800A ACB incomer, 6 outgoings', 'nos', 2, 385000, 22000],
+  ['GI earthing pit with chemical compound', 'nos', 12, 8400, 1600],
+  ['MCB distribution board, 12 way TPN', 'nos', 18, 6200, 700],
+  ['Cable tray, 300 mm perforated, with supports', 'm', 340, 640, 90],
+  ['LED street light, 90 W, with pole', 'nos', 26, 18500, 2400],
 ];
-const lineItem = {};
-for (const [, , , , , code] of WO) {
-  const r = await plan.get(`/items?q=${encodeURIComponent(code)}&pageSize=1`).catch(() => ({ items: [] }));
-  lineItem[code] = (r.items || [])[0] || null;
-}
 
 const PROJECTS = [
   { k: 'KOK', name: 'Kokapet towers', client: BRG, start: '2026-06-12', finish: '2027-03-31', to: 'LOCKED' },
@@ -67,14 +60,9 @@ const PROJECTS = [
 let si = 0;
 for (const p of PROJECTS) {
   if (!p.client) continue;
-  // the engineer and the site's store keeper are different people, as on a real site
-  // (Kokapet's keeper becomes Sunil Yadav at the end, when his login is made)
-  const engineers = siteUsers.filter((u) => !/store/i.test(u.email || ''));
-  const head = engineers[si % Math.max(1, engineers.length)];
-  const keeper = engineers[(si + 1) % Math.max(1, engineers.length)] || head;
-  si += 1;
+  const head = siteUsers[si++ % Math.max(1, siteUsers.length)];
   const site = await step(`site ${p.name}`, () => plan.post('/sites', {
-    name: p.name, branchId: branch.id, clientId: p.client.id, headUserId: head?.id, keeperUserId: keeper?.id,
+    name: p.name, branchId: branch.id, clientId: p.client.id, headUserId: head?.id, keeperUserId: head?.id,
     gmUserId: gmUser?.id, ...(pmUser && p.k !== 'MDP' ? { pmUserId: pmUser.id } : {}),
     location: `${p.name}, Hyderabad`, startDate: p.start, targetCompletion: p.finish, team: head ? [head.id] : [],
   }));
@@ -89,7 +77,7 @@ for (const p of PROJECTS) {
   const boq = await plan.get(`/boq/${prep.boqId}`);
   const fill = p.to === 'DRAFT' ? boq.woLines.slice(0, 3) : boq.woLines;
   for (const [i, w] of fill.entries()) {
-    const it = lineItem[WO[i]?.[5]] || items[i % items.length];
+    const it = items[i % items.length];
     await step(`BOQ line ${p.name} ${w.sno}`, () => plan.put(`/boq/${prep.boqId}/wo-line/${w.wo_line_id}`, {
       estQty: Number(w.qty) || 1, items: [{ itemId: it.id, itemQty: 1 }],
     }));
@@ -97,7 +85,7 @@ for (const p of PROJECTS) {
   if (p.to === 'DRAFT') continue;
   await step(`submit ${p.name}`, () => plan.post(`/boq/${prep.boqId}/submit`, { overAllow: true, overPct: 10 }));
   if (p.to === 'RETURNED') {
-    await step(`send back ${p.name}`, () => gm.post(`/boq/${prep.boqId}/decide`, { action: 'RETURNED', note: 'Line 3: the drawing asks for 25 mm conduit, not 20 mm.' }));
+    await step(`send back ${p.name}`, () => gm.post(`/boq/${prep.boqId}/decide`, { action: 'RETURNED', note: 'Earthing pits: use 3 m electrodes as the drawing says.' }));
   } else if (p.to === 'LOCKED') {
     await step(`GM approves ${p.name}`, () => gm.post(`/boq/${prep.boqId}/decide`, { action: 'APPROVED' }));
     await step(`Management approves ${p.name}`, () => mg.post(`/boq/${prep.boqId}/decide`, { action: 'APPROVED' }));
@@ -119,9 +107,7 @@ await step('central store', async () => {
   const store = had || await plan.post('/sites/stores', { name: 'Central Store — Hyderabad', branchId: branch.id, keeperUserId: storeUser?.id, location: 'Kukatpally' });
   if (storeUser) await db.query('UPDATE sites SET keeper_user_id = ? WHERE id = ?', [storeUser.id, store.id]);
   await db.query('UPDATE sites SET is_central = 1 WHERE id = ?', [store.id]);
-  // stock of the items the BOQs are built from first, so the store can send what Kokapet's PRN asks for
-  const stocked = [...new Map([...Object.values(lineItem).filter(Boolean), ...items].map((x) => [x.id, x])).values()].slice(0, 8);
-  for (const [i, it] of stocked.entries()) {
+  for (const [i, it] of items.slice(0, 8).entries()) {
     await db.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_type, ref_no, moved_on) VALUES (?, ?, ?, ?, 'OPENING', 'OPENING', 'OPENING/26-27', '2026-09-01')`,
       [store.id, it.id, [400, 60, 24, 18, 120, 30, 12, 50][i], 100]);
   }
@@ -141,7 +127,7 @@ await step('central store', async () => {
   await step('send from store', () => buyer.post('/procurement/instructions', { lines: ls.map((l, k) => ({ indentId: site.prn, itemId: l.item_id,
     qty: k < 2 ? Math.min(20, Number(l.indented_qty || l.qty)) : Math.max(1, Math.min(5, Math.floor(Number(l.indented_qty || l.qty) / 2))) })) }));
   const keeper = await login('store@ajpower.test');
-  await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: stocked[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
+  await step('missing note', () => keeper.post('/storeops/losses', { storeId: store.id, lines: [{ itemId: items[4].id, kind: 'MISSING', qty: 3, note: 'Not on rack C2 after the last count' }] }));
   } finally { await db.end().catch(() => {}); }
 });
 // ------------------------------------------------------------ procurement

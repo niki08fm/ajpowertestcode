@@ -34,7 +34,7 @@ const LABEL = {
   DRAFT: ['neutral', 'Draft', 'Being prepared; not sent for approval'],
   RETURNED: ['stopped', 'Sent back', 'Change it and send it again'],
   SUBMITTED: ['info', 'Awaiting approval', ''],
-  LOCKED: ['done', 'Approved and locked', 'PRNs are measured against it'],
+  LOCKED: ['done', 'Approved · locked', 'PRNs are measured against it'],
   AMEND: ['attention', 'Amendment due', 'A PRN went past the estimate'],
 };
 
@@ -47,12 +47,12 @@ export function describe(site, boq) {
   const b = site.boq;
   if (k === 'SUBMITTED') {
     hint = Number(b.approval?.level) === 2
-      ? 'With Management (level 2 of 2)'
-      : `With ${site.gm?.name || 'the GM'}, GM (level 1 of 2)`;
+      ? 'With Management · level 2 of 2'
+      : `With ${site.gm?.name || 'the GM'} (GM) · level 1 of 2`;
   }
-  if (k === 'AMEND') label = `Amendment due, ${Number(b.worstOverPct).toFixed(1)}% over`;
+  if (k === 'AMEND') label = `Amendment due · ${Number(b.worstOverPct).toFixed(1)}% over`;
   if (k === 'DRAFT' || k === 'RETURNED') {
-    if (k === 'DRAFT') label = `Draft, ${b.prepared || 0} of ${b.ofLines || 0} prepared`;
+    if (k === 'DRAFT') label = `Draft · ${b.prepared || 0} of ${b.ofLines || 0} prepared`;
   }
   return { k, tone, label, hint };
 }
@@ -121,7 +121,7 @@ export function needsOf(sites, boqs) {
       out.push({
         o: 1, tone: 'r', site: s, k,
         title: `Amendment due on ${s.name}`,
-        sub: `PRNs went past the estimate on ${s.boq.overLines || 'some'} line${Number(s.boq.overLines) === 1 ? '' : 's'}, ${Number(s.boq.worstOverPct).toFixed(1)}% at the worst. The site cannot ask for more on those lines until it is recorded.`,
+        sub: `PRNs went past the estimate on ${s.boq.overLines || 'some'} line${Number(s.boq.overLines) === 1 ? '' : 's'} · ${Number(s.boq.worstOverPct).toFixed(1)}% at the worst. The site cannot ask for more on those lines until it is recorded.`,
         age: 'amendment', act: 'Record amendment',
       });
     }
@@ -130,7 +130,7 @@ export function needsOf(sites, boqs) {
       out.push({
         o: 2, tone: d !== null && d <= 0 ? 'r' : 'y', site: s, k,
         title: `${s.name} has no work order`,
-        sub: `${s.client?.name || 'No client'}, ${s.startDate ? `starts ${dmy(s.startDate)}` : 'no start date'}. Nothing downstream can start without it.`,
+        sub: `${s.client?.name || 'No client'} · ${s.startDate ? `starts ${dmy(s.startDate)}` : 'no start date'}. Nothing downstream can start without it.`,
         age: d === null ? 'no date' : d > 0 ? `starts in ${d} day${d === 1 ? '' : 's'}` : d === 0 ? 'starts today' : `started ${-d} day${d === -1 ? '' : 's'} ago`,
         act: 'Load work order',
       });
@@ -139,7 +139,7 @@ export function needsOf(sites, boqs) {
       out.push({
         o: 3, tone: 'y', site: s, k,
         title: `Prepare the BOQ for ${s.name}`,
-        sub: `${s.workOrder.clientWoNo || s.workOrder.docNo}, ${s.workOrder.lineCount} lines. The site cannot raise a PRN yet.`,
+        sub: `${s.workOrder.clientWoNo || s.workOrder.docNo} · ${s.workOrder.lineCount} lines. The site cannot raise a PRN yet.`,
         age: 'no BOQ', act: 'Prepare BOQ',
       });
     }

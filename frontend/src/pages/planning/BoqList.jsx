@@ -11,6 +11,7 @@ import {
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
+import { Tiles } from '../../components/proto';
 import { DocMenu } from '../store/common';
 import { boqDocs } from '../../lib/planDocs';
 
@@ -24,17 +25,17 @@ const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
 function boqWords(b) {
   const k = kOf(b);
   if (k === 'AMEND') {
-    return { k, tone: 'attention', label: `Amendment due, ${Number(b.worst_over_pct ?? b.worstOverPct).toFixed(1)}% over`, hint: 'A PRN went past the estimate' };
+    return { k, tone: 'attention', label: `Amendment due · ${Number(b.worst_over_pct ?? b.worstOverPct).toFixed(1)}% over`, hint: 'A PRN went past the estimate' };
   }
-  if (k === 'LOCKED') return { k, tone: 'done', label: 'Approved and locked', hint: 'PRNs are measured against it' };
+  if (k === 'LOCKED') return { k, tone: 'done', label: 'Approved · locked', hint: 'PRNs are measured against it' };
   if (k === 'SUBMITTED') {
     return {
       k, tone: 'info', label: 'Awaiting approval',
-      hint: Number(b.approval_level) === 2 ? 'With Management (level 2 of 2)'
-        : `With ${b.gm_name || 'the GM'}, GM (level 1 of 2)`,
+      hint: Number(b.approval_level) === 2 ? 'With Management · level 2 of 2'
+        : `With ${b.gm_name || 'the GM'} (GM) · level 1 of 2`,
     };
   }
-  if (k === 'RETURNED') return { k, tone: 'stopped', label: 'Sent back', hint: `By ${b.returned_by || 'an approver'}. Change it and send it again` };
+  if (k === 'RETURNED') return { k, tone: 'stopped', label: 'Sent back', hint: `By ${b.returned_by || 'an approver'} · change it and send it again` };
   return { k, tone: 'neutral', label: 'Draft', hint: 'Being prepared; not sent for approval' };
 }
 
@@ -83,11 +84,11 @@ export function BoqList() {
     _key: b.id,
     no: b.doc_no,
     site: b.site_name, br: b.branch_name,
-    st: w.k === 'AMEND' ? [`Amendment due, ${b.over_line_count} ${Number(b.over_line_count) === 1 ? 'item' : 'items'}`, 'bad'] : ST[w.k],
+    st: w.k === 'AMEND' ? [`Amendment due · ${b.over_line_count} ${Number(b.over_line_count) === 1 ? 'item' : 'items'}`, 'bad'] : ST[w.k],
     stSub: w.k === 'SUBMITTED' ? w.hint : w.k === 'RETURNED' ? (b.returned_note ? `“${b.returned_note}”` : w.hint) : '',
     ready: [b.wo_line_count ? Math.round((b.prepared_count / b.wo_line_count) * 100) : 0, `${b.prepared_count} of ${b.wo_line_count}`],
-    past: w.k === 'DRAFT' || w.k === 'RETURNED' ? 'Set when sent'
-      : b.over_allow ? (Number(b.over_pct) ? `Up to ${Number(b.over_pct)}% over, with a warning` : 'No ceiling, with a warning') : 'Stops at the estimate',
+    past: w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when sent'
+      : b.over_allow ? (Number(b.over_pct) ? `Warn, up to ${Number(b.over_pct)}% over the estimate` : 'Warn, no ceiling') : 'Hard stop at the estimate',
     last: b.last_change ? new Date(b.last_change).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—',
     _s_last: b.last_change,
     onClick: () => (w.k === 'AMEND' && canWrite(`/boq/${b.id}/amendments`) ? setAmendId(b.id) : setOpenId(b.id)),
@@ -95,7 +96,7 @@ export function BoqList() {
 
   return (
     <>
-      <PageHead title="BOQs"
+      <PageHead back={{ to: '/', label: 'Home' }} title="BOQs"
         sub="Estimates for each project and where each one is in approval." />
       <div className="page-body">
         {board.error && <ErrorNote error={board.error} onRetry={reload} />}
@@ -106,11 +107,11 @@ export function BoqList() {
                 <div className="mlist">
                   {waiting.map((w) => (
                     <div key={w.work_order_id} className="mi">
-                      <span className="m"><b>{w.site_name}</b>
-                        <small><Code>{w.client_wo_no || w.doc_no}</Code>{w.client_name ? `, ${w.client_name}` : ''}. {plural(w.line_count || 0, 'work-order line')}</small></span>
+                      <span className="m"><b>{w.site_name} · <Code>{w.client_wo_no || w.doc_no}</Code></b>
+                        <small>{plural(w.line_count || 0, 'work-order line')}{w.client_name ? ` · ${w.client_name}` : ''}</small></span>
                       <span className="r">
                         {canWrite('/boq/prepare')
-                          ? <button type="button" className="btn sm" onClick={() => start(w.work_order_id)}>Prepare the BOQ</button>
+                          ? <button className="btn sm pri" onClick={() => start(w.work_order_id)}>Prepare</button>
                           : <span className="tag warn">Prepare</span>}
                       </span>
                     </div>
@@ -131,12 +132,12 @@ export function BoqList() {
               <DataTable minw={860} rows={tableRows}
                 empty={all.length ? 'No BOQ in this state.' : 'No BOQ prepared yet. Load a work order on a site, then prepare its BOQ here.'}
                 cols={[
-                  { k: 'no', label: 'BOQ', kind: 'code', nw: true },
+                  { k: 'no', label: 'BOQ', kind: 'code' },
                   { k: 'site', label: 'Site', sub: 'br' },
-                  { k: 'st', label: 'State', kind: 'tag', sub: 'stSub', filter: false },
+                  { k: 'st', label: 'State', kind: 'tag', sub: 'stSub' },
                   { k: 'ready', label: 'Lines ready', kind: 'bar' },
                   { k: 'past', label: 'Past the estimate' },
-                  { k: 'last', label: 'Last change', nw: true },
+                  { k: 'last', label: 'Last change' },
                 ]} />
             </Card>
           </>
@@ -295,7 +296,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
     if (failed) {
       setSave({ status: 'failed', message: failed.error });
-      if (!quiet) toast(`Not saved: ${failed.error}`, 'bad');
+      if (!quiet) toast(`Not saved — ${failed.error}`, 'bad');
       return false;
     }
     if (missing) {
@@ -419,7 +420,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       });
       setSubmitOpen(false);
       reload();
-      toast(r.message || `${r.docNo} sent for approval. It locks once the GM and Management both approve.`, 'ok');
+      toast(r.message || `${r.docNo} sent for approval — it locks once the GM and Management both approve`, 'ok');
     } catch (e) { toast(e.message, 'bad'); }
     finally { setSending(false); }
   };
@@ -439,9 +440,6 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   const editable = !locked && canWrite(`/boq/${id}/submit`);
   const POLICIES = [['stop', 'Hard stop'], [10, 'Up to 10% over'], [15, 'Up to 15%'],
     [25, 'Up to 25%'], [50, 'Up to 50%'], ['none', 'No ceiling']];
-  const policyWords = policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN. RA lines take nothing.'
-    : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
-      : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`;
   const policyPicker = (
     <>
       <div className="fchips">
@@ -450,7 +448,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
         ))}
       </div>
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>{policyWords}</div>
+      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
+        {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN. RA lines take nothing.'
+          : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
+            : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
+      </div>
     </>
   );
 
@@ -459,23 +461,23 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       <Modal
         full
         title={locked ? data.docNo : `Prepare ${data.docNo}`}
-        sub={`${[data.site.name, data.client].filter(Boolean).join(', ')}. Against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
+        sub={`${data.site.name} · ${data.client || ''} · against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
         onClose={close}
-        footer={!editable ? <DocMenu kind="" label="Download the BOQ" items={boqDocs(data, toast)} /> : undefined}
+        footer={!editable ? <><DocMenu kind="" label="Download the BOQ" items={boqDocs(data, toast)} /><span className="sp" /><button type="button" className="btn" onClick={close}>Close</button></> : undefined}
         actions={(
           <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             {editable && (() => {
               const dirty = dirtyLines().length > 0;
               const busy = save.status === 'saving' || Object.values(saving).some(Boolean);
               const [dot, text] = busy ? ['var(--muted)', 'Saving…']
-                : save.status === 'failed' ? ['var(--bad)', `Not saved: ${save.message}. Retrying, or click Save`]
-                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message}, not saved yet`]
+                : save.status === 'failed' ? ['var(--bad)', `Not saved — ${save.message}. Retrying; or click Save`]
+                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message} — not saved yet`]
                     : dirty ? ['var(--st-attn)', 'Unsaved changes']
                       : save.at ? ['var(--g)', `All changes saved ${save.at}`] : ['var(--g)', 'Autosave on'];
               return (
                 <>
-                  <span className="save-note" role="status" aria-live="polite"
-                    style={{ fontSize: 12.5, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
+                  <span className="code" role="status" aria-live="polite"
+                    style={{ fontSize: 11, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
                     <i style={{ width: 6, height: 6, borderRadius: '50%', background: dot, flex: 'none' }} />{text}
                   </span>
                   <button className={`btn${save.status === 'failed' || dirty ? ' pri' : ''}`} disabled={busy}
@@ -488,17 +490,14 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             <Status tone={words.tone} label={words.label} hint={words.hint} lg />
             {onHistory && <button className="btn" onClick={onHistory}>History</button>}
             {k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`) && (
-              <button type="button" className="btn" onClick={onAmend}>Amend</button>
+              <button className="btn" style={{ borderColor: 'var(--ink)' }} onClick={onAmend}>Amend</button>
             )}
           </span>
         )}
       >
         <div className="vstack" style={{ padding: '4px 24px 24px' }}>
-          <p className="sheet-sum">
-            <b>{data.prepared} of {plural(data.ofLines, 'work order line')} prepared</b>
-            <span>{plural(itemLines, 'item line')}</span>
-            {data.remaining > 0 && <span className="tag warn">{data.remaining} still to prepare</span>}
-          </p>
+          <Tiles items={[{ label: 'prepared', value: data.prepared }, { label: 'still to prepare', value: data.remaining, tone: data.remaining ? 'attention' : '' },
+            { label: 'work order lines', value: data.ofLines }, { label: 'item lines', value: itemLines }]} />
 
           {returned && (
             <Banner kind="bad">
@@ -509,13 +508,17 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
           )}
 
           {policy !== null && !editable && (
-            <Card title="Past the estimate" sub="Agreed when the BOQ was sent for approval">
-              <div className="card-b"><p className="sheet-rule">{policyWords}</p></div>
+            <Card className="pad" >
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 10 }}>
+                <h3 style={{ fontSize: 17 }}>Can the site ask for more than the estimate on a PRN?</h3>
+                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Agreed when it was sent for approval</span>
+              </div>
+              {policyPicker}
             </Card>
           )}
 
           <Card title="BOQ (bill of quantities)"
-            sub="Item qty is how many of the item go into one unit of the work order line, and BOQ qty follows from it. Type the estimate on the line; its items follow unless you type their own. Pick makes in order of preference." flush>
+            sub="Item qty is how many go into one unit of the work-order line — BOQ qty follows from it. The estimate is yours to type; the items follow it unless you type one of theirs. Pick the makes in order of preference: the first is Preference 1." flush>
             <div className="tw">
               <table className="bq">
                 <thead>
@@ -565,7 +568,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                                 {Number(i.over_qty) > 0 && <Status tone="attention" icon="alert" label={`${qty(i.over_qty)} over`} />}
                                 {mayRemove && (
                                   <button className="btn sm ghost" aria-label={`Remove ${i.item_name}`}
-                                    title={i.prn_count ? `${plural(i.prn_count, 'PRN')} raised against it, so it stays` : 'Remove this item from the BOQ'}
+                                    title={i.prn_count ? `${plural(i.prn_count, 'PRN')} raised against it — it stays` : 'Remove this item from the BOQ'}
                                     disabled={i.prn_count > 0} onClick={() => removeItem(i)}><Icon name="x" size={14} /></button>
                                 )}
                               </td>
@@ -589,7 +592,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                               {ready
                                 ? <span>{plural(ed.items.filter((r) => r.item).length, 'item')}</span>
                                 : <span style={{ color: 'var(--st-attn)', fontWeight: 600 }}>Needs an item</span>}
-                              {saving[lid] && <span style={{ color: 'var(--muted)' }}> Saving…</span>}
+                              {saving[lid] && <span style={{ color: 'var(--muted)' }}> · saving…</span>}
                             </small>
                           </td>
                           <td>{w.uom}</td>
@@ -692,9 +695,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
               <div className="pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderTop: '1px solid var(--line-2)' }}>
                 {pending.length ? (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <button type="button" className="btn pri" onClick={addNext}><Icon name="plus" size={15} />Add the next work order line</button>
+                    <button className="btn pri" onClick={addNext}>+ Add the next work order line</button>
                     <span style={{ color: 'var(--muted)', fontSize: 13 }}>
-                      Next: <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{pending[0].description}</b> ({plural(pending.length, 'line')} left to add)
+                      Next: <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{pending[0].description}</b> · {plural(pending.length, 'line')} left to add
                     </span>
                   </div>
                 ) : <Status tone="done" label="Every work order line is on the BOQ" />}
@@ -747,7 +750,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
       {submitOpen && (
         <Modal
           title="Send the BOQ for approval"
-          sub={`${data.site.name}, ${plural(data.ofLines, 'work order line')}`}
+          sub={`${data.site.name} · ${plural(data.ofLines, 'work order line')}`}
           onClose={() => setSubmitOpen(false)}
           footer={<>
             <button className="btn" onClick={() => setSubmitOpen(false)}>Go back</button>
@@ -787,7 +790,7 @@ function MakePrefs({ options, value, onChange }) {
         left.length ? (
           <select className="inp" value="" aria-label={value.length ? `Add preference ${value.length + 1}` : 'Choose preference 1'}
             onChange={(e) => e.target.value && onChange(value.concat([Number(e.target.value)]))}>
-            <option value="">{value.length ? `Add preference ${value.length + 1}` : 'Any make'}</option>
+            <option value="">{value.length ? `+ Preference ${value.length + 1}` : 'Any make'}</option>
             {left.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         ) : null

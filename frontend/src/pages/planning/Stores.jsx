@@ -40,9 +40,9 @@ export default function Stores() {
 
   return (
     <>
-      <PageHead title="Stores" sub="The central store and the site stores."
-        actions={plan ? <Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' })}>New store</Btn> : null} />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Stores" sub="The central store and the site stores." />
       <div className="page-body">
+        {plan ? <div><Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' })}>New store</Btn></div> : null}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the stores" /> : (
           <Card flush foot="Branch warehouses. Material lands here against a purchase order and moves out on a challan.">
             <DataTable rows={rows} empty="No stores in this branch yet." cols={[
@@ -51,14 +51,14 @@ export default function Stores() {
         )}
       </div>
       {f ? (
-        <Modal title="New store" sub="A branch warehouse, with no client or work order." onClose={() => setF(null)}
+        <Modal title="New store" sub="A branch warehouse — no client, no work order" onClose={() => setF(null)}
           footer={<>
             <span className="sp" />
             <Btn onClick={() => setF(null)}>Cancel</Btn>
             <Btn kind="pri" disabled={busy || f.name.trim().length < 3 || !f.branch} onClick={save}>Add the store</Btn>
           </>}>
           <div className="form">
-            <Field label="Store name"><Inp value={f.name} onChange={(v) => set({ name: v })} placeholder="e.g. Central Store, Pune" /></Field>
+            <Field label="Store name"><Inp value={f.name} onChange={(v) => set({ name: v })} placeholder="e.g. Central Store — Pune" /></Field>
             <Field label="Branch"><Sel value={f.branch} onChange={(v) => set({ branch: v })} options={branches.map((b) => [String(b.id), b.name])} /></Field>
             <Field label="Location"><Inp value={f.location} onChange={(v) => set({ location: v })} /></Field>
             <Field label="Storekeeper"><Sel blank="Not yet" value={f.keeper} onChange={(v) => set({ keeper: v })} options={keepers.map((u) => [String(u.id), u.name])} /></Field>

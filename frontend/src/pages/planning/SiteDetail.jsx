@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api, money, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card as OldCard, Loading, ErrorNote, Code, Modal, Field, useToast, useDialog,
 } from '../../components/ui';
-import { Btn, Card, Banner, Empty } from '../../components/proto';
+import { Btn, Card, Banner, Chips, Empty } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
@@ -16,21 +16,18 @@ import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 
 const STAGE = {
-  NOWO: ['No work order yet', 'neutral'], NOBOQ: ['No BOQ yet', 'attention'],
+  NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
   DRAFT: ['BOQ being prepared', 'attention'], RETURNED: ['BOQ sent back', 'stopped'],
   SUBMITTED: ['BOQ with approval', 'info'], LOCKED: ['Material moving', 'done'], AMEND: ['BOQ amendment due', 'stopped'],
 };
-const STEP_TONE = { done: 'var(--g)', now: 'var(--brand)', bad: 'var(--red)' };
-// the live flow in one colour: the brand while it moves, green once a stage is complete
-const flowTone = (pct) => (Number(pct) >= 100 ? 'var(--g)' : 'var(--brand)');
 const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
 /**
- * One site (design/prototype: Site). Where it stands above the name and
- * its documents in the header; the material flow from indent to bill (or,
- * before the BOQ is approved, the four setting-up steps and what to do
- * next); then tabs for its details, PRNs, amendments, BOQ change log and
- * activity, shown on the page (?tab= keeps the tab in the address).
+ * One site (design/prototype: Site). Where it stands as a tag, the
+ * buttons for its documents, the material flow from the BOQ estimate to
+ * the bill (or, before the BOQ is approved, the four setting-up steps
+ * and what to do next), the PRNs, amendments, BOQ change log and
+ * activity log one click away, and the site's details.
  */
 export default function SiteDetail() {
   const { id } = useParams();
@@ -39,8 +36,7 @@ export default function SiteDetail() {
   const { user } = useApp();
   const { data: site, error, reload } = useApi(`/sites/${id}`, [id]);
   const ov = useApi(`/sites/${id}/overview`, [id]);
-  const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet (windows over the page)
-  const [params, setParams] = useSearchParams();
+  const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet | prn | amend | boqlog | log
   const [team, setTeam] = useState(false);
   const plan = user.department === 'Planning';
   const refresh = () => { reload(); ov.reload(); };
@@ -59,160 +55,135 @@ export default function SiteDetail() {
   const gone = total ? Math.max(0, Math.min(total, days(x.startDate, today))) : 0;
 
   const stages = [
-    { t: 'Indented', c: flowTone(o.pct.ind), p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
-    { t: 'Received at site', c: flowTone(o.pct.rx), p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
-    { t: 'Consumed', c: flowTone(o.pct.consumed), p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
-    { t: 'Billed', c: flowTone(o.pct.billed), p: o.pct.billed, u: 'of indented', s: m(o.money.billed), bar: o.pct.billed },
+    { t: 'BOQ estimate', c: 'var(--c1)', p: 'Locked', raw: true, s: o.seesMoney && o.money.est ? `${m(o.money.est)} of ${m(o.money.contract)} contract` : (b?.docNo || ''), bar: 100 },
+    { t: 'Indented', c: 'var(--c2)', p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
+    { t: 'Received at site', c: 'var(--c3)', p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
+    { t: 'Consumed', c: 'var(--c4)', p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
+    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)} · against what was indented` : 'against what was indented', bar: o.pct.billed },
   ];
   const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
   const ap = o.approval; const back = ap?.returned;
   const steps = [
     { t: 'Work order', c: 'var(--c1)', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
-      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ', can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
+      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ' · can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
       bar: wo ? 100 : o.draft ? 40 : 0, tone: wo ? 'done' : 'now' },
     { t: 'BOQ prepared', c: 'var(--c2)', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
-      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ', sent back' : status === 'DRAFT' ? ' (draft)' : ''}` : 'items and estimate for each line',
+      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ' · sent back' : status === 'DRAFT' ? ' · draft' : ''}` : 'items and estimate for each line',
       bar: wo ? pct(ready, n) : 0, tone: status === 'SUBMITTED' ? 'done' : wo ? 'now' : '' },
     { t: 'Approval', c: 'var(--c3)', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
-      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} on ${D(back.at)}` : '') : 'GM first, then Management',
+      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} · ${D(back.at)}` : '') : 'GM first, then Management',
       bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
     { t: 'Live', c: 'var(--brand)', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
   ];
-  const next = !wo ? (o.draft ? 'Finish the work order. The draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
+  const next = !wo ? (o.draft ? 'Finish the work order — the draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
     : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
       : o.stage === 'DRAFT' ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.`
         : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
-          : `Nothing for Planning to do. It is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
-
-  const TABS = [
-    ['details', 'Details', null],
-    ['prn', 'PRNs', o.counts.prns],
-    ['amend', 'Amendments', o.counts.amendments],
-    ['boqlog', 'BOQ change log', o.counts.boqChanges],
-    ['log', 'Activity', null],
-  ];
-  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'details';
-  const goTab = (k) => setParams(k === 'details' ? {} : { tab: k }, { replace: true });
+          : `Nothing for Planning to do — it is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
 
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
-        pre={<span className={`tag ${STAGE[o.stage][1]}`}>{STAGE[o.stage][0]}</span>}
-        sub={`${x.client?.name || 'No client'}, ${x.branch.name}${wo ? `. Work order ${wo.docNo}` : ''}`}
-        actions={<>
+        sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`} />
+      <div className="page-body">
+        <div className="gap">
+          <span className={`tag ${STAGE[o.stage][1]}`}>{STAGE[o.stage][0]}</span>
+          <span className="sp" style={{ flex: 1 }} />
           {wo ? <Btn icon="list" onClick={() => open('wo')}>Work order</Btn> : null}
           {wo && b ? <Btn icon="grid" onClick={() => open('boq')}>BOQ</Btn> : null}
+          {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order (draft)' : 'Enter the work order'}</Btn> : null}
+          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : 'Finish the BOQ'}</Btn> : null}
           {plan && live ? <Btn onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
           {canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}
-          {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
-          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : 'Finish the BOQ'}</Btn> : null}
-        </>} />
-      <div className="page-body">
-        {live ? (
-          <section className="card">
-            <header className="card-h">
-              <div>
-                <h3>Material</h3>
-                <p>{(x.boq?.docNo || b?.docNo) ? `Against ${x.boq?.docNo || b?.docNo}${o.seesMoney && o.money.est ? `, estimate ${m(o.money.est)} of a ${m(o.money.contract)} contract` : ''}. Each step is measured against the one before it.` : ''}</p>
-              </div>
-            </header>
-            <ol className="mflow" aria-label="Material from indent to bill">
-              {stages.map((st) => (
-                <li key={st.t}>
-                  <span className="t">{st.t}</span>
-                  <span className="v"><b>{st.p}%</b> {st.u}</span>
-                  <span className="bar"><i style={{ width: `${Math.min(100, st.bar)}%`, background: st.c }} /></span>
-                  {st.s ? <small>{st.s}</small> : null}
-                </li>
-              ))}
-            </ol>
-          </section>
-        ) : (
-          <section className="card">
-            <header className="card-h"><div><h3>Setting up the site</h3><p>Four steps before the site can raise PRNs.</p></div></header>
-            <ol className="mflow setup" aria-label="Setting up the site">
-              {steps.map((st, i) => {
-                // one colour language with the rest of the app: done green, current brand, sent back red
-                const c = STEP_TONE[st.tone] || 'var(--line)';
-                return (
-                  <li key={st.t} className={st.tone || 'todo'} aria-current={st.tone === 'now' ? 'step' : undefined}>
-                    <span className="t">{`${i + 1}. ${st.t}`}</span>
-                    <span className="v"><b>{st.p}</b></span>
-                    <span className="bar"><i style={{ width: `${st.bar}%`, background: c }} /></span>
-                    <small>{st.s}</small>
-                  </li>
-                );
-              })}
-            </ol>
-            <p className={`next-note ${o.stage === 'RETURNED' ? 'bad' : ''}`}><b>Next:</b> {next}{back && back.note ? <> “{back.note}”</> : null}</p>
-          </section>
-        )}
+        </div>
 
-        <div>
-          <div className="chiprow" role="tablist" aria-label="About this site">
-            {TABS.map(([k, l, c]) => (
-              <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip ${tab === k ? 'on' : ''}`} onClick={() => goTab(k)}>
-                {l}{c != null ? <span className="n">{c}</span> : null}
-              </button>
+        {live ? (
+          <div className="flow" role="list" aria-label="Material progress">
+            {stages.map((st, i) => (
+              <div key={i} className="fl" role="listitem">
+                <span className="t"><i style={{ background: st.c }} />{st.t}</span>
+                <span className="p">{st.raw ? <span style={{ fontSize: '22px' }}>{st.p}</span> : <>{st.p}%<small>{st.u}</small></>}</span>
+                <span className="s">{st.s}</span>
+                <span className="bar"><i style={{ width: `${Math.min(100, st.bar)}%`, background: st.c }} /></span>
+              </div>
             ))}
           </div>
-          <div className="tab-body" role="tabpanel">
-            {tab === 'details' && (
-              <section className="card">
-                <dl className="fields">
-                  <div><dt>Client</dt><dd>{x.client?.name || '—'}<small>{wo ? `Their WO ${wo.clientWoNo || '—'}, ours ${wo.docNo}` : 'No work order yet'}</small></dd></div>
-                  <div><dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd></div>
-                  <div><dt>Dates</dt>
-                    <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
-                      {total ? <>
-                        <span className="bar"><i style={{ width: `${pct(gone, total)}%` }} /></span>
-                        <small>{String(x.startDate).slice(0, 10) > today ? `Starts in ${days(today, x.startDate)} days` : `Day ${gone} of ${total} (${pct(gone, total)}% of the time gone)`}</small>
-                      </> : null}
-                    </dd>
-                  </div>
-                  {o.seesMoney && wo ? <div><dt>Contract value</dt><dd>{M(o.money.contract)}<small>{`${n} work order lines`}</small></dd></div> : null}
-                  {x.billingAddress ? <div><dt>Billing address</dt><dd>{x.billingAddress}</dd></div> : null}
-                  <div><dt>General manager</dt><dd>{x.gm?.name || '—'}<small>Signs level 1</small></dd></div>
-                  <div><dt>Project manager</dt><dd>{x.pm ? x.pm.name : 'None'}<small>{x.pm ? 'Approves site PRNs alone' : 'PRNs go to the GM, then Management'}</small></dd></div>
-                  <div><dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd></div>
-                  <div><dt>Store keeper</dt><dd>{x.keeper ? x.keeper.name : 'Not named'}</dd></div>
-                  <div><dt>Site team</dt><dd>{x.team.length ? x.team.map((u) => u.name).join(', ') : <span className="muted">Nobody yet</span>}</dd></div>
-                </dl>
-              </section>
-            )}
-            {tab === 'prn' && <PrnsSheet site={x} plan={plan} inline />}
-            {tab === 'amend' && <AmendmentsSheet site={x} boqId={b?.id} inline />}
-            {tab === 'boqlog' && (b ? <BoqHistory boqId={b.id} inline />
-              : <section className="card"><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></section>)}
-            {tab === 'log' && <ActivitySheet site={x} inline />}
-          </div>
+        ) : (
+          <>
+            <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+              {steps.map((st, i) => (
+                <div key={i} className="fl" role="listitem">
+                  <span className="t"><i style={{ background: st.tone === 'bad' ? 'var(--red)' : st.c }} />{`Step ${i + 1} · ${st.t}`}</span>
+                  <span className="p" style={{ fontSize: '24px', color: st.tone === 'bad' ? 'var(--st-stop)' : '' }}>{st.p}</span>
+                  <span className="s">{st.s}</span>
+                  <span className="bar"><i style={{ width: `${st.bar}%`, background: st.c }} /></span>
+                </div>
+              ))}
+            </div>
+            <Banner tone={o.stage === 'RETURNED' ? 'bad' : 'info'}><b>Next:</b> {next}{back && back.note ? <> <span>“{back.note}”</span></> : null}</Banner>
+          </>
+        )}
+
+        <div className="gap">
+          {[['prn', 'clip', 'PRNs', o.counts.prns], ['amend', 'list', 'Amendments', o.counts.amendments],
+            ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges], ['log', 'clock', 'Activity log', null]].map(([k, ic, l, c]) => (
+            <Btn key={k} icon={ic} onClick={() => open(k)}>{l}{c != null ? <> <span className="muted mono">{c}</span></> : null}</Btn>
+          ))}
+        </div>
+
+        <div>
+          <Card title="Site details">
+            <dl className="dl two">
+              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`their WO ${wo?.clientWoNo || '—'} · ours ${wo?.docNo || '—'}`}</small></dd>
+              <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
+              {x.billingAddress ? <><dt>Billing address</dt><dd>{x.billingAddress}</dd></> : null}
+              <dt>Dates</dt>
+              <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
+                {total ? <>
+                  <span className="bar" style={{ margin: '6px 0 2px' }}><i style={{ width: `${pct(gone, total)}%` }} /></span>
+                  <small>{String(x.startDate).slice(0, 10) > today ? `starts in ${days(today, x.startDate)} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
+                </> : null}
+              </dd>
+              {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{`${n} work-order lines`}</small></dd></> : null}
+              <dt>General manager</dt><dd>{x.gm?.name || '—'}<small>signs level 1</small></dd>
+              <dt>Project manager</dt><dd>{x.pm ? x.pm.name : 'None'}<small>{x.pm ? 'approves site PRNs alone' : 'PRNs go GM then Management'}</small></dd>
+              <dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd>
+              <dt>Store keeper</dt><dd>{x.keeper ? x.keeper.name : 'Not named'}</dd>
+              <dt>Site team</dt>
+              <dd><div className="gap" style={{ gap: '6px' }}>
+                {x.team.length ? x.team.map((u) => <span key={u.id} className="tag info">{u.name}</span>) : <span className="muted">Nobody yet</span>}
+              </div></dd>
+            </dl>
+          </Card>
         </div>
       </div>
 
       {sheet === 'wo' && (
-        <Modal full title={`Work order: ${x.name}`} sub={`${wo.clientWoNo || wo.docNo}: the client’s lines`} onClose={() => setSheet(null)}
-          footer={<DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} />}>
+        <Modal full title={`Work order · ${x.name}`} sub={`${wo.clientWoNo || wo.docNo} · the client’s lines`} onClose={() => setSheet(null)}
+          footer={<><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} /><span className="sp" /><Btn onClick={() => setSheet(null)}>Close</Btn></>}>
           <WorkOrderLines siteId={x.id} onChanged={refresh} />
         </Modal>
       )}
       {sheet === 'boq' && b && (
         <BoqSheet boqId={b.id} onClose={() => { setSheet(null); refresh(); }}
-          onHistory={() => { setSheet(null); goTab('boqlog'); }} onAmend={() => setSheet('amendSheet')} />
+          onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
       )}
       {sheet === 'amendSheet' && b && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
+      {sheet === 'boqlog' && b && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
+      {sheet === 'boqlog' && !b && (
+        <Modal title={`BOQ change log · ${x.name}`} onClose={() => setSheet(null)}><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></Modal>
+      )}
+      {sheet === 'prn' && <PrnsSheet site={x} plan={plan} onClose={() => setSheet(null)} />}
+      {sheet === 'amend' && <AmendmentsSheet site={x} boqId={b?.id} onClose={() => setSheet(null)} />}
+      {sheet === 'log' && <ActivitySheet site={x} onClose={() => setSheet(null)} />}
       {team && <TeamModal site={x} plan={plan} onClose={() => setTeam(false)} onSaved={() => { setTeam(false); refresh(); }} />}
     </>
   );
 }
 
-/** A sheet's content: in a window of its own, or under a tab on the site page. */
-function Frame({ inline, children, ...modal }) {
-  return inline ? <div className="vstack">{children}</div> : <Modal full {...modal}>{children}</Modal>;
-}
-
 /** Every PRN raised for the site, open ones first; a click opens it. */
-function PrnsSheet({ site, plan, onClose, inline }) {
+function PrnsSheet({ site, plan, onClose }) {
   const nav = useNavigate();
   const r = useApi(`/indents?siteId=${site.id}`, [site.id]);
   const [f, setF] = useState('open');
@@ -226,7 +197,7 @@ function PrnsSheet({ site, plan, onClose, inline }) {
     if (p.status === 'SUBMITTED') return [`With ${p.waiting_on === 'PM' ? p.pm_name || 'the PM' : p.waiting_on === 'GM' ? p.gm_name || 'the GM' : 'Management'}`, 'neutral'];
     if (p.status === 'RETURNED') return ['Sent back', 'stopped'];
     const n = got(p);
-    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved, nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
+    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved · nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
   };
   const rows = all.filter(pick).map((p) => ({
     id: p.doc_no, by: p.raised_by_name, raised: D(p.indent_date || p.created_at), _s_raised: String(p.indent_date || p.created_at).slice(0, 10),
@@ -236,13 +207,9 @@ function PrnsSheet({ site, plan, onClose, inline }) {
     onClick: () => nav(`/indents/${p.id}`),
   }));
   return (
-    <Frame inline={inline} title={`PRNs: ${site.name}`} onClose={onClose}
+    <Modal full title={`PRNs · ${site.name}`} onClose={onClose}
       sub={plan ? 'Where each PRN stands: needed by, and how much has arrived. Click one to open it.' : 'Every PRN raised for this site. Click one to open it.'}>
-      <div className="fchips" role="group" aria-label="Show">
-        {kinds.map(([k, l, fn]) => (
-          <button key={k} type="button" className="fchip" aria-pressed={f === k} onClick={() => setF(k)}>{l} <span className="n">{all.filter(fn).length}</span></button>
-        ))}
-      </div>
+      <Chips items={kinds.map(([k, l, fn]) => ({ label: l, n: all.filter(fn).length, on: f === k, go: () => setF(k) }))} />
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the PRNs" /> : (
         <div className="card">
           <DataTable minw={640} empty="No PRNs here." rows={rows} cols={[
@@ -251,41 +218,41 @@ function PrnsSheet({ site, plan, onClose, inline }) {
             { k: 'st1', label: 'Status', kind: 'tag' }]} />
         </div>
       )}
-    </Frame>
+    </Modal>
   );
 }
 
 /** Every change to the BOQ after it was approved, before → after. */
-function AmendmentsSheet({ site, boqId, onClose, inline }) {
+function AmendmentsSheet({ site, boqId, onClose }) {
   const r = useApi(boqId ? `/boq/${boqId}/amendments` : null, [boqId]);
   const list = r.data || [];
   return (
-    <Frame inline={inline} title={`Amendments: ${site.name}`} sub="Every change to the BOQ after it was approved, before and after" onClose={onClose}>
-      {!boqId ? <Card><Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty></Card>
+    <Modal full title={`Amendments · ${site.name}`} sub="Every change to the BOQ after it was approved, before → after" onClose={onClose}>
+      {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty>
         : r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the amendments" />
           : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was approved.</Empty></Card>
             : list.map((a) => (
-              <Card key={a.id} title={a.reason} sub={`${a.by || '—'}, ${D(a.at, true)}`} flush>
+              <Card key={a.id} title={a.reason} sub={`${a.by || '—'} · ${D(a.at, true)}`} flush>
                 <DataTable minw={640} rows={a.lines.map((l, i) => ({
-                  line: l.kind === 'WO_LINE' ? `Line ${l.sno}: ${l.description}` : `${l.itemCode} ${l.itemName}`,
+                  line: l.kind === 'WO_LINE' ? `Line ${l.sno} · ${l.description}` : `${l.itemCode} · ${l.itemName}`,
                   from: l.from != null ? `${num(l.from)} ${l.uom || ''}` : '—', to: l.to != null ? `${num(l.to)} ${l.uom || ''}` : '—',
                   by: `+${num(l.qty)}`, _key: i,
                 }))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
               </Card>
             ))}
-    </Frame>
+    </Modal>
   );
 }
 
 /** Everything that happened on this site, newest first. Read-only. */
-function ActivitySheet({ site, onClose, inline }) {
+function ActivitySheet({ site, onClose }) {
   const r = useApi(`/sites/${site.id}/log`, [site.id]);
   const rows = (r.data || []).map((l) => ({
     at: D(l.at), _s_at: String(l.at), area: [l.area, AREA_TONE[l.area] || 'neutral'], doc: l.doc || '—', what: l.what,
     note: l.note ? `“${l.note}”` : '', by: l.by || 'System', _key: l.id,
   }));
   return (
-    <Frame inline={inline} title={`Activity log: ${site.name}`} sub="Everything that happened on this site, newest first. Read-only." onClose={onClose}>
+    <Modal full title={`Activity log · ${site.name}`} sub="Everything that happened on this site, newest first. Read-only." onClose={onClose}>
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the log" /> : (
         <div className="card">
           <DataTable filters={['area']} minw={760} empty="Nothing has happened on this site yet." rows={rows} cols={[
@@ -293,7 +260,7 @@ function ActivitySheet({ site, onClose, inline }) {
             { k: 'what', label: 'What happened', sub: 'note' }, { k: 'by', label: 'By' }]} />
         </div>
       )}
-    </Frame>
+    </Modal>
   );
 }
 
@@ -356,7 +323,7 @@ function TeamModal({ site, plan, onClose, onSaved }) {
           })}
         </div>
       </div>
-      <Field label="Reason for the change" hint="Required. It goes into the site’s history.">
+      <Field label="Why the change (required — it goes into the site’s history)">
         <textarea className="inp" rows={2} value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} />
       </Field>
     </Modal>
