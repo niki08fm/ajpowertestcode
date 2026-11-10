@@ -25,9 +25,11 @@ export default function ReportCenter() {
   const [pins, setPins] = useState(() => pref.get('pins', uid));
   const [mine0, setMine] = useState(() => pref.get('mine', uid));
 
+  const faces = r.data?.reports?.length && r.data.reports.every((x) => x.overview);
   const head = (
     <PageHead back={{ to: '/', label: 'Home' }} title="Report center"
-      sub="Find a report and pin the ones you use. Every report can be searched, sorted, filtered and copied to a spreadsheet." />
+      sub={faces ? 'Every report opens on an overview of your sites. Switch to Detail for every line, to search, filter and download.'
+        : 'Find a report and pin the ones you use. Every report can be searched, sorted, filtered and copied to a spreadsheet.'} />
   );
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="your reports" /></div></>;

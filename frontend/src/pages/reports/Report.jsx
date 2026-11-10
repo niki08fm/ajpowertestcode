@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { useApi, Loading, ErrorNote, useToast, Modal } from '../../components/ui';
-import { Btn, Card, Tiles, Banner, Empty, Chart, DateRange, PersonPick } from '../../components/proto';
+import { Btn, Card, Tiles, Stats, Banner, Empty, Chart, DateRange, PersonPick } from '../../components/proto';
+import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
 import { withBranch } from '../../api';
 import { reportPdf, reportXlsx, saveFile } from '../../lib/reportFiles';
@@ -22,6 +23,7 @@ const MONEY_NAME = { contract: 'contract value', billing: 'billing', cost: 'cost
  * reports). The rows come from the server, already cut to this login.
  */
 const F0 = { project: 'ALL', place: 'ALL', from: '', to: '', item: 'ALL', person: '', kind: 'ALL' };
+const TONE_ICON = { stopped: 'alert', attention: 'clock', info: 'info', done: 'check' };
 const D = (x) => { if (!x) return ''; const p = x.split('-'); return `${Number(p[2])} ${MON[Number(p[1]) - 1]} ${p[0]}`; };
 
 export default function ReportPage() {
@@ -41,6 +43,8 @@ function Report({ id, v, given }) {
   const [f, setF0] = useState(() => ({ ...F0, ...(saved?.f || {}), ...given }));
   const setF = (o) => setF0({ ...f, ...o });
   const [pick, setPick] = useState(null);
+  // a report with an overview opens on it; the table is its detail (?face=detail opens the table)
+  const [face, setFace] = useState(() => (given.project || saved || new URLSearchParams(window.location.search).get('face') === 'detail' ? 'detail' : 'overview'));
   const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.place !== 'ALL' ? `place=${f.place}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
     f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : '',
     access?.role === 'Store' && storeId ? `storeId=${storeId}` : ''].filter(Boolean).join('&');
@@ -118,7 +122,17 @@ function Report({ id, v, given }) {
             <b>{saved.name}</b> — your saved version of {out.title}. Change anything below and update it, or save it again under a new name.
           </Banner>
         ) : null}
-        <div className="gap fbar">
+        {out.overview ? (
+          <div className="ov-switch" role="tablist" aria-label="How to see this report">
+            {[['overview', 'Overview', 'All sites at a glance'], ['detail', 'Detail', site ? `${site.name} only` : 'Every line, searchable']].map(([k, l, d]) => (
+              <button key={k} type="button" role="tab" aria-selected={face === k} className={face === k ? 'on' : ''}
+                onClick={() => { setFace(k); if (k === 'overview' && f.project !== 'ALL') setF({ project: 'ALL' }); }}>
+                <b>{l}</b><small>{d}</small>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {out.overview && face === 'overview' ? null : <div className="gap fbar">
           {out.filters.length
             ? <span className="lbl">Show</span>
             : <span className="muted" style={{ fontSize: '13px' }}>Search, filter, sort or group the rows, then save it as your own report.</span>}
@@ -161,8 +175,22 @@ function Report({ id, v, given }) {
           <Btn kind="sm" icon="person" onClick={() => setSaving({ name: saved ? `${saved.name} (copy)` : `${out.title} — mine` })}>
             {saved ? 'Save as new' : 'Save my version'}
           </Btn>
-        </div>
-        {out.tiles && out.tiles.length ? <Tiles items={out.tiles} /> : null}
+        </div>}
+        {out.overview && face === 'overview' ? (
+          <>
+            {out.tiles && out.tiles.length ? <Stats items={out.tiles.map((t) => ({ ...t, tone: t.tone || 'neutral', icon: TONE_ICON[t.tone] }))} /> : null}
+            <Overview ov={out.overview} onPick={(sid) => { setF({ project: String(sid) }); setFace('detail'); }} />
+          </>
+        ) : null}
+        {out.overview && face === 'detail' && site ? (
+          <div className="ov-only">
+            <span>Showing <b>{site.name}</b> only</span>
+            <button type="button" className="btn link" onClick={() => setF({ project: 'ALL' })}>Show every site</button>
+            <button type="button" className="btn link" onClick={() => { setF({ project: 'ALL' }); setFace('overview'); }}>Back to the overview</button>
+          </div>
+        ) : null}
+        {!out.overview && out.tiles && out.tiles.length ? <Tiles items={out.tiles} /> : null}
+        {out.overview && face === 'overview' ? null : <>
         {out.share ? <ShareCard share={out.share} picked={pick} onPick={setPick} /> : null}
         {out.chart ? (() => {
           const hay = out.rows.map((x) => out.cols.map((c) => { const val = x[c.k]; return Array.isArray(val) ? val.join(' ') : val == null ? '' : String(val); }).join(' ').toLowerCase());
@@ -179,6 +207,7 @@ function Report({ id, v, given }) {
             init={saved ? saved.table : undefined} onState={(st) => { tbl.current = st; }}
             minw={Math.max(560, out.cols.length * 110)} empty="Nothing to show for these filters." />
         </Card>
+        </>}
         {out.hidden && out.hidden.length ? (
           <Banner tone="info">{`Columns with ${out.hidden.map((k) => MONEY_NAME[k]).join(', ')} are not shown to a ${user.department} login.`}</Banner>
         ) : null}
@@ -203,5 +232,44 @@ function Report({ id, v, given }) {
         </Modal>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A report's overview face: one line per site, a bar and a figure, or a row
+ * of cells (one per department). A click opens the detail, cut to that site.
+ */
+function Overview({ ov, onPick }) {
+  return (
+    <Card title={ov.title} sub={ov.sub} flush>
+      {!ov.rows.length ? <Empty title="Nothing here">{ov.empty || 'No site to show.'}</Empty> : ov.cells ? (
+        <div className="ov ov-cells" style={{ '--n': ov.cells.length }}>
+          <div className="ov-hd"><span />{ov.cells.map((c) => <span key={c}>{c}</span>)}<span /></div>
+          {ov.rows.map((r) => (
+            <button key={r.id} type="button" className="ov-r" onClick={() => onPick(r.id)}>
+              <span className="ov-n"><b>{r.name}</b><small>{r.note ? <span className="ov-flag">{r.note}</span> : r.sub}</small></span>
+              {r.cells.map((c, i) => (
+                <span key={i} className={`ov-c ${c.tone || ''}`} data-l={ov.cells[i]}>
+                  <span className="ov-cv">{c.p}%</span><span className="ov-bar"><i style={{ width: `${c.p}%` }} /></span>
+                </span>
+              ))}
+              <Icon name="chevronRight" size={16} />
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="ov">
+          {ov.steps ? <div className="ov-steps"><span />{<span className="ov-scale">{ov.steps.map((x) => <i key={x}>{x}</i>)}</span>}<span /></div> : null}
+          {ov.rows.map((r) => (
+            <button key={r.id} type="button" className={`ov-r ${r.tone || ''}`} onClick={() => onPick(r.id)}>
+              <span className="ov-n"><b>{r.name}</b><small>{r.sub}</small></span>
+              <span className="ov-b"><span className="ov-bar"><i style={{ width: `${Math.max(r.p, r.p ? 3 : 0)}%` }} /></span>{r.note ? <small>{r.note}</small> : null}</span>
+              <span className="ov-v">{r.value}</span>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }

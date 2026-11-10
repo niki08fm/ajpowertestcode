@@ -97,8 +97,9 @@ const REPORTS = [
   {
     id: 'portfolio', area: 'Position', title: 'Project status',
     desc: 'Every project: stage, health, material, billing, margin and open issues.',
-    // the site team and the project manager get the site reports instead (design: site-reports.js)
-    roles: ['MGMT', 'GM', 'PLAN', 'BILL'], filters: [],
+    // the site team and the project manager get the site reports instead (design: site-reports.js);
+    // Planning gets Where every site stands and Department progress (planReports.js)
+    roles: ['MGMT', 'GM', 'BILL'], filters: [],
     async run(req, f) {
       const sites = await sitesFor(req, f);
       const IN = ids(sites);
@@ -169,7 +170,7 @@ const REPORTS = [
       const sites = (await sitesFor(req, f)).filter((s) => s.wo_id);
       const lines = await many(
         `SELECT site_id, sno, description, uom, contracted_qty, var_qty, supply_rate, inst_rate, contract_value,
-                indented_qty, billed_qty
+                indented_qty, billed_qty, original_value
            FROM v_billing_line WHERE site_id IN (?) ORDER BY site_id, sno`, [ids(sites)]);
       const S = new Map(sites.map((s) => [Number(s.id), s]));
       let val = 0;
@@ -187,7 +188,9 @@ const REPORTS = [
         };
       });
       return {
-        tiles: [{ label: 'Work-order lines', value: rows.length }, { label: 'Contract value', value: M(val), money: 'contract' }],
+        overview: PLAN.woregOverview(sites, rows, lines),
+        tiles: [{ label: 'Work-order lines', value: rows.length }, { label: 'Contract value', value: M(val), money: 'contract' },
+          { label: 'Sites with a work order', value: sites.length }, { label: 'RA lines', value: lines.filter((w) => !N(w.contracted_qty) && !N(w.var_qty)).length, sub: 'billed as measured' }],
         cols: [col('proj', 'Project', { sub: 'wo' }), col('d', 'Description'), col('q', 'Contract qty', { al: 'r' }),
           col('am', 'Amended', { al: 'r' }), col('sr', 'Supply rate', { al: 'r', money: 'contract' }),
           col('ir', 'Installation rate', { al: 'r', money: 'contract' }), col('amt', 'Amount', { al: 'r', money: 'contract' }),
@@ -199,7 +202,7 @@ const REPORTS = [
   {
     id: 'boq', area: 'Material', title: 'BOQ status and amendments',
     desc: 'Every BOQ, where it is, and the lines indented past their estimate.',
-    roles: ['MGMT', 'GM', 'PM', 'PLAN', 'BILL'], filters: [],
+    roles: ['MGMT', 'GM', 'PM', 'BILL'], filters: [],
     async run(req, f) {
       const sites = (await sitesFor(req, f)).filter((s) => s.wo_id);
       const am = await many(
@@ -226,7 +229,7 @@ const REPORTS = [
   {
     id: 'overest', area: 'Material', title: 'Lines past the estimate',
     desc: 'Every BOQ item indented past its estimate, and whether it is still inside the allowance.',
-    roles: ['MGMT', 'GM', 'PLAN', 'PM'], filters: ['project'],
+    roles: ['MGMT', 'GM', 'PM'], filters: ['project'],
     async run(req, f) {
       const sites = (await sitesFor(req, f)).filter((s) => s.boq_status === 'LOCKED');
       const S = new Map(sites.map((s) => [Number(s.id), s]));
@@ -268,6 +271,11 @@ for (const r of require('./siteReports').SITE_REPORTS) {
 for (const r of require('./storeReports').STORE_REPORTS) {
   REPORTS.push({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
 }
+// Planning's own reports, each with an overview and a detail face
+const PLAN = require('./planReports');
+for (const r of PLAN.PLAN_REPORTS.slice().reverse()) {
+  REPORTS.unshift({ ...r, run: async (req, f) => r.run(req, f, await sitesFor(req, f)) });
+}
 // cost and margin, delays, the PRN and challan registers, stock, buying and billing
 const MORE = require('./moreReports');
 for (const r of MORE.MORE_REPORTS) {
@@ -304,16 +312,19 @@ function shown(out, role) {
   // a sort key goes with its column: a hidden money column leaves no figure behind
   const rows = (out.rows || []).map((r) => Object.fromEntries(Object.entries(r)
     .filter(([k, v]) => v !== undefined && (k.startsWith('_s_') ? keep.has(k.slice(3)) : k.startsWith('_') || keep.has(k) || keep.has(k.replace(/Tone$/, ''))))));
-  return { ...out, tiles: (out.tiles || []).filter((t) => !t.money || sees.includes(t.money)), cols, rows, hidden };
+  // an overview line keeps its bar, but not a figure this login may not see
+  const overview = out.overview ? { ...out.overview, rows: out.overview.rows.map((r) => (r.money && !sees.includes(r.money) ? { ...r, value: '' } : r)) } : undefined;
+  return { ...out, overview, tiles: (out.tiles || []).filter((t) => !t.money || sees.includes(t.money)), cols, rows, hidden };
 }
 
 router.get('/', validate(query, 'query'), wrap(async (req, res) => {
   const role = roleOf(req);
   const list = forRole(role);
-  const counts = await Promise.all(list.map((r) => r.run(req, req.query).then((o) => o.rows.length).catch(() => null)));
+  const runs = await Promise.all(list.map((r) => r.run(req, req.query).catch(() => null)));
+  const counts = runs.map((o) => (o ? o.rows.length : null));
   res.json({
     areas: AREAS.filter((a) => list.some((r) => r.area === a)),
-    reports: list.map((r, i) => ({ id: r.id, area: r.area, title: r.title, desc: r.desc, filters: r.filters, rows: counts[i] })),
+    reports: list.map((r, i) => ({ id: r.id, area: r.area, title: r.title, desc: r.desc, filters: r.filters, rows: counts[i], overview: !!runs[i]?.overview })),
   });
 }));
 
