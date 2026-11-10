@@ -30,7 +30,8 @@ export default function Sites() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const client = params.get('client');
-  const [filter, setFilter] = useState('all');
+  // a Home tile opens this list already cut to its stage (?stage=RETURNED)
+  const [filter, setFilter] = useState(() => params.get('stage') || 'all');
 
   const all = (board.loaded ? board.sites : [])
     .filter((s) => !client || String(s.client?.id) === client)

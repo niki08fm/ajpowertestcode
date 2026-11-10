@@ -1,0 +1,62 @@
+/* TRIAL — the second look, Planning login only (App.jsx sets data-shell="v2").
+   Direction, agreed from the QwikCA reference: one dark frame (menu and top bar as one piece),
+   a white page head, a strip of figures that opens every Home, and quiet white panels below.
+   Colours and font stay AJ Power's: navy frame, teal for action, amber / red / green for state. */
+
+/* the frame: the top bar joins the menu */
+[data-shell="v2"] .top { background: var(--navy); border-bottom-color: var(--navy-line); color: var(--navy-ink); }
+[data-shell="v2"] body::before { background: var(--navy); }
+[data-shell="v2"] .top .crumb { color: var(--navy-ink); }
+[data-shell="v2"] .top .crumb .muted, [data-shell="v2"] .top .crumb .sep { color: var(--navy-muted); }
+[data-shell="v2"] .top .topbtn { background: var(--navy-2); border-color: var(--navy-line); color: var(--navy-ink); }
+[data-shell="v2"] .top .topbtn:hover { border-color: var(--navy-muted); }
+[data-shell="v2"] .top .brsel { color: var(--navy-ink); background-color: transparent; }
+[data-shell="v2"] .top .brsel option { color: var(--ink); background: var(--card); }
+[data-shell="v2"] .nav { border-right: 1px solid var(--navy-line); }
+
+/* search and today's date, in the bar */
+.top-search, .top-date { display: none; }
+[data-shell="v2"] .top-search { display: inline-flex; flex: 0 1 340px; min-width: 0; justify-content: flex-start; color: var(--navy-muted) !important; }
+[data-shell="v2"] .top-search span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+[data-shell="v2"] .top-search kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--navy-line); border-radius: 4px; color: var(--navy-muted); }
+[data-shell="v2"] .top-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--navy-ink); padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-shell="v2"] .top-date svg { color: var(--navy-muted); }
+
+/* the page head is a white band, so every page starts the same way */
+[data-shell="v2"] .page-head { background: var(--card); border-bottom: 1px solid var(--line); padding-top: 20px; padding-bottom: 16px; align-items: center; margin-bottom: 20px; }
+[data-shell="v2"] .page-head h1 { font-size: 22px; }
+
+/* panels: white, one hairline, no shadow */
+[data-shell="v2"] .card { border-radius: 10px; box-shadow: none; }
+
+/* the strip of figures */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.stat { --t: var(--muted); --tb: var(--soft); display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; color: var(--ink);
+  padding: 14px 16px 14px; border: 1px solid color-mix(in srgb, var(--t) 22%, var(--line)); border-radius: 10px;
+  background: linear-gradient(var(--tb), var(--tb)), var(--card); min-width: 0; }
+button.stat { cursor: pointer; transition: border-color .15s, transform .15s; }
+button.stat:hover { border-color: var(--t); }
+button.stat:active { transform: translateY(1px); }
+.stat.attention { --t: var(--st-attn); --tb: color-mix(in oklch, var(--st-attn) 7%, transparent); }
+.stat.stopped   { --t: var(--st-stop); --tb: color-mix(in oklch, var(--st-stop) 6%, transparent); }
+.stat.info      { --t: var(--brand-ink); --tb: color-mix(in oklch, var(--brand) 7%, transparent); }
+.stat.done      { --t: var(--st-done); --tb: color-mix(in oklch, var(--st-done) 7%, transparent); }
+.stat.zero      { --t: var(--faint); --tb: transparent; }
+.stat .st-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.stat .st-l { font-size: 13px; font-weight: 500; color: var(--ink-2); line-height: 1.3; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-top: 4px; }
+.stat .st-i { flex: none; width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; color: var(--t);
+  background: color-mix(in srgb, var(--t) 13%, var(--card)); }
+.stat .st-v { font-size: 28px; font-weight: 600; line-height: 1.1; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat:not(.zero) .st-v { color: var(--t); }
+.stat.zero .st-v { color: var(--faint); }
+.stat .st-s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (max-width: 760px) {
+  [data-shell="v2"] .top-search { flex: 0 0 auto; }
+  [data-shell="v2"] .top-search span, [data-shell="v2"] .top-search kbd, [data-shell="v2"] .top-date { display: none; }
+  [data-shell="v2"] .page-head { margin-bottom: 12px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat { padding: 12px; }
+  .stat .st-v { font-size: 24px; }
+  .stat .st-s { white-space: normal; }
+}

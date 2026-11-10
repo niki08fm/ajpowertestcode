@@ -5,7 +5,7 @@ import { canWrite } from '../../api';
 import { Loading, useToast } from '../../components/ui';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { Icon } from '../../components/icons';
-import { Tiles, MiniList, useRo } from '../../components/proto';
+import { Tiles, Stats, MiniList, useRo } from '../../components/proto';
 import { M } from '../../lib/fmt';
 
 const ISSUE_KIND = { RETURNED: 'BOQ sent back', AMEND: 'Over the BOQ', NOWO: 'No work order', NOBOQ: 'No BOQ', DRAFT: 'BOQ not finished' };
@@ -23,8 +23,6 @@ import {
  * Ready sites are not on the track: there is nothing to do on them.
  */
 
-// the page is named for the day it shows, not for who opened it
-const today = () => new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export default function PlanningDesk() {
   const ro = useRo();
@@ -55,7 +53,18 @@ export default function PlanningDesk() {
   const needs = needsOf(board.sites, board.boqs).filter((n) => n.k !== 'AMEND');
   const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
 
+  const toSites = (k) => () => nav(`/sites?stage=${k}`);
   const parts = [
+    { key: 'stats', title: 'What is waiting', render: () => (
+      <Stats items={[
+        { label: 'No work order', value: count('NOWO'), icon: 'clipboard', tone: 'attention', sub: 'load it first', go: toSites('NOWO') },
+        { label: 'BOQ to prepare', value: count('NOBOQ', 'DRAFT'), icon: 'boq', tone: 'attention', sub: count('DRAFT') ? `${count('DRAFT')} half done` : 'not started', go: () => nav('/boq') },
+        { label: 'Sent back', value: count('RETURNED'), icon: 'undo', tone: 'stopped', sub: 'fix and send again', go: toSites('RETURNED') },
+        { label: 'With approval', value: count('SUBMITTED'), icon: 'clock', tone: 'info', sub: 'GM, then Management', go: toSites('SUBMITTED') },
+        { label: 'To amend', value: count('AMEND'), icon: 'alert', tone: 'stopped', sub: 'PRNs past the estimate', go: toSites('AMEND') },
+        { label: 'Ready for PRNs', value: ready, icon: 'check', tone: 'done', sub: `of ${rows.length} ${rows.length === 1 ? 'site' : 'sites'}`, go: toSites('LOCKED') },
+      ]} />
+    ) },
     { key: 'track', title: 'Where every site stands', render: () => (
       <section className="card track-card">
         <div className="track-head">
@@ -96,7 +105,7 @@ export default function PlanningDesk() {
         </div>
       </section>
     ) },
-    { key: 'needs', title: 'Needs you', render: () => (
+    { key: 'needs', title: 'Needs you', half: true, grow: 2, render: () => (
       <div className="card needs">
         <header className="card-h"><h3>Needs you</h3><span className="sp" /><p>Only what is sent back, overdue or waiting on Planning</p></header>
         {needs.length > 0 && <div className="need-list">{needs.map((n) => (
@@ -114,7 +123,7 @@ export default function PlanningDesk() {
         )}
       </div>
     ) },
-    { key: 'amendDue', title: 'Amendments due', render: () => (
+    { key: 'amendDue', title: 'Amendments due', half: true, render: () => (
       <div className="card needs">
         <header className="card-h"><h3>Amendments due</h3><span className="sp" /><p>PRNs went past the estimate; the site cannot ask for more on those lines until the BOQ is amended</p></header>
         {amends.length > 0 && <div className="need-list">{amends.map((r) => (
@@ -152,8 +161,9 @@ export default function PlanningDesk() {
 
   return (
     <>
-      {ro ? null : <PageHead sub={branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}
-        title={today()}
+      {ro ? null : <PageHead
+        sub={`${branchId ? `${branchName} branch, ` : ''}${rows.length} ${rows.length === 1 ? 'project' : 'projects'}, ${rows.length - ready} still on the way to PRNs`}
+        title="Planning desk"
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
           {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}

@@ -11,6 +11,7 @@ import { RoCtx } from './proto';
  *
  * parts: [{ key, title, half, extra, render: () => node }]
  *   half   sits beside the next half part on a wide screen
+ *   grow   how much of that row a half part takes (2 = twice its neighbour)
  *   extra  not on the standard home; can be added
  */
 const KEY = (uid, home) => `ajp.home.v1.${home}.${uid}`;
@@ -55,7 +56,7 @@ export default function Desk({ uid, home, parts, customizing, onDone }) {
     <>
       <div className="row" style={{ gap: '20px' }}>
         {visible.map((p) => (
-          <div key={p.key} style={{ flex: p.half ? '1 1 420px' : '1 1 100%', minWidth: 0 }}>{p.render()}</div>
+          <div key={p.key} style={{ flex: p.half ? `${p.grow || 1} 1 420px` : '1 1 100%', minWidth: 0 }}>{p.render()}</div>
         ))}
         {!visible.length && <div className="empty" style={{ flex: '1 1 100%' }}>Nothing is on your desk. Use Customize to add parts.</div>}
       </div>

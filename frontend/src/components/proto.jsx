@@ -55,6 +55,30 @@ export const Tiles = ({ items }) => {
   );
 };
 
+/**
+ * The figures that open a Home: each a count of something waiting, with the
+ * thing's own icon, tinted by what it asks of the reader (stop, attention,
+ * info, done, or nothing). A tile with a go() opens the list it counts.
+ * items: [{ label, value, sub, icon, tone, go }]
+ */
+export const Stats = ({ items }) => (
+  <div className="stats">
+    {items.map((t) => {
+      const body = (
+        <>
+          <span className="st-top"><span className="st-l">{t.label}</span>{t.icon ? <span className="st-i"><Icon name={t.icon} size={16} /></span> : null}</span>
+          <span className="st-v">{t.value}</span>
+          {t.sub ? <span className="st-s">{t.sub}</span> : null}
+        </>
+      );
+      const cls = `stat ${t.value === 0 || t.value === '0' ? 'zero' : (t.tone || '')}`;
+      return t.go
+        ? <button key={t.label} type="button" className={cls} onClick={t.go}>{body}</button>
+        : <div key={t.label} className={cls}>{body}</div>;
+    })}
+  </div>
+);
+
 export const Banner = ({ tone = 'info', act, children }) => (
   <div className={`banner ${tone}`}><div>{children}</div>{act || null}</div>
 );

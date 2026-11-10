@@ -464,8 +464,9 @@ function Shell({ children }) {
   useEffect(() => { setNavOpen(false); }, [pathname]);
   // TRIAL (unslop.css): the Planning login alone wears the cleaned-up look, so it can be judged beside the others
   useEffect(() => {
-    if (user?.department === 'Planning') document.documentElement.dataset.look = 'u1';
-    else delete document.documentElement.dataset.look;
+    const el = document.documentElement;
+    if (user?.department === 'Planning') { el.dataset.look = 'u1'; el.dataset.shell = 'v2'; }
+    else { delete el.dataset.look; delete el.dataset.shell; }
   }, [user?.department]);
 
   const [mini, setMini] = useState(() => {
@@ -588,6 +589,10 @@ function Shell({ children }) {
                 hint={`You oversee ${section.label}; its own team does the work here`} />
             )}
           </div>
+          <button type="button" className="topbtn top-search" onClick={() => setCmdOpen(true)} aria-label="Search sites, BOQs and pages">
+            <Icon name="search" size={16} /><span>Search sites, BOQs, pages</span><kbd>Ctrl K</kbd>
+          </button>
+          <span className="top-date" aria-label="Today"><Icon name="calendar" size={15} />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
           <Scope section={section} site={site} store={store} branches={branches}
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore} keeper={!!access?.keeperOnly}
             branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
