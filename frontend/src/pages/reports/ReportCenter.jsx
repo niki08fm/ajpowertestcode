@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
 import { Card, Empty, Chips } from '../../components/proto';
@@ -35,6 +35,8 @@ export default function ReportCenter() {
   if (!r.data) return <>{head}<div className="page-body"><Loading what="your reports" /></div></>;
 
   const reps = r.data.reports;
+  // a login with one report goes straight to it (Planning: amendments and lines past the estimate)
+  if (reps.length === 1) return <Navigate to={`/report-center/${reps[0].id}`} replace />;
   const q = q0.trim().toLowerCase();
   const mine = mine0.filter((m) => reps.some((x) => x.id === m.rep));
   const recent = pref.get('recent', uid).filter((id) => reps.some((x) => x.id === id)).slice(0, 4);

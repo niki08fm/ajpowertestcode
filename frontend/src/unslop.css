@@ -92,3 +92,4 @@
   [data-look="u1"] .needs .need > i { margin-top: 6px; }
   [data-look="u1"] .needs .need .a { grid-column: 2; justify-content: space-between; }
 }
+[data-look="u1"] .fbar .tb-f { max-width: 260px; }

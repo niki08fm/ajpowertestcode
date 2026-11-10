@@ -165,7 +165,8 @@ const REPORTS = [
   {
     id: 'woreg', area: 'Position', title: 'Work order register',
     desc: 'Every work-order line on every site: contract quantity, amendments, rates, and what has been indented and billed.',
-    roles: ['MGMT', 'GM', 'PLAN', 'BILL'], filters: ['project'],
+    // Planning downloads a site's work order from the site page
+    roles: ['MGMT', 'GM', 'BILL'], filters: ['project'],
     async run(req, f) {
       const sites = (await sitesFor(req, f)).filter((s) => s.wo_id);
       const lines = await many(

@@ -34,19 +34,23 @@ before(async () => {
 after(async () => { if (server) server.close(); await pool.end(); });
 
 describe('report center', () => {
-  test('Planning sees its five reports, by area, each with an overview', async (t) => {
+  test('Planning has one report: amendments and lines past the estimate', async (t) => {
     if (!live) return t.skip('no database');
     const r = await api('/reports', PLANNING);
     assert.equal(r.status, 200);
-    assert.deepEqual(r.body.reports.map((x) => x.id).sort(), ['amend', 'boqtime', 'deptprog', 'setup', 'woreg']);
-    assert.deepEqual(r.body.areas, ['Position', 'Material']);
-    assert.ok(r.body.reports.every((x) => x.rows === null || typeof x.rows === 'number'));
-    assert.ok(r.body.reports.every((x) => x.overview), 'every Planning report has an overview face');
+    assert.deepEqual(r.body.reports.map((x) => x.id), ['amend']);
+    assert.deepEqual(r.body.reports[0].filters, ['project', 'kind']);
+    const a = await api('/reports/amend', PLANNING);
+    assert.equal(a.status, 200);
+    assert.ok(a.body.tiles.some((x) => x.label === 'Past the limit'));
+    const m = await api('/reports/amend?kind=made', PLANNING);
+    assert.ok(m.body.cols.some((c) => c.k === 'why'), 'the amendments made, with their reason');
+    assert.equal((await api('/reports/woreg', PLANNING)).status, 403);
   });
 
   test('Where every site stands: the stage, who it waits on, and an overview line per site', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api('/reports/setup', PLANNING);
+    const r = await api('/reports/setup', MANAGEMENT);
     assert.equal(r.status, 200);
     const row = r.body.rows.find((x) => x.n === 'Report Test Site');
     assert.ok(row, 'the site is listed');
@@ -57,7 +61,7 @@ describe('report center', () => {
     assert.equal(ov.p, 25);
     assert.equal(ov.note, 'waiting on Planning');
     // one site only: the detail face asks with siteId
-    const one = await api(`/reports/setup?siteId=${testSiteId}`, PLANNING);
+    const one = await api(`/reports/setup?siteId=${testSiteId}`, MANAGEMENT);
     assert.deepEqual(one.body.rows.map((x) => x.n), ['Report Test Site']);
   });
 
@@ -84,7 +88,7 @@ describe('report center', () => {
 
   test('the work order register lists every line', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api('/reports/woreg', PLANNING);
+    const r = await api('/reports/woreg', MANAGEMENT);
     assert.equal(r.status, 200);
     const l = r.body.rows.find((x) => x.proj === 'Report Test Site');
     assert.equal(l.q, '2 nos');

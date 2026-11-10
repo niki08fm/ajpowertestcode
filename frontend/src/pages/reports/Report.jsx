@@ -76,7 +76,8 @@ function Report({ id, v, given }) {
     toast(pinned ? 'Unpinned from the Report center.' : 'Pinned to the top of the Report center.');
   };
   const head = (
-    <PageHead back={{ to: '/report-center', label: 'Report center' }} title={saved ? saved.name : out?.title || 'Report'}
+    // Planning has one report, which its Report center opens directly: back goes home
+    <PageHead back={user.department === 'Planning' ? { to: '/', label: 'Home' } : { to: '/report-center', label: 'Report center' }} title={saved ? saved.name : out?.title || 'Report'}
       sub={out?.desc} actions={<Btn kind={pinned ? 'on' : ''} icon="star" onClick={togglePin}>{pinned ? 'Pinned' : 'Pin'}</Btn>} />
   );
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;

@@ -75,7 +75,7 @@ async function siteFacts(sites) {
 const setup = {
   id: 'setup', area: 'Position', title: 'Where every site stands',
   desc: 'Each site on the road from work order to live: its stage, how long it has been there, and who it is waiting on.',
-  roles: ['PLAN', 'MGMT', 'GM'], filters: ['project'],
+  roles: ['MGMT', 'GM'], filters: ['project'],
   async run(req, f, sites) {
     const [F, T, money] = await Promise.all([siteFacts(sites), boqTimes(sites),
       many('SELECT site_id, SUM(original_value) AS contract FROM v_billing_line WHERE site_id IN (?) GROUP BY site_id', [ids(sites)])]);
@@ -130,7 +130,7 @@ const CELLS = ['Asked for', 'Bought', 'Sent', 'Received', 'Used', 'Billed'];
 const deptprog = {
   id: 'deptprog', area: 'Position', title: 'Department progress',
   desc: 'For every live site, how far each department has taken its material: asked for, bought, sent, received, used and billed.',
-  roles: ['PLAN', 'MGMT', 'GM'], filters: ['project'],
+  roles: ['MGMT', 'GM'], filters: ['project'],
   async run(req, f, sites) {
     const IN = ids(sites);
     const [money, flow, cons, prns] = await Promise.all([
@@ -189,7 +189,7 @@ const deptprog = {
 const boqtime = {
   id: 'boqtime', area: 'Material', title: 'BOQ time and send-backs',
   desc: 'How long each BOQ took, from the work order to approval, how often it was sent back, and why.',
-  roles: ['PLAN', 'MGMT', 'GM'], filters: ['project'],
+  roles: ['MGMT', 'GM'], filters: ['project'],
   async run(req, f, sites) {
     const withWo = sites.filter((s) => s.wo_id);
     const [F, T] = await Promise.all([siteFacts(withWo), boqTimes(withWo)]);
@@ -239,7 +239,7 @@ const boqtime = {
 /* 4 ---------------------------------------------------------------- amendments and lines past the estimate */
 const amend = {
   id: 'amend', area: 'Material', title: 'Amendments and lines past the estimate',
-  desc: 'Which sites have PRNs past the BOQ estimate, whether they are inside the allowance, and the amendments made so far.',
+  desc: 'Every BOQ line the sites have asked for past its estimate, inside the allowance or past the limit, and every amendment made. Filter by project.',
   roles: ['PLAN'], filters: ['project', 'kind'],
   kinds: [['ALL', 'Lines past the estimate'], ['made', 'Amendments made']],
   async run(req, f, sites) {
@@ -263,23 +263,8 @@ const amend = {
       return { ...c, hard };
     });
     const site = (id) => S.get(Number(id));
-    const bySite = locked.map((s) => {
-      const ls = L.filter((c) => Number(c.site_id) === Number(s.id));
-      const am = ams.filter((a) => Number(a.boq_id) === Number(s.boq_id));
-      return { s, n: ls.length, hard: ls.filter((c) => c.hard).length, am: am.length, last: am[0] };
-    }).filter((x) => x.n || x.am);
     const hard = L.filter((c) => c.hard).length;
     const made = f.kind === 'made';
-    const overview = {
-      title: 'Sites with lines past the estimate or amendments', sub: 'Red: past the limit, Planning must amend. Amber: inside the allowance.',
-      rows: bySite.sort((a, b) => b.hard - a.hard || b.n - a.n).map((x) => ({
-        id: Number(x.s.id), name: x.s.name, sub: policyText(x.s),
-        p: x.n ? Math.round((x.hard / x.n) * 100) || 8 : 0, tone: x.hard ? 'stopped' : x.n ? 'attention' : 'done',
-        value: x.n ? plural(x.n, 'line') : 'none over',
-        note: [x.hard ? `${x.hard} past the limit` : '', x.am ? `${plural(x.am, 'amendment')}` : ''].filter(Boolean).join(' · '),
-      })),
-      empty: 'No site has a line past its estimate, and no BOQ has been amended.',
-    };
     const tiles = [
       { label: 'Past the limit', value: hard, tone: hard ? 'stopped' : '', sub: 'Planning must amend these' },
       { label: 'Inside the allowance', value: L.length - hard, tone: L.length - hard ? 'attention' : '', sub: 'allowed, with a warning' },
@@ -288,7 +273,7 @@ const amend = {
     ];
     if (made) {
       return {
-        tiles, overview,
+        tiles,
         cols: [col('proj', 'Project'), col('when', 'Amended on', { sub: 'by' }), col('why', 'Reason'), col('n', 'Lines changed', { al: 'r' })],
         rows: ams.filter((a) => S.has(Number(locked.find((s) => Number(s.boq_id) === Number(a.boq_id))?.id))).map((a) => {
           const s = locked.find((x) => Number(x.boq_id) === Number(a.boq_id));
@@ -297,7 +282,7 @@ const amend = {
       };
     }
     return {
-      tiles, overview,
+      tiles,
       cols: [col('proj', 'Project'), col('line', 'BOQ line', { sub: 'item' }), col('est', 'Estimate', { al: 'r' }),
         col('ind', 'Asked for', { al: 'r' }), col('past', 'Past by', { al: 'r' }), col('pc', '%', { al: 'r' }),
         col('st', 'State', { kind: 'tag' }), col('pol', 'Rule')],
