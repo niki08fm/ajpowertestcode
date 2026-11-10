@@ -29,6 +29,9 @@ const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'd
  * and what to do next), the PRNs, amendments, BOQ change log and
  * activity log one click away, and the site's details.
  */
+// a step's colour says its state (done, where it is, sent back, still to come), not which step it is
+const STEP_INK = { done: 'var(--g)', now: 'var(--brand)', bad: 'var(--red)', '': 'var(--line)' };
+
 export default function SiteDetail() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -114,10 +117,10 @@ export default function SiteDetail() {
             <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
               {steps.map((st, i) => (
                 <div key={i} className="fl" role="listitem">
-                  <span className="t"><i style={{ background: st.tone === 'bad' ? 'var(--red)' : st.c }} />{`Step ${i + 1} · ${st.t}`}</span>
+                  <span className="t"><i style={{ background: STEP_INK[st.tone] }} />{`${i + 1}. ${st.t}`}</span>
                   <span className="p" style={{ fontSize: '24px', color: st.tone === 'bad' ? 'var(--st-stop)' : '' }}>{st.p}</span>
                   <span className="s">{st.s}</span>
-                  <span className="bar"><i style={{ width: `${st.bar}%`, background: st.c }} /></span>
+                  <span className="bar"><i style={{ width: `${st.bar}%`, background: STEP_INK[st.tone] }} /></span>
                 </div>
               ))}
             </div>

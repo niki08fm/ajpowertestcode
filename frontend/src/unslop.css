@@ -1,0 +1,94 @@
+/* TRIAL — the Planning login only (App.jsx sets data-look="u1" for it).
+   A polish pass after the unslop checklist (unslop by Damir Sokolovsky, @heydamir, CC BY 4.0):
+   the palette, the font and every screen's layout stay as the prototype has them; what goes is
+   the habit — capitals with wide tracking, pills on everything, shadows under every card, heavy
+   weights, a table toolbar that wraps, and a Home that does not fit a phone.
+   To drop the trial: delete this file, its import in main.jsx and the effect in App.jsx. */
+:root[data-look="u1"] { --sh: none; --r-lg: 10px; }
+
+/* type: sentence case, two weights, figures that line up */
+[data-look="u1"] .nav-cap,
+[data-look="u1"] .lbl,
+[data-look="u1"] .eyebrow,
+[data-look="u1"] table.t th,
+[data-look="u1"] table.bq th,
+[data-look="u1"] .track-row .stage .lbl { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
+[data-look="u1"] table.t th::first-letter, [data-look="u1"] table.bq th::first-letter { text-transform: uppercase; }
+[data-look="u1"] .page-head h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.01em; }
+[data-look="u1"] .page-head p { margin-top: 4px; }
+[data-look="u1"] .track-head h2 { font-size: 16px; font-weight: 600; }
+[data-look="u1"] .card-h h3, [data-look="u1"] .card > header h3 { font-weight: 600; }
+[data-look="u1"] table.t td, [data-look="u1"] table.bq td, [data-look="u1"] .tb-n, [data-look="u1"] .dl dd { font-variant-numeric: tabular-nums; }
+[data-look="u1"] .fl .p { font-size: 20px !important; font-weight: 600; letter-spacing: -0.01em; }
+
+/* the menu: the densest part, rows of one height, counts as quiet figures */
+[data-look="u1"] .nav { gap: 8px; }
+[data-look="u1"] .nav-cap { padding: 16px 10px 4px; }
+[data-look="u1"] .nav-item { min-height: 36px; padding: 6px 10px; font-size: 14px; gap: 10px; }
+[data-look="u1"] .nav-item.on { font-weight: 500; }
+[data-look="u1"] .nav-item .badge { background: none; padding: 0 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--navy-muted); }
+[data-look="u1"] .nav-item .badge.y { background: none; color: oklch(0.80 0.13 85); font-weight: 600; }
+[data-look="u1"] .nav-item .badge.r { background: none; color: oklch(0.74 0.15 25); font-weight: 600; }
+
+/* corners: controls 6, cards 10; a pill only where the thing is a marker on a line */
+[data-look="u1"] .chiprow { gap: 4px; }
+[data-look="u1"] .chip { border-radius: 6px; border-color: transparent; background: none; color: var(--muted); min-height: 32px; padding: 4px 10px; }
+[data-look="u1"] .chip:hover { border-color: transparent; background: var(--soft); color: var(--ink); }
+[data-look="u1"] .chip.on { background: var(--soft); border-color: transparent; color: var(--ink); font-weight: 500; }
+[data-look="u1"] .chip .n { font-size: 12px; font-variant-numeric: tabular-nums; }
+[data-look="u1"] .btn.toggle { border-radius: 6px; }
+[data-look="u1"] .seg { border-radius: 6px; }
+[data-look="u1"] .banner.info { border-color: color-mix(in oklch, var(--brand) 28%, var(--line)); }
+[data-look="u1"] .bar { height: 6px; box-shadow: none; }
+
+/* Home: the road each site is on is the one rich thing; the rest stays quiet */
+[data-look="u1"] .track-head { align-items: flex-start; padding: 16px 20px 8px; }
+[data-look="u1"] .track-head .ready { display: flex; align-items: baseline; gap: 6px; }
+[data-look="u1"] .track-head .ready b { font-size: 20px; display: inline; }
+[data-look="u1"] .track-row { min-height: 56px; }
+[data-look="u1"] .track-row .stage .n { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+[data-look="u1"] .track-row .site-n { padding: 0; font-size: 14px; font-weight: 500; color: var(--ink); }
+[data-look="u1"] .track-row .site-n:hover { color: var(--brand-ink); }
+[data-look="u1"] .track-row .pill { border-radius: 6px; border-width: 1px; font-weight: 500; padding: 4px 8px; }
+[data-look="u1"] .track-row .pill.g { border-color: var(--g); color: var(--st-done); background: linear-gradient(var(--gbg), var(--gbg)), var(--card); }
+[data-look="u1"] .track-row .pbar { border-radius: 2px; }
+[data-look="u1"] .track-row .go { font-weight: 500; padding: 8px 12px; margin-right: -12px; border-radius: 6px; }
+[data-look="u1"] .track-row .go:hover { background: var(--brand-soft); }
+[data-look="u1"] .track-row .go.r:hover { background: var(--rbg); }
+[data-look="u1"] .needs .need { gap: 12px; }
+[data-look="u1"] .needs .need > i { width: 8px; height: 8px; }
+[data-look="u1"] .needs .need .t b { font-weight: 600; }
+[data-look="u1"] .needs .need .age.r { font-weight: 500; }
+
+/* a table's tools sit on one line */
+[data-look="u1"] .tb { gap: 8px; padding: 12px 20px; flex-wrap: nowrap; }
+[data-look="u1"] .tb-s { flex: 1 1 180px; max-width: 240px; }
+[data-look="u1"] .tb-f { max-width: 170px; }
+[data-look="u1"] table.t td { padding-top: 12px; padding-bottom: 12px; }
+[data-look="u1"] table.t td small { white-space: nowrap; }
+
+/* the BOQ sheet says its count in a line, not in four boxes */
+[data-look="u1"] .sumline { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+[data-look="u1"] .sumline b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+[data-look="u1"] .sumline b.warn { color: var(--st-attn); }
+.sumline { margin: 0; }
+
+/* a phone: every site in two lines, every need with its button under it */
+@media (max-width: 760px) {
+  [data-look="u1"] .tb { flex-wrap: wrap; }
+  [data-look="u1"] .track-scroll { max-height: none; padding: 0 16px; }
+  [data-look="u1"] .track { min-width: 0; }
+  [data-look="u1"] .track-row.head { display: none; }
+  [data-look="u1"] .track-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; padding: 12px 0 4px; min-height: 0; }
+  [data-look="u1"] .track-row:nth-child(2) { border-top: 0; }
+  [data-look="u1"] .track-row .cell { display: none; }
+  [data-look="u1"] .track-row .cell:has(.pill) { display: flex; height: auto; }
+  [data-look="u1"] .track-row .cell::before, [data-look="u1"] .track-row .cell::after { display: none; }
+  [data-look="u1"] .track-row .go { grid-column: 1 / -1; justify-self: start; margin: 0 0 0 -12px; min-height: 40px; }
+  [data-look="u1"] .track-card .legend { display: none; }
+  [data-look="u1"] .track-head { padding: 16px 16px 4px; }
+  [data-look="u1"] .needs .need-list { max-height: none; }
+  [data-look="u1"] .needs .need { grid-template-columns: 8px minmax(0, 1fr); align-items: start; padding: 12px 16px; }
+  [data-look="u1"] .needs .need > i { margin-top: 6px; }
+  [data-look="u1"] .needs .need .a { grid-column: 2; justify-content: space-between; }
+}

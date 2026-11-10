@@ -11,7 +11,6 @@ import {
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
-import { Tiles } from '../../components/proto';
 import { DocMenu } from '../store/common';
 import { boqDocs } from '../../lib/planDocs';
 
@@ -496,8 +495,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
         )}
       >
         <div className="vstack" style={{ padding: '4px 24px 24px' }}>
-          <Tiles items={[{ label: 'prepared', value: data.prepared }, { label: 'still to prepare', value: data.remaining, tone: data.remaining ? 'attention' : '' },
-            { label: 'work order lines', value: data.ofLines }, { label: 'item lines', value: itemLines }]} />
+          <p className="sumline">
+            <span><b>{data.prepared}</b> of {data.ofLines} work order lines prepared{data.remaining ? <>, <b className="warn">{data.remaining}</b> still to prepare</> : null}</span>
+            <span className="muted">{itemLines} item {itemLines === 1 ? 'line' : 'lines'}</span>
+          </p>
 
           {returned && (
             <Banner kind="bad">

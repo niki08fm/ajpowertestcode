@@ -23,13 +23,8 @@ import {
  * Ready sites are not on the track: there is nothing to do on them.
  */
 
-const greeting = () => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-};
-const today = () => new Date().toLocaleDateString('en-IN', {
-  weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
-});
+// the page is named for the day it shows, not for who opened it
+const today = () => new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
 
 export default function PlanningDesk() {
   const ro = useRo();
@@ -157,8 +152,8 @@ export default function PlanningDesk() {
 
   return (
     <>
-      {ro ? null : <PageHead sub={`${today()} · ${branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}`}
-        title={`${greeting()}, ${user.name.split(' ')[0]}`}
+      {ro ? null : <PageHead sub={branchId ? `${branchName} branch` : `All ${board.sites.length} ${board.sites.length === 1 ? 'project' : 'projects'}`}
+        title={today()}
         actions={<>
           <CustomizeButton onClick={() => setCustomizing(true)} />
           {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}
@@ -176,7 +171,7 @@ function TrackRow({ r, onAct }) {
   return (
     <div className="track-row">
       <span className="who">
-        <Link className="btn link" style={{ padding: 0, fontWeight: 600, fontSize: '14px' }} to={`/sites/${r.s.id}`}>{r.s.name}</Link>
+        <Link className="btn link site-n" to={`/sites/${r.s.id}`}>{r.s.name}</Link>
         <small>{r.s.workOrder ? (r.s.workOrder.docNo || r.s.workOrder.clientWoNo) : 'no WO'} · {r.s.client?.name || 'no client'}</small>
       </span>
       {STEPS.map((label, n) => {
@@ -192,14 +187,14 @@ function TrackRow({ r, onAct }) {
                 {prog != null && <span className="pbar"><i style={{ width: `${Math.round(prog * 100)}%` }} /></span>}
               </span>
             ) : n === 4 && kind === 'done' ? (
-              <span className="pill" style={{ borderColor: 'var(--g)', color: 'var(--g)', background: 'var(--gbg)' }}>ready</span>
+              <span className="pill g">ready</span>
             ) : (
               <span className={`dot ${done ? 'done' : ''}`} />
             )}
           </div>
         );
       })}
-      <button type="button" className={`go ${kind === 'bad' ? 'r' : ''}`} onClick={onAct}>{ACT[r.k]} →</button>
+      <button type="button" className={`go ${kind === 'bad' ? 'r' : ''}`} onClick={onAct}>{ACT[r.k]}</button>
     </div>
   );
 }

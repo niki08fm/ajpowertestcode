@@ -462,6 +462,11 @@ function Shell({ children }) {
   const [crumbAt, setCrumb] = useState({ path: '', title: '' });
   const crumb = crumbAt.path === pathname ? crumbAt.title : '';
   useEffect(() => { setNavOpen(false); }, [pathname]);
+  // TRIAL (unslop.css): the Planning login alone wears the cleaned-up look, so it can be judged beside the others
+  useEffect(() => {
+    if (user?.department === 'Planning') document.documentElement.dataset.look = 'u1';
+    else delete document.documentElement.dataset.look;
+  }, [user?.department]);
 
   const [mini, setMini] = useState(() => {
     try { return localStorage.getItem('ajp.nav') === 'mini'; } catch { return false; }
