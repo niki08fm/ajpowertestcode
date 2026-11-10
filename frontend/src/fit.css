@@ -193,3 +193,4 @@ a.nav-item { text-decoration: none; }
 .wnote { font-size: 13px; color: var(--muted); font-style: italic; padding: 0 2px; }
 .wcards.ind { grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); }
 .wcards.ind .who small { white-space: nowrap; }
+.hc-r { grid-template-columns: minmax(0, 34%) minmax(0, 1fr) 56px; }  /* a phone: the bar gives way, the row never runs past the screen */

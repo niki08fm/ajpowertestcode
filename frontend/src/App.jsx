@@ -462,12 +462,12 @@ function Shell({ children }) {
   const [crumbAt, setCrumb] = useState({ path: '', title: '' });
   const crumb = crumbAt.path === pathname ? crumbAt.title : '';
   useEffect(() => { setNavOpen(false); }, [pathname]);
-  // TRIAL (unslop.css): the Planning login alone wears the cleaned-up look, so it can be judged beside the others
+  // every login wears the agreed look: the dark frame (look-v2.css) over the tidy-up pass (unslop.css)
   useEffect(() => {
     const el = document.documentElement;
-    if (user?.department === 'Planning') { el.dataset.look = 'u1'; el.dataset.shell = 'v2'; }
-    else { delete el.dataset.look; delete el.dataset.shell; }
-  }, [user?.department]);
+    el.dataset.look = 'u1'; el.dataset.shell = 'v2';
+    return () => { delete el.dataset.look; delete el.dataset.shell; };
+  }, []);
 
   const [mini, setMini] = useState(() => {
     try { return localStorage.getItem('ajp.nav') === 'mini'; } catch { return false; }
@@ -590,7 +590,7 @@ function Shell({ children }) {
             )}
           </div>
           <button type="button" className="topbtn top-search" onClick={() => setCmdOpen(true)} aria-label="Search sites, BOQs and pages">
-            <Icon name="search" size={16} /><span>Search sites, BOQs, pages</span><kbd>Ctrl K</kbd>
+            <Icon name="search" size={16} /><span>Search</span><kbd>Ctrl K</kbd>
           </button>
           <span className="top-date" aria-label="Today"><Icon name="calendar" size={15} />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
           <Scope section={section} site={site} store={store} branches={branches}
@@ -788,7 +788,8 @@ const remembered = (key) => { try { return localStorage.getItem(key); } catch { 
 
 function Workspace({ user, access, signOut }) {
   const sections = menuFor(access);
-  const home = sections.some((s) => s.id === 'site') ? '/site/home'
+  // the site Home is home only for a login that has it: Management and the GM oversee sites without one
+  const home = sections.some((s) => s.id === 'site' && s.screens.some((x) => x.to === '/site/home')) ? '/site/home'
     : access?.role === 'Store' ? '/store/home' : access?.role === 'Procurement' ? '/procure/home'
       : access?.role === 'Billing' ? '/billing/home' : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
