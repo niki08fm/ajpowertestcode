@@ -375,7 +375,7 @@ const reachable = (sections, access, pathname) => {
 };
 
 // departments moved to the agreed look (look-v2.css, unslop.css), one at a time
-const NEW_LOOK = ['Planning'];
+const NEW_LOOK = ['Planning', 'Management', 'General Manager', 'Project Manager', 'Site', 'Store', 'Procurement', 'Billing'];
 
 export const SOON = [
   { id: 'accounts', label: 'Accounts', icon: 'wallet' },

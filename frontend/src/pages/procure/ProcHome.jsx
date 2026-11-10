@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
-import { Card, Tiles, Legend, MiniList, useRo } from '../../components/proto';
+import { Card, Tiles, Stats, Legend, MiniList, useRo } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { D, M } from '../../lib/fmt';
@@ -50,11 +50,12 @@ export default function ProcHome() {
   const d = r.data;
   const iss = (al.data?.rows || []);
   const cues = () => (
-    <Tiles items={[
-      { label: 'PRN lines to decide', value: d.toDecide, sub: `on ${d.prns} PRNs · store or buy`, tone: d.toDecide ? 'attention' : '', go: () => nav('/procure/prns') },
-      { label: 'In the cart', value: d.cart, sub: 'items to compare or order', go: () => nav('/procure/cart') },
-      { label: 'Items short', value: d.short.length, sub: 'not covered by stock or orders', tone: d.short.length ? 'stopped' : '', go: () => nav('/procure/stock?flt=short') },
-      { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: d.late ? 'attention' : '', go: () => nav('/procure/orders') }]} />
+    <Stats items={[
+      { label: 'PRN lines to decide', value: d.toDecide, sub: `on ${d.prns} PRNs · store or buy`, tone: 'attention', icon: 'clipboard', go: () => nav('/procure/prns') },
+      { label: 'In the cart', value: d.cart, sub: 'items to compare or order', tone: 'info', icon: 'cart', go: () => nav('/procure/cart') },
+      { label: 'Waiting approval', value: d.wait, sub: 'comparisons and orders', tone: 'info', icon: 'clock', go: () => nav('/procure/orders') },
+      { label: 'Items short', value: d.short.length, sub: 'not covered by stock or orders', tone: 'stopped', icon: 'alert', go: () => nav('/procure/stock?flt=short') },
+      { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: 'stopped', icon: 'truck', go: () => nav('/procure/orders') }]} />
   );
   const numbers = () => (
     <Tiles items={[
