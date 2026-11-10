@@ -84,11 +84,11 @@ export function LossLines({ doc }) {
 
 /* ------------------------------------------------------------ challans and their papers */
 /** A small download menu (design/prototype: SCR.DocMenu). items: [label, fn][] */
-export function DocMenu({ label = 'Documents', kind = 'sm', items }) {
+export function DocMenu({ label = 'Documents', kind = 'sm', icon = 'down', items }) {
   const [open, setOpen] = useState(false);
   return (
     <span className="dl-wrap">
-      <Btn kind={kind} icon="down" onClick={(e) => { e?.stopPropagation?.(); setOpen(!open); }}>{label}</Btn>
+      <Btn kind={kind} icon={icon} onClick={(e) => { e?.stopPropagation?.(); setOpen(!open); }}>{label}</Btn>
       {open ? (
         <div className="dl-menu" role="menu">
           {items.map((it) => <button key={it[0]} type="button" role="menuitem" onClick={(e) => { e.stopPropagation(); setOpen(false); it[1](); }}>{it[0]}</button>)}

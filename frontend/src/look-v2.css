@@ -60,3 +60,45 @@ button.stat:active { transform: translateY(1px); }
   .stat .st-v { font-size: 24px; }
   .stat .st-s { white-space: normal; }
 }
+
+/* a figure that only states a fact (the site page's contract value, time, BOQ, engineer) */
+.stat.plain { --t: var(--muted); --tb: transparent; }
+.stat.plain .st-v { color: var(--ink); font-size: 20px; }
+
+/* the site page: three tabs under the head */
+.sd-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.sd-tabs button { border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); padding: 10px 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
+.sd-tabs button:hover { color: var(--ink); }
+.sd-tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--brand); }
+
+/* each department's progress: who, a bar with what it means, the share */
+.dpt-r { display: grid; grid-template-columns: 200px minmax(0, 1fr) 132px; gap: 20px; align-items: center; padding: 14px 20px; border-top: 1px solid var(--line-2); }
+.dpt-w b { display: block; font-weight: 600; }
+.dpt-w small, .dpt-b small, .dpt-p small { display: block; color: var(--muted); font-size: 12.5px; }
+.dpt-b { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.dpt-bar { display: block; height: 8px; border-radius: 4px; background: var(--soft); overflow: hidden; }
+.dpt-bar i { display: block; height: 100%; border-radius: 4px; background: var(--line); }
+.dpt-r.now .dpt-bar i { background: var(--brand); }
+.dpt-r.done .dpt-bar i { background: var(--g); }
+.dpt-r.bad .dpt-bar i { background: var(--red); }
+.dpt-p { text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dpt-r.done .dpt-p { color: var(--st-done); } .dpt-r.bad .dpt-p { color: var(--st-stop); font-size: 15px; }
+.dpt-r:not(.now):not(.done):not(.bad) .dpt-p { color: var(--faint); }
+
+/* the site's history: one row per record, each opens it */
+.hist-r { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 16px; gap: 12px; align-items: center; width: 100%; padding: 14px 20px; border: 0; border-top: 1px solid var(--line-2); background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.hist-r:first-child { border-top: 0; }
+.hist-r:hover { background: var(--sunk); }
+.hist-i { width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--soft); color: var(--muted); }
+.hist-t b { display: block; font-weight: 600; } .hist-t small { display: block; color: var(--muted); font-size: 12.5px; }
+.hist-n { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.hist-r > svg { color: var(--faint); }
+
+@media (max-width: 760px) {
+  .dpt-r { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 16px; }
+  .dpt-b { grid-column: 1 / -1; grid-row: 2; }
+  .hist-r { padding: 12px 16px; }
+}
+
+/* a menu of actions never breaks a line in two */
+.dl-menu { min-width: 200px; } .dl-menu button { white-space: nowrap; }

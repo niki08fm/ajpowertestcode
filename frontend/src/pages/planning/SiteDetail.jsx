@@ -5,7 +5,7 @@ import { api, money, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card as OldCard, Loading, ErrorNote, Code, Modal, Field, useToast, useDialog,
 } from '../../components/ui';
-import { Btn, Card, Banner, Chips, Empty } from '../../components/proto';
+import { Btn, Card, Banner, Chips, Empty, Stats } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
@@ -41,6 +41,7 @@ export default function SiteDetail() {
   const ov = useApi(`/sites/${id}/overview`, [id]);
   const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet | prn | amend | boqlog | log
   const [team, setTeam] = useState(false);
+  const [tab, setTab] = useState('overview');
   const plan = user.department === 'Planning';
   const refresh = () => { reload(); ov.reload(); };
 
@@ -57,63 +58,107 @@ export default function SiteDetail() {
   const today = todayIso();
   const gone = total ? Math.max(0, Math.min(total, days(x.startDate, today))) : 0;
 
-  const stages = [
-    { t: 'BOQ estimate', c: 'var(--c1)', p: 'Locked', raw: true, s: o.seesMoney && o.money.est ? `${m(o.money.est)} of ${m(o.money.contract)} contract` : (b?.docNo || ''), bar: 100 },
-    { t: 'Indented', c: 'var(--c2)', p: o.pct.ind, u: 'of the estimate', s: m(o.money.ind), bar: o.pct.ind },
-    { t: 'Received at site', c: 'var(--c3)', p: o.pct.rx, u: 'of indented', s: m(o.money.rx), bar: o.pct.rx },
-    { t: 'Consumed', c: 'var(--c4)', p: o.pct.consumed, u: 'of received', s: m(o.money.consumed), bar: o.pct.consumed },
-    { t: 'Billed', c: 'var(--brand)', p: o.pct.billed, u: 'of indented', s: o.seesMoney ? `${m(o.money.billed)} · against what was indented` : 'against what was indented', bar: o.pct.billed },
-  ];
   const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
   const ap = o.approval; const back = ap?.returned;
   const steps = [
-    { t: 'Work order', c: 'var(--c1)', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
+    { t: 'Work order', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
       s: wo ? `${n} lines${!b || status === 'DRAFT' ? ' · can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
       bar: wo ? 100 : o.draft ? 40 : 0, tone: wo ? 'done' : 'now' },
-    { t: 'BOQ prepared', c: 'var(--c2)', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
+    { t: 'BOQ prepared', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
       s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ' · sent back' : status === 'DRAFT' ? ' · draft' : ''}` : 'items and estimate for each line',
       bar: wo ? pct(ready, n) : 0, tone: status === 'SUBMITTED' ? 'done' : wo ? 'now' : '' },
-    { t: 'Approval', c: 'var(--c3)', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
+    { t: 'Approval', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
       s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} · ${D(back.at)}` : '') : 'GM first, then Management',
       bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
-    { t: 'Live', c: 'var(--brand)', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
+    { t: 'Live', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
   ];
-  const next = !wo ? (o.draft ? 'Finish the work order — the draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
+  const next = !wo ? (o.draft ? 'Finish the work order. The draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
     : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
       : o.stage === 'DRAFT' ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.`
         : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
-          : `Nothing for Planning to do — it is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
+          : `Nothing for Planning to do. It is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
+
+  // once the BOQ is approved: how far each department has taken the site's material
+  const dp = o.dept || {};
+  const depts = [
+    { who: 'Planning', what: 'BOQ', p: 100, tone: o.stage === 'AMEND' ? 'bad' : 'done',
+      big: o.stage === 'AMEND' ? 'Amendment due' : 'Approved',
+      line: o.stage === 'AMEND' ? 'PRNs went past the estimate. Amend the BOQ so the site can ask for more.'
+        : o.counts.amendments ? `Locked · ${plural(o.counts.amendments, 'amendment')} since` : 'Locked, as approved' },
+    { who: 'Site', what: 'Asked for in PRNs', p: o.pct.ind,
+      line: `${plural(o.counts.prns, 'PRN')} · ${o.pct.ind}% of the estimate${dp.prnsWaiting ? ` · ${dp.prnsWaiting} waiting for approval` : ''}`, m: m(o.money.ind) },
+    { who: 'Procurement', what: 'Bought or found in stock', p: dp.arranged || 0,
+      line: o.counts.prns ? `${dp.arranged || 0}% of what the site asked for${dp.toDecide > 0 ? ' · some still to decide' : ''}` : 'Starts with the first PRN' },
+    { who: 'Store', what: 'Sent to the site', p: dp.sent || 0,
+      line: !o.counts.prns ? 'Starts with the first PRN' : !dp.sent ? 'Nothing sent yet' : `${dp.sent}% of what was asked is on the road or has arrived${dp.inTransit > 0 ? ' · some on the road now' : ''}` },
+    { who: 'Site', what: 'Received and used', p: o.pct.rx,
+      line: o.pct.rx ? `${o.pct.rx}% received · ${o.pct.consumed}% of that used` : 'Nothing received yet', m: m(o.money.rx) },
+    { who: 'Billing', what: 'Billed to the client', p: o.pct.billed,
+      line: `${o.pct.billed}% of what was asked${dp.bills ? ` · ${plural(dp.bills, 'RA bill')}` : ' · no RA bill yet'}`, m: m(o.money.billed) },
+  ];
+  const tone = (d) => d.tone || (d.p >= 100 ? 'done' : d.p > 0 ? 'now' : '');
+
+  const startsIn = x.startDate && String(x.startDate).slice(0, 10) > today ? days(today, x.startDate) : 0;
+  const facts = [
+    o.seesMoney && wo ? { label: 'Contract value', value: M(o.money.contract), sub: plural(n, 'work-order line'), icon: 'rupee' } : null,
+    total ? { label: 'Time', value: startsIn ? `In ${startsIn} days` : `Day ${gone} of ${total}`, sub: `${D(x.startDate)} to ${D(x.targetCompletion, true)}`, icon: 'calendar' } : null,
+    { label: 'BOQ', value: wo ? `${ready} of ${n} lines` : 'No work order', sub: b?.docNo || STAGE[o.stage][0], icon: 'boq' },
+    { label: 'Site engineer', value: x.head ? x.head.name : 'Not named', sub: x.keeper ? `keeper ${x.keeper.name}` : 'no keeper named', icon: 'helmet' },
+  ].filter(Boolean).map((f) => ({ ...f, tone: 'plain' }));
+
+  const more = [
+    canTeam ? ['Change the team', () => setTeam(true)] : null,
+    plan && live ? ['Amend the BOQ', () => open('amendSheet')] : null,
+    ...(wo ? woDocsFor(x.id, seesContract(user.department), toast).map(([l, f]) => [`Download ${l.replace(' · ', ' ')}`, f]) : []),
+  ].filter(Boolean);
+
+  const history = [
+    ['prn', 'clip', 'PRNs', o.counts.prns, 'Every PRN the site raised, with how much has arrived'],
+    ['amend', 'list', 'Amendments', o.counts.amendments, 'Every change to the BOQ after it was approved'],
+    ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges, 'Who changed the BOQ, and when'],
+    ['log', 'clock', 'Activity log', null, 'Everything that happened on this site'],
+  ];
+  const TABS = [['overview', 'Overview'], ['details', 'Details and team'], ['history', 'History']];
 
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
-        sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`} />
-      <div className="page-body">
-        <div className="gap">
+        sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
+        actions={<>
           <span className={`tag ${STAGE[o.stage][1]}`}>{STAGE[o.stage][0]}</span>
-          <span className="sp" style={{ flex: 1 }} />
           {wo ? <Btn icon="list" onClick={() => open('wo')}>Work order</Btn> : null}
           {wo && b ? <Btn icon="grid" onClick={() => open('boq')}>BOQ</Btn> : null}
-          {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order (draft)' : 'Enter the work order'}</Btn> : null}
-          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : 'Finish the BOQ'}</Btn> : null}
-          {plan && live ? <Btn onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
-          {canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}
+          {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
+          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : 'Finish the BOQ'}</Btn> : null}
+          {plan && o.stage === 'AMEND' ? <Btn kind="pri" onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
+          {more.length ? <DocMenu kind="" label="More" icon="chevronDown" items={more} /> : null}
+        </>} />
+      <div className="page-body">
+        <div className="sd-tabs" role="tablist" aria-label="This site">
+          {TABS.map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+          ))}
         </div>
 
-        {live ? (
-          <div className="flow" role="list" aria-label="Material progress">
-            {stages.map((st, i) => (
-              <div key={i} className="fl" role="listitem">
-                <span className="t"><i style={{ background: st.c }} />{st.t}</span>
-                <span className="p">{st.raw ? <span style={{ fontSize: '22px' }}>{st.p}</span> : <>{st.p}%<small>{st.u}</small></>}</span>
-                <span className="s">{st.s}</span>
-                <span className="bar"><i style={{ width: `${Math.min(100, st.bar)}%`, background: st.c }} /></span>
+        {tab === 'overview' && <>
+          <Stats items={facts} />
+          {live ? (
+            <Card title="Each department’s progress" sub="How far the site’s material has gone, from the PRN to the bill" flush>
+              <div className="dpt">
+                {depts.map((d, i) => (
+                  <div key={i} className={`dpt-r ${tone(d)}`}>
+                    <span className="dpt-w"><b>{d.who}</b><small>{d.what}</small></span>
+                    <span className="dpt-b">
+                      <span className="dpt-bar"><i style={{ width: `${Math.min(100, d.p)}%` }} /></span>
+                      <small>{d.line}</small>
+                    </span>
+                    <span className="dpt-p">{d.big || `${d.p}%`}{d.m ? <small>{d.m}</small> : null}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        ) : (
-          <>
+            </Card>
+          ) : <>
             <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
               {steps.map((st, i) => (
                 <div key={i} className="fl" role="listitem">
@@ -125,18 +170,11 @@ export default function SiteDetail() {
               ))}
             </div>
             <Banner tone={o.stage === 'RETURNED' ? 'bad' : 'info'}><b>Next:</b> {next}{back && back.note ? <> <span>“{back.note}”</span></> : null}</Banner>
-          </>
-        )}
+          </>}
+        </>}
 
-        <div className="gap">
-          {[['prn', 'clip', 'PRNs', o.counts.prns], ['amend', 'list', 'Amendments', o.counts.amendments],
-            ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges], ['log', 'clock', 'Activity log', null]].map(([k, ic, l, c]) => (
-            <Btn key={k} icon={ic} onClick={() => open(k)}>{l}{c != null ? <> <span className="muted mono">{c}</span></> : null}</Btn>
-          ))}
-        </div>
-
-        <div>
-          <Card title="Site details">
+        {tab === 'details' && (
+          <Card title="Site details" act={canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}>
             <dl className="dl two">
               <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`their WO ${wo?.clientWoNo || '—'} · ours ${wo?.docNo || '—'}`}</small></dd>
               <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
@@ -145,10 +183,10 @@ export default function SiteDetail() {
               <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
                 {total ? <>
                   <span className="bar" style={{ margin: '6px 0 2px' }}><i style={{ width: `${pct(gone, total)}%` }} /></span>
-                  <small>{String(x.startDate).slice(0, 10) > today ? `starts in ${days(today, x.startDate)} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
+                  <small>{startsIn ? `starts in ${startsIn} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
                 </> : null}
               </dd>
-              {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{`${n} work-order lines`}</small></dd></> : null}
+              {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{plural(n, 'work-order line')}</small></dd></> : null}
               <dt>General manager</dt><dd>{x.gm?.name || '—'}<small>signs level 1</small></dd>
               <dt>Project manager</dt><dd>{x.pm ? x.pm.name : 'None'}<small>{x.pm ? 'approves site PRNs alone' : 'PRNs go GM then Management'}</small></dd>
               <dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd>
@@ -159,7 +197,22 @@ export default function SiteDetail() {
               </div></dd>
             </dl>
           </Card>
-        </div>
+        )}
+
+        {tab === 'history' && (
+          <Card flush>
+            <div className="hist">
+              {history.map(([k, ic, l, c, d]) => (
+                <button key={k} type="button" className="hist-r" onClick={() => open(k)}>
+                  <span className="hist-i"><Icon name={ic} size={16} /></span>
+                  <span className="hist-t"><b>{l}</b><small>{d}</small></span>
+                  {c != null ? <span className="hist-n">{c}</span> : <span />}
+                  <Icon name="chevronRight" size={16} />
+                </button>
+              ))}
+            </div>
+          </Card>
+        )}
       </div>
 
       {sheet === 'wo' && (

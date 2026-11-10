@@ -109,16 +109,21 @@ router.get('/:id/overview', wrap(async (req, res) => {
     one(`SELECT SUM(original_value) AS contract, SUM(contract_value) AS est,
                 SUM(LEAST(indented_qty, boq_qty) * rate) AS ind, SUM(billed_value) AS billed
            FROM v_billing_line WHERE site_id = ?`, [sid]),
-    one(`SELECT SUM(f.indented_qty) AS indented, SUM(f.at_site_qty) AS at_site
+    one(`SELECT SUM(f.indented_qty) AS indented, SUM(f.at_site_qty) AS at_site,
+                SUM(LEAST(f.indented_qty, f.committed_qty + f.from_stock_qty)) AS arranged,
+                SUM(LEAST(f.indented_qty, f.in_transit_qty + f.at_site_qty)) AS sent,
+                SUM(f.to_decide_qty) AS to_decide, SUM(f.in_transit_qty) AS in_transit
            FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
           WHERE i.site_id = ? AND i.status = 'APPROVED' AND i.kind = 'DEMAND'`, [sid]),
     one(`SELECT SUM(consumed_qty) AS consumed FROM v_site_consumption WHERE site_id = ?`, [sid]),
     one(`SELECT id, JSON_LENGTH(lines_json) AS n, updated_at FROM work_order_drafts WHERE site_id = ? ORDER BY id DESC LIMIT 1`, [sid]),
     one(`SELECT
            (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind = 'DEMAND' AND status <> 'DRAFT') AS prns,
+           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind = 'DEMAND' AND status IN ('SUBMITTED','RETURNED')) AS prns_waiting,
+           (SELECT COUNT(*) FROM bills WHERE site_id = ? AND status = 'RAISED') AS bills,
            (SELECT COUNT(*) FROM boq_amendments WHERE boq_id = ?) AS amendments,
            (SELECT COUNT(*) FROM audit_log WHERE entity = 'BOQ' AND entity_id = ?) AS boq_changes`,
-    [sid, site.boq_id || 0, site.boq_id || 0]),
+    [sid, sid, sid, site.boq_id || 0, site.boq_id || 0]),
   ]);
   const approval = site.boq_id ? await require('../lib/approvals').trail('BOQ', site.boq_id, req.user?.id) : null;
   const stage = !site.wo_id ? 'NOWO' : !site.boq_id ? 'NOBOQ'
@@ -156,6 +161,15 @@ router.get('/:id/overview', wrap(async (req, res) => {
       billed: ind ? Math.round((N(money?.billed) / ind) * 100) : 0,
     },
     counts: { prns: N(counts.prns), amendments: N(counts.amendments), boqChanges: N(counts.boq_changes) },
+    // each department's share of the work, for the site page's progress list (quantities of the approved PRNs)
+    dept: {
+      prnsWaiting: N(counts.prns_waiting),
+      bills: N(counts.bills),
+      arranged: N(flow?.indented) ? Math.round(Math.min(1, N(flow.arranged) / N(flow.indented)) * 100) : 0,
+      sent: N(flow?.indented) ? Math.round(Math.min(1, N(flow.sent) / N(flow.indented)) * 100) : 0,
+      toDecide: Math.round(N(flow?.to_decide) * 1000) / 1000,
+      inTransit: Math.round(N(flow?.in_transit) * 1000) / 1000,
+    },
   });
 }));
 
