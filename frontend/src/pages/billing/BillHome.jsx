@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
-import { Card, Stats, MiniList, Bars, useRo } from '../../components/proto';
+import { Card, Tiles, MiniList, Bars, useRo } from '../../components/proto';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { M, D } from '../../lib/fmt';
 
@@ -50,11 +50,11 @@ export default function BillHome() {
   const sum = (xs) => xs.reduce((a, b) => a + b.value, 0);
   const [y, mo] = d.month.split('-').map(Number);
   const cues = () => (
-    <Stats items={[
-      { label: 'Left to bill', value: M(d.leftToBill), sub: 'indented, not yet in any bill', tone: d.leftToBill > 0 ? 'attention' : 'neutral', icon: 'rupee', go: () => nav('/billing') },
-      { label: 'With approval', value: M(sum(d.pending)), sub: d.pending.map((b) => b.docNo).join(', ') || 'none', tone: d.pending.length ? 'info' : 'neutral', icon: 'clock', go: () => nav('/billing/bills') },
-      { label: 'Draft bills', value: M(sum(d.drafts)), sub: d.drafts.map((b) => b.docNo).join(', ') || 'none', tone: d.drafts.length ? 'attention' : 'neutral', icon: 'draft', go: () => nav('/billing/bills') },
-      { label: 'Raised this month', value: M(d.raisedMonth), sub: `${MONTHS[mo - 1]} ${y}`, tone: d.raisedMonth > 0 ? 'done' : 'neutral', icon: 'check', go: () => nav('/billing/bills?tab=raised') },
+    <Tiles items={[
+      { label: 'Left to bill', value: M(d.leftToBill), sub: 'indented, not yet in any bill', tone: 'attention', go: () => nav('/billing') },
+      { label: 'With approval', value: M(sum(d.pending)), sub: d.pending.map((b) => b.docNo).join(', ') || 'none', go: () => nav('/billing/bills') },
+      { label: 'Draft bills', value: M(sum(d.drafts)), sub: d.drafts.map((b) => b.docNo).join(', ') || 'none', go: () => nav('/billing/bills') },
+      { label: 'Raised this month', value: M(d.raisedMonth), sub: `${MONTHS[mo - 1]} ${y}`, go: () => nav('/billing/bills?tab=raised') },
     ]} />
   );
   const billMini = () => (

@@ -374,6 +374,9 @@ const reachable = (sections, access, pathname) => {
     || pathname.startsWith(`${x.to}/`) || (!x.end && pathname.startsWith(x.to))));
 };
 
+// departments moved to the agreed look (look-v2.css, unslop.css), one at a time
+const NEW_LOOK = ['Planning'];
+
 export const SOON = [
   { id: 'accounts', label: 'Accounts', icon: 'wallet' },
 ];
@@ -462,12 +465,12 @@ function Shell({ children }) {
   const [crumbAt, setCrumb] = useState({ path: '', title: '' });
   const crumb = crumbAt.path === pathname ? crumbAt.title : '';
   useEffect(() => { setNavOpen(false); }, [pathname]);
-  // every login wears the agreed look: the dark frame (look-v2.css) over the tidy-up pass (unslop.css)
+  // the agreed look goes department by department; these wear it so far
   useEffect(() => {
     const el = document.documentElement;
-    el.dataset.look = 'u1'; el.dataset.shell = 'v2';
-    return () => { delete el.dataset.look; delete el.dataset.shell; };
-  }, []);
+    if (NEW_LOOK.includes(user?.department)) { el.dataset.look = 'u1'; el.dataset.shell = 'v2'; }
+    else { delete el.dataset.look; delete el.dataset.shell; }
+  }, [user?.department]);
 
   const [mini, setMini] = useState(() => {
     try { return localStorage.getItem('ajp.nav') === 'mini'; } catch { return false; }
