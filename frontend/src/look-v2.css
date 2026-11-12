@@ -1,26 +1,18 @@
 /* The agreed look, every login (App.jsx sets data-shell="v2").
-   Direction, agreed from the QwikCA reference: one dark frame (menu and top bar as one piece),
-   a white page head, a strip of figures that opens every Home, and quiet white panels below.
-   Colours and font stay AJ Power's: navy frame, teal for action, amber / red / green for state. */
+   Direction, agreed from the QwikCA reference, kept to AJ Power's white top bar (12 Nov): a white page head,
+   search and the date in the bar, a strip of figures that opens every Home, and quiet white panels below.
+   Colours and font stay AJ Power's: navy menu, teal for action, amber / red / green for state. */
 
-/* the frame: the top bar joins the menu */
-[data-shell="v2"] .top { background: var(--navy); border-bottom-color: var(--navy-line); color: var(--navy-ink); }
-[data-shell="v2"] body::before { background: var(--navy); }
-[data-shell="v2"] .top .crumb { color: var(--navy-ink); }
-[data-shell="v2"] .top .crumb .muted, [data-shell="v2"] .top .crumb .sep { color: var(--navy-muted); }
-[data-shell="v2"] .top .topbtn { background: var(--navy-2); border-color: var(--navy-line); color: var(--navy-ink); }
-[data-shell="v2"] .top .topbtn:hover { border-color: var(--navy-muted); }
-[data-shell="v2"] .top .brsel { color: var(--navy-ink); background-color: transparent; }
-[data-shell="v2"] .top .brsel option { color: var(--ink); background: var(--card); }
+/* the top bar stays white, as before; it carries search and today's date */
 [data-shell="v2"] .nav { border-right: 1px solid var(--navy-line); }
 
 /* search and today's date, in the bar */
 .top-search, .top-date { display: none; }
-[data-shell="v2"] .top-search { display: inline-flex; flex: 0 1 340px; min-width: 0; justify-content: flex-start; color: var(--navy-muted) !important; }
+[data-shell="v2"] .top-search { display: inline-flex; flex: 0 1 340px; min-width: 0; justify-content: flex-start; color: var(--muted) !important; }
 [data-shell="v2"] .top-search span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-[data-shell="v2"] .top-search kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--navy-line); border-radius: 4px; color: var(--navy-muted); }
-[data-shell="v2"] .top-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--navy-ink); padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-[data-shell="v2"] .top-date svg { color: var(--navy-muted); }
+[data-shell="v2"] .top-search kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); }
+[data-shell="v2"] .top-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink-2); padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[data-shell="v2"] .top-date svg { color: var(--muted); }
 
 /* the page head is a white band, so every page starts the same way */
 [data-shell="v2"] .page-head { background: var(--card); border-bottom: 1px solid var(--line); padding-top: 20px; padding-bottom: 16px; align-items: center; margin-bottom: 20px; }
