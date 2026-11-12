@@ -285,7 +285,7 @@ async function placeOrders(conn, cmpId, user) {
   const plan = typeof c.plan_json === 'string' ? JSON.parse(c.plan_json) : c.plan_json;
   if (!plan) throw badRequest(`${c.doc_no} has no delivery plan`);
   const store = await centralStoreOf(conn, c.branch_id);
-  if (!store) throw badRequest('This branch has no store yet');
+  if (!store) throw badRequest('There is no store to receive this order yet — Planning adds one under Stores');
   const cs = await one(`SELECT * FROM comparison_suppliers WHERE comparison_id = ? AND supplier_id = ?`, [c.id, c.chosen_supplier_id], conn);
   if (!cs) throw badRequest(`${c.doc_no} has no chosen supplier`);
   const items = await many(

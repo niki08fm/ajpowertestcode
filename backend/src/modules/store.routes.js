@@ -4,6 +4,7 @@ const { z } = require('zod');
 const { many, one } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { notFound, badRequest } = require('../lib/errors');
+const { centralStoreOf, branchesServedBy, servingStoreSql } = require('../lib/dispatch');
 
 /**
  * The central store.
@@ -52,18 +53,11 @@ async function storeList(branchId) {
 /** The branch's store. Central if one is marked, otherwise the first. */
 async function centralStore(branchId) {
   if (!branchId) return null;
-  return one(
-    `SELECT id, name, code, is_central FROM sites
-      WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-      ORDER BY is_central DESC, id LIMIT 1`, [branchId]);
+  return centralStoreOf(null, branchId);
 }
 
 /** Every screen here is the store's, so resolve it once and complain
  *  plainly if the branch has not got one yet. */
-/** The store, and the branch it belongs to. */
-async function storeBranch(storeId) {
-  return (await one(`SELECT branch_id FROM sites WHERE id = ?`, [storeId])).branch_id;
-}
 
 async function requireStore(req) {
   if (req.query.storeId) {
@@ -74,7 +68,7 @@ async function requireStore(req) {
     return s;
   }
   const s = await centralStore(req.query.branchId);
-  if (!s) throw badRequest('This branch has no store yet — create one first');
+  if (!s) throw badRequest('There is no store yet — Planning adds one under Stores');
   return s;
 }
 
@@ -128,9 +122,9 @@ router.get('/desk',
               MIN(p.needed_by) AS soonest
          FROM v_indent_pipeline p
          JOIN sites s ON s.id = p.site_id
-        WHERE p.status = 'APPROVED' AND p.to_deliver_qty > 0.0005 AND s.branch_id = ?
+        WHERE p.status = 'APPROVED' AND p.to_deliver_qty > 0.0005 AND s.branch_id IN (?)
         GROUP BY p.site_id
-        ORDER BY soonest IS NULL, soonest`, [await storeBranch(store.id)]);
+        ORDER BY soonest IS NULL, soonest`, [await branchesServedBy(null, store.id)]);
 
     const held = await one(
       `SELECT COUNT(*) AS items, COALESCE(SUM(qty), 0) AS qty,
@@ -155,10 +149,9 @@ router.get('/prns',
   }), 'query'),
   wrap(async (req, res) => {
     const store = await requireStore(req);
-    const branch = await storeBranch(store.id);
-
-    const where = [`p.status = 'APPROVED'`, 's.branch_id = ?'];
-    const params = [branch];
+    // every branch this store serves: its own, and those with no store of their own
+    const where = [`p.status = 'APPROVED'`, 's.branch_id IN (?)'];
+    const params = [await branchesServedBy(null, store.id)];
     // fully fulfilled falls off the list, which is what "until they are
     // fully fulfilled" means
     if (req.query.show === 'PENDING') where.push('p.to_deliver_qty > 0.0005');
@@ -363,7 +356,7 @@ router.get('/stock',
                  FROM v_indent_item_flow f
                  JOIN indents i ON i.id = f.indent_id
                 WHERE f.item_id = b.item_id AND i.status = 'APPROVED'
-                  AND i.branch_id = b.branch_id) AS demand_qty
+                  AND ${servingStoreSql('i.branch_id')} = b.site_id) AS demand_qty
          FROM v_stock_balance b
         WHERE ${where.join(' AND ')}
         ORDER BY ${order}`, params);

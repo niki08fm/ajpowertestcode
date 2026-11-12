@@ -448,7 +448,8 @@ router.get('/checkout', validate(z.object({
     return { key: k, itemId, makeId: makeId || null, code: m.code, name: m.name, uom: m.uom, make: makes.find((x) => x.id === makeId)?.name || null,
       qty: o ? o.qty : g ? g.avail : 0, last: paid.get(itemId)?.rate || 0, gst: old?.plan?.gst?.[k] ?? (N(m.gst_rate) || 18) };
   }).filter((x) => x.qty > 0.0005 || old);
-  const store = branchId ? await one(`SELECT id, name, location FROM sites WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE' ORDER BY is_central DESC, id LIMIT 1`, [branchId]) : null;
+  const serving = branchId ? await centralStoreOf(null, branchId) : null;
+  const store = serving ? await one(`SELECT id, name, location FROM sites WHERE id = ?`, [serving.id]) : null;
   const siteIds = [...new Set(groups.flatMap((g) => g.parts.filter((p) => p.siteId).map((p) => p.siteId)))];
   const sites = siteIds.length ? await many(`SELECT s.id, s.name, s.location, u.name AS gm FROM sites s LEFT JOIN users u ON u.id = s.gm_user_id WHERE s.id IN (?)`, [siteIds]) : [];
   const suppliers = await many(`SELECT id, code, name, gstin, address, terms_days FROM suppliers WHERE status = 'ACTIVE' ORDER BY name`);

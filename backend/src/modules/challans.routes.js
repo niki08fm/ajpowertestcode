@@ -7,7 +7,7 @@ const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { conflict, notFound, badRequest } = require('../lib/errors');
 const { plural } = require('../lib/words');
-const { lockStore, readyFor, fulfil } = require('../lib/dispatch');
+const { lockStore, readyFor, fulfil, centralStoreOf } = require('../lib/dispatch');
 
 /**
  * Delivery challans: store to site.
@@ -366,7 +366,11 @@ router.post('/',
     const from = await one(`SELECT * FROM sites WHERE id = ?`, [b.fromSiteId]);
     const to = await one(`SELECT * FROM sites WHERE id = ?`, [b.toSiteId]);
     if (!from || !to) throw badRequest('No such site');
-    if (from.branch_id !== to.branch_id) throw badRequest('Those are in different branches');
+    // a store sends to every branch it serves; site to site stays within a branch
+    if (from.branch_id !== to.branch_id) {
+      const serving = from.site_type === 'STORE' ? await centralStoreOf(null, to.branch_id) : null;
+      if (!serving || Number(serving.id) !== Number(from.id)) throw badRequest('Those are in different branches');
+    }
 
     const out = await tx(async (conn) => {
       const docNo = await nextDocNo(conn, 'DC', b.dcDate);

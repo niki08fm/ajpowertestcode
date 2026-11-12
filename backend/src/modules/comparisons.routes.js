@@ -9,6 +9,7 @@ const { conflict, notFound, badRequest } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { plural } = require('../lib/words');
 const { placeOrders } = require('../lib/procure');
+const { centralStoreOf } = require('../lib/dispatch');
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(
   (value) => !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
   'Use a valid calendar date');
@@ -70,10 +71,7 @@ router.get('/:id', wrap(async (req, res) => {
     `SELECT f.item_id, f.make_id, SUM(f.to_order_qty) AS need_qty
        FROM comparison_indents ci JOIN v_indent_item_flow f ON f.indent_id = ci.indent_id
       WHERE ci.comparison_id = ? GROUP BY f.item_id, f.make_id`, [c.comparison_id]);
-  const store = await one(
-    `SELECT id, name FROM sites
-      WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-      ORDER BY is_central DESC, id LIMIT 1`, [c.branch_id]);
+  const store = await centralStoreOf(null, c.branch_id);
   const stock = store && items.length ? await many(
     `SELECT item_id, qty FROM v_stock_balance WHERE site_id = ? AND item_id IN (?)`,
     [store.id, items.map((i) => i.item_id)]) : [];
@@ -177,9 +175,7 @@ router.post('/',
           GROUP BY f.item_id, f.make_id`, b.indentIds);
       // start at what the central store cannot send; if it can send all
       // of it the item stays on at the full need, for the buyer to decide
-      const store = await one(
-        `SELECT id FROM sites WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-          ORDER BY is_central DESC, id LIMIT 1`, [branchId]);
+      const store = await centralStoreOf(null, branchId);
       const stock = store && rows.length ? await many(
         `SELECT item_id, qty FROM v_stock_balance WHERE site_id = ? AND item_id IN (?)`,
         [store.id, rows.map((r) => r.item_id)]) : [];

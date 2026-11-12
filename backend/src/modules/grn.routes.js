@@ -6,7 +6,7 @@ const { validate, wrap } = require('../middleware/validate');
 const { log } = require('../lib/audit');
 const { conflict, notFound } = require('../lib/errors');
 const { plural } = require('../lib/words');
-const { releaseForGrn } = require('../lib/dispatch');
+const { releaseForGrn, centralStoreOf } = require('../lib/dispatch');
 
 /**
  * The goods receipt register.
@@ -44,10 +44,8 @@ router.get('/desk',
         [req.query.siteId || req.query.storeId]);
       if (!place) throw notFound('No such site');
     } else if (req.query.branchId) {
-      place = await one(
-        `SELECT id, name, code, site_type FROM sites
-          WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-          ORDER BY is_central DESC, id LIMIT 1`, [req.query.branchId]);
+      const st = await centralStoreOf(null, req.query.branchId);
+      place = st ? await one(`SELECT id, name, code, site_type FROM sites WHERE id = ?`, [st.id]) : null;
     }
     if (!place) throw notFound('No store for this branch yet');
 

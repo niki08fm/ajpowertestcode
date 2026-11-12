@@ -23,7 +23,7 @@ const { many, one, run, tx } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
-const { lockStore } = require('../lib/dispatch');
+const { lockStore, branchesServedBy } = require('../lib/dispatch');
 const { srLines, srState, cartEntry } = require('../lib/procure');
 const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
 
@@ -150,7 +150,7 @@ async function stockRows(store) {
        LEFT JOIN v_store_held h ON h.item_id = it.id AND h.store_id = ?
        LEFT JOIN v_store_review rv ON rv.item_id = it.id AND rv.store_id = ?
        LEFT JOIN (SELECT f.item_id, SUM(f.to_decide_qty) AS need FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
-                   WHERE i.status = 'APPROVED' AND i.branch_id = ? GROUP BY f.item_id) nd ON nd.item_id = it.id
+                   WHERE i.status = 'APPROVED' AND i.branch_id IN (?) GROUP BY f.item_id) nd ON nd.item_id = it.id
        LEFT JOIN (SELECT pol.item_id,
                          SUM(CASE WHEN p.status = 'APPROVED' THEN GREATEST(pol.qty - ls.received_qty, 0) ELSE 0 END) AS ord,
                          SUM(CASE WHEN p.status = 'SUBMITTED' THEN pol.qty ELSE 0 END) AS pend
@@ -159,7 +159,7 @@ async function stockRows(store) {
                    WHERE p.deliver_to_id = ? AND p.status IN ('APPROVED', 'SUBMITTED') GROUP BY pol.item_id) po ON po.item_id = it.id
       WHERE COALESCE(b.qty, 0) <> 0 OR COALESCE(h.held_qty, 0) > 0 OR COALESCE(rv.review_qty, 0) > 0
          OR COALESCE(nd.need, 0) > 0 OR COALESCE(po.ord, 0) > 0 OR COALESCE(po.pend, 0) > 0
-      ORDER BY it.name`, [store.id, store.id, store.id, store.branch_id, store.id]);
+      ORDER BY it.name`, [store.id, store.id, store.id, await branchesServedBy(null, store.id), store.id]);
   return rows.map((r) => {
     const on = N(r.on_shelf); const aside = N(r.aside); const rev = N(r.review); const need = N(r.need); const order = N(r.on_order);
     const free = r3(on - aside - rev); const after = r3(free + order - need);
@@ -201,8 +201,8 @@ router.get('/stock/:itemId', validate(storeQuery.extend({ from: DAY.optional(), 
             FROM v_dc_line_status l JOIN delivery_challans dc ON dc.id = l.dc_id JOIN sites t ON t.id = dc.to_site_id
            WHERE dc.from_site_id = ? AND l.item_id = ? AND dc.status IN ('DISPATCHED', 'PART_ACK') GROUP BY dc.id`, [store.id, itemId]),
     many(`SELECT s.id, s.name, s.site_type, b.qty FROM v_stock_balance b JOIN sites s ON s.id = b.site_id
-           WHERE b.item_id = ? AND s.branch_id = ? AND (b.qty <> 0 OR s.id = ?)
-           ORDER BY s.site_type = 'STORE' DESC, s.name`, [itemId, store.branch_id, store.id]),
+           WHERE b.item_id = ? AND s.branch_id IN (?) AND (b.qty <> 0 OR s.id = ?)
+           ORDER BY s.site_type = 'STORE' DESC, s.name`, [itemId, await branchesServedBy(null, store.id), store.id]),
     many(`SELECT m.id, m.moved_on, m.qty, m.kind, m.ref_type, m.ref_id, m.ref_no, m.by_name
             FROM v_stock_movement m WHERE m.site_id = ? AND m.item_id = ? ORDER BY m.moved_on, m.id`, [store.id, itemId]),
   ]);

@@ -212,6 +212,45 @@ describe('procurement', () => {
     assert.equal(d.status, 200);
   });
 
+  test('one central store serves a branch with no store of its own: order, the store\'s list, the challan', async (t) => {
+    if (!live) return t.skip('no database');
+    // Bengaluru (branch 2) has no store; the Hyderabad central store serves it
+    const [[own]] = await pool.query(`SELECT COUNT(*) AS n FROM sites WHERE branch_id = 2 AND site_type = 'STORE' AND status = 'ACTIVE'`);
+    assert.equal(Number(own.n), 0, 'Bengaluru has no store of its own');
+    const [c] = await itemIds(3).then((x) => x.slice(2));
+    await shelve(S.store, c, 4);
+    const blr = await siteWithBoq('Bengaluru site', [{ itemId: c, qty: 100 }], 2);
+    const prn = await approvedPrn(blr, [{ itemId: c, qty: 10 }]);
+
+    // Procurement sees the Hyderabad stock for it, sends 4 from there and buys 6
+    const mine = (await call(U.buyer)('/procure/prns')).body.todo.find((x) => x.prn.id === prn);
+    assert.equal(mine.lines[0].store, 4, 'free stock at the Hyderabad central store counts');
+    const d = await call(U.buyer)(`/procure/prns/${prn}/decide`, { method: 'POST', body: { lines: [{ itemId: c, store: 4, buy: 6 }] } });
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+
+    // the order is placed, delivered to the Hyderabad central store (the error was 'This branch has no store yet')
+    const sup = (await call(U.buyer)('/suppliers', { method: 'POST', body: { name: 'Bengaluru Order Supplier', termsDays: 30 } })).body;
+    const key = (await call(U.buyer)('/procure/cart')).body.groups.find((g) => g.parts.some((x) => x.indentId === prn)).key;
+    const co = (await call(U.buyer)(`/procure/checkout?keys=${key}`)).body;
+    assert.equal(co.store.id, S.store, 'checkout names the store that receives it');
+    const r = await call(U.buyer)('/procure/orders', { method: 'POST', body: {
+      items: co.items.map((it) => ({ key: it.key, qty: it.qty })), sups: [{ supplierId: sup.id, rates: { [key]: 50 } }],
+      chosen: sup.id, direct: {}, gst: {} } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await sign(`/comparisons/${r.body.id}/decide-approval`);
+    const [pos] = await pool.query(`SELECT deliver_to_id FROM purchase_orders WHERE comparison_id = ?`, [r.body.id]);
+    assert.deepEqual(pos.map((p) => p.deliver_to_id), [S.store]);
+
+    // the store sees the Bengaluru PRN, and may send it a challan
+    const list = (await call(U.store)(`/store/prns?storeId=${S.store}`)).body;
+    const row = list.rows.find((x) => x.indent_id === prn);
+    assert.ok(row, 'the Bengaluru PRN is on the Hyderabad store\'s list');
+    assert.equal(Number(row.ready_qty), 4);
+    const dc = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.store, toSiteId: blr.id, dcDate: today(), dispatch: true, lines: [{ indentId: prn, itemId: c, qty: 4 }] } });
+    assert.equal(dc.status, 201, JSON.stringify(dc.body));
+  });
+
   test('a store request goes to the cart, and closing it takes it out again', async (t) => {
     if (!live) return t.skip('no database');
     const sr = await call(U.store)('/storeops/requests', { method: 'POST', body: { storeId: S.store, forWhom: 'Buffer stock', lines: [{ itemId: S.a, qty: 12 }] } });

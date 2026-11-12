@@ -73,14 +73,8 @@ router.get('/queue',
   })
 );
 
-/** Which store a multi-site order is delivered to. */
-async function centralStore(branchId) {
-  return one(
-    `SELECT id, code, name FROM sites
-      WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-      ORDER BY is_central DESC, id LIMIT 1`, [branchId]
-  );
-}
+/** Which store a multi-site order is delivered to: the one that serves the branch (lib/dispatch.js). */
+const centralStore = (branchId) => centralStoreOf(null, branchId);
 
 /**
  * The buying sheet. Several indents in, one line per item out, with

@@ -25,13 +25,35 @@ async function lockStore(conn, storeId) {
   return s;
 }
 
-/** The branch's central store: the one marked central, else the first. */
+/**
+ * The store that serves a branch: the branch's own store (the one marked
+ * central, else the first), and for a branch with no store of its own the
+ * main central store. AJ Power runs one central store, in Hyderabad, and it
+ * serves the sites of every branch (12 Nov 2026).
+ */
+const SERVING_ORDER = `(st.branch_id = ?) DESC, st.is_central DESC, st.id`;
 function centralStoreOf(conn, branchId) {
   return one(
-    `SELECT id, name, branch_id FROM sites
-      WHERE branch_id = ? AND site_type = 'STORE' AND status = 'ACTIVE'
-      ORDER BY is_central DESC, id LIMIT 1`, [branchId], conn);
+    `SELECT st.id, st.name, st.code, st.branch_id, st.is_central FROM sites st
+      WHERE st.site_type = 'STORE' AND st.status = 'ACTIVE'
+      ORDER BY ${SERVING_ORDER} LIMIT 1`, [branchId], conn);
 }
+
+/** The branches a store serves: its own, and if it is the main central store every branch without a store. */
+async function branchesServedBy(conn, storeId) {
+  const rows = await many(
+    `SELECT b.id FROM branches b
+      WHERE (SELECT st.id FROM sites st WHERE st.site_type = 'STORE' AND st.status = 'ACTIVE'
+              ORDER BY (st.branch_id = b.id) DESC, st.is_central DESC, st.id LIMIT 1) = ?`, [storeId], conn);
+  const own = await one(`SELECT branch_id FROM sites WHERE id = ?`, [storeId], conn);
+  const ids = new Set(rows.map((r) => Number(r.id)));
+  if (own) ids.add(Number(own.branch_id));
+  return [...ids];
+}
+
+/** SQL for "the store that serves the branch in <col>", to compare with a store id inside a query. */
+const servingStoreSql = (col) => `(SELECT st.id FROM sites st WHERE st.site_type = 'STORE' AND st.status = 'ACTIVE'
+  ORDER BY (st.branch_id = ${col}) DESC, st.is_central DESC, st.id LIMIT 1)`;
 
 /** Shelf, held and free stock of some items at a store. */
 async function freeStock(conn, storeId, itemIds) {
@@ -65,9 +87,10 @@ async function instruct(conn, lines, user) {
   const notOk = prns.find((p) => p.status !== 'APPROVED');
   if (notOk) throw conflict(`${notOk.doc_no} is not approved`);
   const branches = [...new Set(prns.map((p) => p.branch_id))];
-  if (branches.length > 1) throw badRequest('Those PRNs are in different branches');
-  const central = await centralStoreOf(conn, branches[0]);
-  if (!central) throw badRequest('This branch has no store yet');
+  const servers = await Promise.all(branches.map((b) => centralStoreOf(conn, b)));
+  if (servers.some((s) => !s)) throw badRequest('There is no store to send from yet — Planning adds one under Stores');
+  if (new Set(servers.map((s) => s.id)).size > 1) throw badRequest('Those PRNs are served by different stores');
+  const central = servers[0];
   const store = await lockStore(conn, central.id);
 
   // several lines for the same PRN item are one decision
@@ -198,5 +221,5 @@ async function fulfil(conn, dcLineId, storeId, indentId, itemId, qty) {
 }
 
 module.exports = {
-  round3, lockStore, centralStoreOf, freeStock, instruct, releaseForGrn, readyFor, fulfil,
+  round3, lockStore, centralStoreOf, branchesServedBy, servingStoreSql, freeStock, instruct, releaseForGrn, readyFor, fulfil,
 };
