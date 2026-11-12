@@ -74,7 +74,7 @@ export function HowWorkMoves() {
         sub="From the client's work order to the bill, as the documents that carry it. Select any document to open its screen." />
       <div className="page-body">
         <Card title="The project execution process"
-          sub="Every document marked “approved twice” goes to the site's GM first (level 1) and Management second (level 2) — never the same person twice.">
+          sub="Every document marked “approved twice” goes to the site's GM first (level 1) and Management second (level 2). A Management person may sign both levels at once.">
           <div className="pad">
             <div className="flowmap">
               {LANES.map((lane, i) => (

@@ -78,7 +78,7 @@ function CheckoutBody({ data }) {
         <div className="pd-ic"><Icon name="check" size={34} /></div>
         <h2>{done.po ? `${done.id} ${done.id.includes(' and ') ? 'are' : 'is'} placed` : `${done.id} is sent for approval`}</h2>
         <p className="muted">{done.po ? `${done.id.includes(' and ') ? 'They are' : 'It is'} with the GM of the project it serves, then Management, to sign. Once signed, ${name(f.chosen)} can deliver.`
-          : `Management checks the rates first — two different people. When both have signed, the order to ${name(f.chosen)} is placed on its own and goes to the GM of the project it serves, then Management.`}</p>
+          : `Management checks the rates first: two levels, which one Management person may sign together. When both have signed, the order to ${name(f.chosen)} is placed on its own and goes to the GM of the project it serves, then Management.`}</p>
         <div className="gap" style={{ justifyContent: 'center' }}><Btn kind="pri" onClick={() => nav('/procure/orders')}>Track it in Orders</Btn><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn></div></div></div>
     );
   }
@@ -272,7 +272,7 @@ function CheckoutBody({ data }) {
             <div className="ck-row"><span>Supplier</span><b>{sup.name}</b></div>
             <div className="ck-row"><span>Deliveries</span><b>{places.length}</b></div>
             <Btn kind="pri" icon="send" disabled={busy} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn>
-            <ol className="ck-next">{legacy ? null : <li><b>Management checks the rates</b><small>two different people sign</small></li>}<li><b>The order is placed</b><small>{`and goes to ${poWho}`}</small></li><li><b>{`${sup.name} delivers`}</b><small>the store and the sites receive it</small></li></ol>
+            <ol className="ck-next">{legacy ? null : <li><b>Management checks the rates</b><small>both levels, by one or two people</small></li>}<li><b>The order is placed</b><small>{`and goes to ${poWho}`}</small></li><li><b>{`${sup.name} delivers`}</b><small>the store and the sites receive it</small></li></ol>
           </aside>
         </div>
         <div className="pk-bar"><Btn onClick={() => go('del')}>Back</Btn><span className="sp" /><Btn kind="pri" icon="send" disabled={busy} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn></div>

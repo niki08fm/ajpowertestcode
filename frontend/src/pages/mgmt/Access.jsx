@@ -62,7 +62,6 @@ export default function Access() {
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the logins" /></div></>;
   const users = r.data.users;
-  const mg = users.filter((u) => u.department === 'Management' && u.isActive).length;
   const flip = async (u) => {
     try { await api.patch(`/admin/users/${u.id}`, { isActive: !u.isActive }); toast(`${u.name} ${u.isActive ? 'switched off' : 'switched on'}.`, 'ok'); r.reload(); } catch (e) { toast(e.message, 'bad'); }
   };
@@ -99,7 +98,6 @@ export default function Access() {
     <>
       {head}
       <div className="page-body">
-        {mg < 2 ? <Banner tone="warn">Only one Management login is active. Rate comparisons and every second signature need two different Management people, so they will wait until another is switched on.</Banner> : null}
         <Card title="Logins" sub={`${rows.length} people · the project a person sees comes from their place on the project (GM, PM, head, keeper or team)`} flush
           act={<Btn kind="pri" icon="plus" onClick={() => setF({ name: '', email: '', department: 'Site', password: '' })}>Add a login</Btn>}>
           <DataTable cols={cols} rows={rows} minw={760} />

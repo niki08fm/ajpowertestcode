@@ -376,7 +376,7 @@ router.post('/:id/raise', wrap(async (req, res) => {
  */
 router.post('/:id/decide',
   validate(z.object({
-    action: z.enum(['APPROVED', 'RETURNED']),
+    action: z.enum(['APPROVED', 'RETURNED']), both: z.boolean().optional(),
     note: z.string().trim().max(500).optional(),
   })),
   wrap(async (req, res) => {
@@ -390,7 +390,7 @@ router.post('/:id/decide',
     let step;
     await tx(async (conn) => {
       step = await chain.decide(conn, { docType: 'BILL', docId: bill.id,
-        action: req.body.action, userId: req.user?.id, note: req.body.note });
+        action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
       if (req.body.action === 'RETURNED') {
         await run(`UPDATE bills SET status = 'DRAFT' WHERE id = ?`, [bill.id], conn);
       } else if (step.done) {

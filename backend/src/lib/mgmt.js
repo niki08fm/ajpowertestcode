@@ -115,7 +115,7 @@ function waitingOn(c, site, mgmt) {
   if (c.doc_type === 'PRN' && Number(c.levels) === 1) return site?.pm || site?.gm || 'Project manager';
   const gmFirst = c.doc_type !== 'COMPARISON';
   if (Number(c.level) === 1 && gmFirst && site?.gm) return site.gm;
-  return mgmt.filter((u) => Number(u.id) !== Number(c.level1_by)).map((u) => u.name).join(' or ') || 'Management';
+  return mgmt.map((u) => u.name).join(' or ') || 'Management';
 }
 
 async function tracker(user, { branchId, siteId } = {}) {

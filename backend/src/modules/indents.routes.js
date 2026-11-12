@@ -321,7 +321,7 @@ router.post('/:id/submit', wrap(async (req, res) => {
  * so counting approvals still counts documents rather than signatures.
  */
 router.post('/:id/decide',
-  validate(z.object({ action: z.enum(['APPROVED', 'RETURNED']), note: z.string().trim().max(500).optional() })),
+  validate(z.object({ action: z.enum(['APPROVED', 'RETURNED']), both: z.boolean().optional(), note: z.string().trim().max(500).optional() })),
   wrap(async (req, res) => {
     const ind = await one(`SELECT * FROM indents WHERE id = ?`, [req.params.id]);
     if (!ind) throw notFound('No such PRN');
@@ -329,7 +329,7 @@ router.post('/:id/decide',
     let step;
     await tx(async (conn) => {
       step = await chain.decide(conn, { docType: 'PRN', docId: ind.id,
-        action: req.body.action, userId: req.user?.id, note: req.body.note });
+        action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
       const status = req.body.action === 'RETURNED' ? 'RETURNED'
         : step.done ? 'APPROVED' : 'SUBMITTED';
       await run(`UPDATE indents SET status = ? WHERE id = ?`, [status, ind.id], conn);

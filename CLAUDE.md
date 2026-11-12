@@ -60,7 +60,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 6. **Audit log is append-only.** Never UPDATE or DELETE from `audit_log`.
 7. **All DB writes go through `tx()` and log to `audit_log`.**
 8. **`approved_amount` on expenses: NULL until decided, never 0.**
-9. **Two-level approval chain.** BOQ, PRN, Comparison, PO, Bill — GM signs first, Management second. Same person may not sign both. PRN raised by someone else on a PM-assigned site goes to the PM alone (one level).
+9. **Two-level approval chain.** BOQ, PRN, Comparison, PO, Bill — GM signs first, Management second. A Management person may sign both levels in one click (the three directors decide alone; the document shows it was signed by one person); a GM signs level 1 only. PRN raised by someone else on a PM-assigned site goes to the PM alone (one level).
 10. **Auth is on by default.** `AUTH=off` is only for test suites. Never set it off in production.
 11. **Work order and BOQ are open until the BOQ goes for approval.** While the BOQ is DRAFT (including after it is sent back) Planning may add, edit and delete work-order lines and BOQ components. SUBMITTED and LOCKED are read-only for both; a locked BOQ changes only through an amendment. A line a PRN or bill stands on is never deleted.
 12. **The work order is typed into a server draft** (`work_order_drafts`, autosaved by the screen ~1.5 s after each change) and the draft is deleted when the work order is loaded.

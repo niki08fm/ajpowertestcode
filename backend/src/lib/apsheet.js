@@ -212,6 +212,9 @@ async function sheet(type, id, user) {
   out.sub = `${siteName}${type === 'DAMAGE' ? ' · level ' + out.level + ' of 2' : trail && Number(trail.levels) > 1 ? ` · level ${trail.level} of ${trail.levels}` : ' · one signature'}`;
   out.trail = trail;
   out.can = can;
+  // a Management person at level 1 of two may sign both at once; once done, the sheet says one person signed
+  out.canBoth = !!trail?.canBoth;
+  out.oneSigner = !!trail?.oneSigner;
   out.pending = pending;
   out.waiting = waiting;
   out.level = out.level || (trail ? Number(trail.level) : 1);

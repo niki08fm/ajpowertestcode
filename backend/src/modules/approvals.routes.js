@@ -225,7 +225,7 @@ const QUERIES = { ...CHAINED, ...SINGLE, ...DAMAGE };
  * level 1 of a site document is one named person — its GM, or for a
  * PRN sent to its project manager, that project manager (the query
  * above puts the right one in approver_id); every other level is
- * Management, minus anyone who has already signed this document once.
+ * Management, the one who signed level 1 included (lib/approvals.js, rule 4).
  */
 function mine(row, me) {
   if (!me) return false;
@@ -242,9 +242,8 @@ function mine(row, me) {
   if (level === 1 && firstIsGm && row.approver_id) {
     return Number(row.approver_id) === Number(me.id);
   }
-  // a Management level: anyone in Management who has not signed it yet
-  if (me.department !== 'Management') return false;
-  return Number(row.level1_by || 0) !== Number(me.id);
+  // a Management level: anyone in Management
+  return me.department === 'Management';
 }
 
 const shape = (r) => {
@@ -289,7 +288,7 @@ function withWhom(r, users) {
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
   if (r.type === 'PRN' && Number(r.levels) === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
   if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
-  return { role: 'Management', who: users.filter((u) => u.department === 'Management' && Number(u.id) !== Number(r.level1_by || 0)).map((u) => u.name) };
+  return { role: 'Management', who: users.filter((u) => u.department === 'Management').map((u) => u.name) };
 }
 
 async function pending(me, type, { all = false, scope = null } = {}) {

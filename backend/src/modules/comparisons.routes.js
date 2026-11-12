@@ -415,7 +415,7 @@ router.post('/:id/decide',
  */
 router.post('/:id/decide-approval',
   validate(z.object({
-    action: z.enum(['APPROVED', 'RETURNED']),
+    action: z.enum(['APPROVED', 'RETURNED']), both: z.boolean().optional(),
     note: z.string().trim().max(500).optional(),
   })),
   wrap(async (req, res) => {
@@ -431,7 +431,7 @@ router.post('/:id/decide-approval',
     let placed = [];
     await tx(async (conn) => {
       step = await chain.decide(conn, { docType: 'COMPARISON', docId: c.id,
-        action: req.body.action, userId: req.user?.id, note: req.body.note });
+        action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
       if (req.body.action === 'RETURNED') {
         // an order request keeps its quotes and choice, to be fixed and sent again
         await run(c.plan_json

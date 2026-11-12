@@ -142,7 +142,11 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
     } else if (type === 'TRANSFER') {
       foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'rejected')}>Reject</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'ACCEPTED' }, 'accepted')}>Accept</Btn></>;
     } else {
-      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{d.level < d.levels ? `Sign level ${d.level} of ${d.levels}` : 'Approve'}</Btn></>;
+      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn><span className="sp" />{d.canBoth
+        // a Management person at level 1 may sign both levels at once (lib/approvals.js, rule 4)
+        ? <><Btn disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'signed at level 1')}>Sign level 1 only</Btn>
+          <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED', both: true }, 'approved at both levels')}>Approve both levels</Btn></>
+        : <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{d.level < d.levels ? `Sign level ${d.level} of ${d.levels}` : 'Approve'}</Btn>}</>;
     }
   }
   const who = (d.waiting || []).join(' or ') || 'the approver';
@@ -168,7 +172,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
           <Field label={type === 'EXPENSE' ? 'Reason · needed to cut, refuse or send back' : type === 'TRANSFER' ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
         </>
       ) : (
-        <Banner tone="info">{!d.pending ? 'This has been decided.' : d.signedMe ? `You signed level 1. The second signature has to be somebody else: ${who}.` : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>
+        <Banner tone="info">{!d.pending ? (d.oneSigner ? 'Approved at both levels by one Management person.' : 'This has been decided.') : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>
       )}
       {d.open && !(type === 'EXPENSE' && !['Site', 'Project Manager', 'General Manager', 'Management'].includes(access.role)) ? (
         <div><button type="button" className="btn link" onClick={() => (onOpen ? onOpen(d.open) : null)}>{`Open the full ${d.typeName} →`}</button></div>

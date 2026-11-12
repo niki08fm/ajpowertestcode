@@ -10,8 +10,8 @@
  * Every test site is created with user 5 as its GM, so 5 signs first
  * and 6 signs second. Where the first level is Management rather than
  * a site GM (the rate comparison), 5 is Management too, so the same
- * pair works and the chain's "not the same person twice" rule is what
- * makes it two real signatures.
+ * pair works. One Management person may sign both levels (both: true);
+ * these helpers sign with two people, so tests see both levels used.
  */
 const GM = 5;          // Anil Menon — the GM on every test site
 const MANAGEMENT = 6;  // Deepak Shetty — the second signature
@@ -34,8 +34,7 @@ async function signOff(api, path, body = {}, gm = GM) {
   });
   if (first.status >= 400) return first;
   if (first.body && first.body.done) return first;
-  // whoever signed first cannot sign again, so the second is always
-  // the other Management user
+  // the second signature goes to the other Management user
   return as(api, gm === MANAGEMENT ? GM : MANAGEMENT)(path, {
     method: 'POST', body: { action: 'APPROVED', ...body },
   });

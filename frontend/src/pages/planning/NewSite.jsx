@@ -318,7 +318,7 @@ function NewSite() {
               <div className="journey">
                 {[['2. Work order', 'Next, or later: type it, or fill the Excel template and upload it. You can stop half way and finish later — it is kept as a draft.', 'now'],
                   ['3. BOQ', 'Build each line from items, type the estimate, choose the overrun rule.'],
-                  ['4. Approval', 'The GM signs, then a different Management user.'],
+                  ['4. Approval', 'The GM signs, then Management.'],
                   ['5. PRNs', 'The site can ask for material against the BOQ.']].map(([l, sub, cls]) => (
                   <div key={l} className={`jstep ${cls || ''}`}><b>{l}</b><small>{sub}</small></div>
                 ))}

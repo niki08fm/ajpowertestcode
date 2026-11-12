@@ -174,10 +174,10 @@ describe('planning and site', () => {
     assert.equal(first.body.done, false, 'one signature is not enough');
     assert.equal(first.body.status, 'SUBMITTED');
 
-    // and the person who signed first may not sign again
-    const twice = await as(api, GM)(`/boq/${S.boqId}/decide`,
-      { method: 'POST', body: { action: 'APPROVED' } });
-    assert.equal(twice.status, 409, 'the same person cannot be both levels');
+    // the GM on the test sites is a Management login, so level 2 may be
+    // theirs as well as another director's (lib/approvals.js, rule 4)
+    const sheet = (await as(api, GM)(`/approvals/sheet/BOQ/${S.boqId}`)).body;
+    assert.equal(sheet.can, true, 'the first signer, being Management, may sign level 2');
 
     const second = await as(api, MANAGEMENT)(`/boq/${S.boqId}/decide`,
       { method: 'POST', body: { action: 'APPROVED' } });

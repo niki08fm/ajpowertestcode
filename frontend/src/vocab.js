@@ -73,7 +73,7 @@ export const GLOSSARY = [
   },
   {
     term: 'Approve',
-    means: 'A manager\'s decision on a document. BOQs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management — never the same person twice. A PRN is approved once, by the site\'s project manager, unless the project manager raised it; then it is approved twice like the rest.',
+    means: 'A manager\'s decision on a document. BOQs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management. A Management person may sign both levels at once. A PRN is approved once, by the site\'s project manager, unless the project manager raised it; then it is approved twice like the rest.',
   },
   {
     term: 'Send back',

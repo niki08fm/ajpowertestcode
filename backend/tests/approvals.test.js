@@ -124,8 +124,11 @@ const api = as(ANIL);
       body: { action: 'APPROVED' } });
     assert.equal(r.status, 200);
 
+    // Anil is Management, so level 2 is his to sign as well (one Management person may sign both)
     const anil = (await as(ANIL)('/approvals')).body;
-    assert.ok(!anil.rows.some((x) => x.type === 'PRN' && x.id === S.prnA), 'gone from waiting');
+    const still = anil.rows.find((x) => x.type === 'PRN' && x.id === S.prnA);
+    assert.ok(still, 'still on his desk, now at level 2');
+    assert.equal(still.level, 2);
 
     const decided = (await as(ANIL)('/approvals/decided')).body.rows;
     const mine = decided.find((x) => x.type === 'PRN' && x.id === S.prnA);
@@ -148,7 +151,7 @@ const api = as(ANIL);
   test('the count is the badge on the rail', async (t) => {
     if (!live) return t.skip('no database');
     assert.equal((await as(IMRAN)('/approvals/count')).body.waiting, 1, "B's PRN is still with Imran");
-    assert.equal((await as(ANIL)('/approvals/count')).body.waiting, 0, 'Anil has cleared his desk');
+    assert.equal((await as(ANIL)('/approvals/count')).body.waiting, 1, "A's PRN at level 2, which Anil may sign too");
   });
 
   /* ---------------- whose desk: said by name, not left as "Waiting" */
@@ -161,13 +164,13 @@ const api = as(ANIL);
 
   test('a PRN says whose desk it is on, by level and by name', async (t) => {
     if (!live) return t.skip('no database');
-    // A's GM approved level 1, so it is on Management's desk — and not
-    // on the desk of the man who already approved it
+    // A's GM approved level 1, so it is on Management's desk — his
+    // included, because he is Management
     const a = (await as(RAVI)(`/indents/${S.prnA}`)).body;
     assert.equal(a.approval.waitingOn, 'MANAGEMENT');
     assert.equal(a.approval.level, 2);
     assert.ok(a.approval.waitingOnNames.length >= 1);
-    assert.ok(!a.approval.waitingOnNames.includes('Anil Menon'));
+    assert.ok(a.approval.waitingOnNames.includes('Anil Menon'));
 
     // B is still with its own GM
     const b = (await as(RAVI)(`/indents/${S.prnB}`)).body;
@@ -188,8 +191,39 @@ const api = as(ANIL);
     const offered = async (who, id) => (await as(who)(`/indents/${id}`)).body.approval.canApprove;
     assert.equal(await offered(IMRAN, S.prnB), true, 'B waits on its GM');
     assert.equal(await offered(RAVI, S.prnB), false, 'not the site that raised it');
-    assert.equal(await offered(ANIL, S.prnA), false, 'Anil approved level 1, so level 2 is somebody else');
+    assert.equal(await offered(ANIL, S.prnA), true, 'Anil approved level 1 and, being Management, may sign level 2 too');
     assert.equal(await offered(6, S.prnA), true, 'the other Management login');
+  });
+
+  test('a Management person signs both levels in one go; a GM may not', async (t) => {
+    if (!live) return t.skip('no database');
+    const raise = async (site) => (await as(ANIL)('/indents', { method: 'POST', body: {
+      siteId: site.id, indentDate: today(), lines: [{ boqLineId: site.boqLineId, qty: 1 }], send: true } })).body.id;
+    const c = await raise(S.a);
+    const sheet = (await as(ANIL)(`/approvals/sheet/PRN/${c}`)).body;
+    assert.equal(sheet.canBoth, true, 'offered to Anil, who is Management, at level 1');
+    const r = await as(ANIL)(`/indents/${c}/decide`, { method: 'POST', body: { action: 'APPROVED', both: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const prn = (await as(RAVI)(`/indents/${c}`)).body;
+    assert.equal(prn.status, 'APPROVED');
+    assert.equal(prn.approval.oneSigner, true, 'the trail says one person signed both');
+    assert.equal(prn.approval.events.filter((e) => e.action === 'APPROVED').length, 2, 'both levels on the record');
+
+    // Imran is a Store login acting as GM of site B: level 1 only
+    const d = await raise(S.b);
+    assert.equal((await as(IMRAN)(`/approvals/sheet/PRN/${d}`)).body.canBoth, false);
+    const no = await as(IMRAN)(`/indents/${d}/decide`, { method: 'POST', body: { action: 'APPROVED', both: true } });
+    assert.equal(no.status, 409, 'level 2 is Management\'s');
+  });
+
+  test('a switched-off Management login is not offered anything to sign', async (t) => {
+    if (!live) return t.skip('no database');
+    await pool.query('UPDATE users SET is_active = 0 WHERE id = 6');
+    try {
+      const a = (await as(RAVI)(`/indents/${S.prnA}`)).body;
+      const [[u]] = await pool.query('SELECT name FROM users WHERE id = 6');
+      assert.ok(!a.approval.waitingOnNames.includes(u.name), `${u.name} is switched off`);
+    } finally { await pool.query('UPDATE users SET is_active = 1 WHERE id = 6'); }
   });
 
   test('a PRN sent back carries who sent it back and why', async (t) => {

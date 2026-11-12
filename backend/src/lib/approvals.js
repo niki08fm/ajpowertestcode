@@ -22,10 +22,12 @@ const { conflict, badRequest } = require('./errors');
  *    the project manager themselves, or on a site that has none, it
  *    goes the GM and then Management like everything else — so nobody
  *    approves their own. The route is fixed when it is sent.
- * 4. The same person may not sign both levels. A GM is management —
- *    that is why the rule is about the person and not the department,
- *    and without it a site whose GM is also the management signatory
- *    would have one signature wearing two hats.
+ * 4. A Management person may sign both levels (12 Nov 2026). AJ Power's
+ *    three Management people are its directors, and each may decide
+ *    alone. Whoever signs level 1 as Management may sign level 2 too, in
+ *    the same click (decide with both: true); the chain then shows it
+ *    was signed by one person. A GM signs level 1 only: level 2 is
+ *    Management's. Only active Management logins sign.
  * 5. Either level may send it back. That ends the chain; the document
  *    returns to whoever raised it, and submitting again opens a fresh
  *    chain at level 1. A second signature is not kept in reserve.
@@ -50,7 +52,7 @@ const LEVELS = 2;
 
 /** Everyone who may sign as Management. */
 const management = () =>
-  many(`SELECT id, name FROM users WHERE department = 'Management' ORDER BY id`);
+  many(`SELECT id, name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`);
 
 /**
  * How many levels a document gets, decided when it is sent (rule 3a).
@@ -72,11 +74,10 @@ const toProjectManager = (chain) => chain.doc_type === 'PRN' && Number(chain.lev
  *
  * The project manager and the GM are each exactly one person, so those
  * levels are routed, not offered around. Management levels are open to
- * any Management user except whoever has already signed this document.
+ * every active Management user, the one who signed level 1 included.
  */
 async function route(chain) {
   const type = TYPES[chain.doc_type];
-  const already = [chain.level1_by, chain.level2_by].filter(Boolean).map(Number);
   const site = chain.site_id
     ? await one(`SELECT pm_user_id, gm_user_id FROM sites WHERE id = ?`, [chain.site_id])
     : null;
@@ -96,7 +97,7 @@ async function route(chain) {
   // there for ever with no way to move it.
   return {
     desk: 'MANAGEMENT',
-    ids: (await management()).map((u) => Number(u.id)).filter((id) => !already.includes(id)),
+    ids: (await management()).map((u) => Number(u.id)),
   };
 }
 
@@ -164,7 +165,7 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
  * signed — so the module can say "signed by the GM, now with
  * Management" rather than making the reader guess.
  */
-async function decide(conn, { docType, docId, action, userId, note, enforce = true }) {
+async function decide(conn, { docType, docId, action, userId, note, enforce = true, both = false }) {
   const chain = await chainOf(docType, docId);
   if (!chain) throw conflict('This document was never submitted for approval');
   if (chain.status !== 'PENDING') {
@@ -177,11 +178,7 @@ async function decide(conn, { docType, docId, action, userId, note, enforce = tr
     throw conflict('An approval needs to know who is approving — sign in first');
   }
   if (enforce && !(await canSign(chain, userId))) {
-    const same = [chain.level1_by, chain.level2_by].filter(Boolean).map(Number)
-      .includes(Number(userId));
-    throw conflict(same
-      ? 'You approved this at level 1; level 2 has to be somebody else'
-      : 'This is not yours to approve at this level');
+    throw conflict('This is not yours to approve at this level');
   }
 
   const level = Number(chain.level);
@@ -194,6 +191,23 @@ async function decide(conn, { docType, docId, action, userId, note, enforce = tr
       `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
        VALUES (?, ?, 'RETURNED', ?, ?)`, [chain.id, level, userId || null, note || null], conn);
     return { done: false, returned: true, level, levels };
+  }
+
+  // both levels at once: a Management person signing level 1 who may also sign level 2
+  if (both && level === 1 && levels === 2) {
+    const next = { ...chain, level: 2, level1_by: userId };
+    if (!(await approvers(next)).includes(Number(userId))) {
+      throw conflict('Only Management may sign both levels — level 2 is theirs');
+    }
+    await run(
+      `UPDATE approval_chains SET level1_by = ?, level1_at = NOW(), level2_by = ?, level2_at = NOW(),
+              level = 2, status = 'APPROVED', waiting_since = NOW() WHERE id = ?`, [userId, userId, chain.id], conn);
+    for (const lv of [1, 2]) {
+      await run(
+        `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
+         VALUES (?, ?, 'APPROVED', ?, ?)`, [chain.id, lv, userId, lv === 1 ? (note || null) : 'Signed both levels'], conn);
+    }
+    return { done: true, returned: false, level: 2, levels, both: true };
   }
 
   const last = level >= levels;
@@ -232,9 +246,14 @@ async function trail(docType, docId, userId) {
   let waitingOn = null;
   let waitingOnNames = [];
   let canApprove = false;
+  let canBoth = false;
   if (pending) {
     const now = await route(chain);
     canApprove = Boolean(userId) && now.ids.includes(Number(userId));
+    // a Management person at level 1 of two may sign both at once
+    if (canApprove && Number(chain.level) === 1 && Number(chain.levels) === 2) {
+      canBoth = (await route({ ...chain, level: 2, level1_by: userId })).ids.includes(Number(userId));
+    }
     waitingOn = now.desk;
     waitingOnNames = now.ids.length
       ? (await many(`SELECT name FROM users WHERE id IN (?) ORDER BY name`, [now.ids])).map((u) => u.name)
@@ -264,7 +283,7 @@ async function trail(docType, docId, userId) {
     const gm = !pm && (toProjectManager(chain) || (lv === 1 && firstIsGm)) && people?.gm_name;
     const role = pm ? 'Project Manager' : gm ? 'General Manager' : 'Management';
     const who = pm ? [people.pm_name] : gm ? [people.gm_name]
-      : await names(mgmt.filter((id) => id !== Number(chain.level1_by || 0)));
+      : await names(mgmt);
     steps.push({
       level: lv, role, who,
       state: by ? 'APPROVED'
@@ -284,6 +303,9 @@ async function trail(docType, docId, userId) {
     waitingOn,
     waitingOnNames,
     canApprove,
+    canBoth,
+    // signed at both levels by the same person
+    oneSigner: chain.status === 'APPROVED' && Number(chain.levels) === 2 && Number(chain.level1_by) === Number(chain.level2_by),
     events: events.map((e) => ({
       level: Number(e.level), action: e.action, note: e.note,
       by: e.by_name, at: e.created_at,
