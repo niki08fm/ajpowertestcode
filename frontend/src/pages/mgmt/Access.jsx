@@ -56,6 +56,8 @@ export default function Access() {
   const r = useApi('/admin/users');
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
+  // a new password for somebody else: { u, pw, again }
+  const [pw, setPw] = useState(null);
   const head = <PageHead title="Logins and access" sub="Who can sign in, which projects they see, and what each role may do. Changes apply at once." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the logins" /></div></>;
@@ -71,6 +73,14 @@ export default function Access() {
       toast(`${f.name.trim()} can now sign in as ${f.department}.`, 'ok'); setF(null); r.reload();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
+  const reset = async () => {
+    setBusy(true);
+    try {
+      await api.patch(`/admin/users/${pw.u.id}`, { password: pw.pw });
+      toast(`${pw.u.name} has a new password and is signed out everywhere. Give it to them in person or on a call.`, 'ok'); setPw(null);
+    } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
+  };
+  const pwOk = pw && pw.pw.length >= 8 && pw.pw === pw.again;
   const sees = (u) => (['General Manager', 'Project Manager', 'Site'].includes(u.department)
     ? [...new Set(u.sites.map((s) => s.name))].join(', ') || 'no projects yet' : 'every project');
   const rows = users.map((u) => ({
@@ -78,7 +88,12 @@ export default function Access() {
     sees: sees(u), st: u.isActive ? ['Active', 'done'] : ['Switched off', 'neutral'], _u: u, _key: u.id,
   }));
   const cols = [{ k: 'name', label: 'Name', sub: 'email' }, { k: 'role', label: 'Role', kind: 'tag' }, { k: 'sees', label: 'Sees' }, { k: 'st', label: 'Login', kind: 'tag' },
-    { k: 'x', label: '', render: (row) => (Number(row._u.id) === Number(user.id) ? <small className="muted">you</small> : <Btn kind="sm" onClick={() => flip(row._u)}>{row._u.isActive ? 'Switch off' : 'Switch on'}</Btn>) }];
+    { k: 'x', label: '', render: (row) => (Number(row._u.id) === Number(user.id)
+      ? <small className="muted">you · change yours from your name, top right</small>
+      : <span className="gap" style={{ gap: '6px', flexWrap: 'nowrap' }}>
+        <Btn kind="sm" icon="key" onClick={() => setPw({ u: row._u, pw: '', again: '' })}>Reset password</Btn>
+        <Btn kind="sm" onClick={() => flip(row._u)}>{row._u.isActive ? 'Switch off' : 'Switch on'}</Btn>
+      </span>) }];
   const ok = f && f.name.trim().length > 1 && /@/.test(f.email) && f.password.length >= 8;
   return (
     <>
@@ -100,6 +115,16 @@ export default function Access() {
           </table></div>
         </Card>
       </div>
+      {pw ? (
+        <Modal title={`New password for ${pw.u.name}`} sub={`${pw.u.email} · ${pw.u.department}`} onClose={() => setPw(null)}
+          footer={<><span className="sp" /><Btn onClick={() => setPw(null)}>Cancel</Btn><Btn kind="pri" disabled={!pwOk || busy} onClick={reset}>{busy ? 'Saving…' : 'Set the new password'}</Btn></>}>
+          <div className="form">
+            <Field label="New password" hint="At least 8 characters"><Inp type="password" value={pw.pw} onChange={(v) => setPw({ ...pw, pw: v })} /></Field>
+            <Field label="Type it again" hint={pw.again && pw.again !== pw.pw ? 'The two do not match' : ' '}><Inp type="password" value={pw.again} onChange={(v) => setPw({ ...pw, again: v })} /></Field>
+          </div>
+          <Banner tone="info">{`${pw.u.name.split(' ')[0]} is signed out on every device and signs in with this password. They can change it to their own from their name, top right.`}</Banner>
+        </Modal>
+      ) : null}
       {f ? (
         <Modal title="Add a login" sub="A new login always gets its own password. Nobody is given the trial password." onClose={() => setF(null)}
           footer={<><span className="sp" /><Btn onClick={() => setF(null)}>Cancel</Btn><Btn kind="pri" disabled={!ok || busy} onClick={save}>{busy ? 'Adding…' : 'Add login'}</Btn></>}>

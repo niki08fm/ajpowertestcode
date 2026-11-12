@@ -198,6 +198,29 @@ describe('logins', () => {
     assert.equal(self.status, 400, 'nobody locks themselves out');
   });
 
+  test('Management resets somebody else\'s password: the old one stops working and their sessions end', async (t) => {
+    if (!live) return t.skip('no database');
+    const email = `reset.${Date.now()}@ajpower.test`;
+    const made = await call('/admin/users', { token: T.anil, method: 'POST',
+      body: { name: 'Forgetful Engineer', email, department: 'Site', password: 'old-pass-123' } });
+    assert.equal(made.status, 201);
+    const before = await login(email, 'old-pass-123');
+
+    // too short is refused, and nobody but Management may reset
+    const short = await call(`/admin/users/${made.body.id}`, { token: T.anil, method: 'PATCH', body: { password: 'short' } });
+    assert.equal(short.status, 400);
+    const gm = await call(`/admin/users/${made.body.id}`, { token: T.gm, method: 'PATCH', body: { password: 'gm-tries-123' } });
+    assert.equal(gm.status, 403);
+
+    const r = await call(`/admin/users/${made.body.id}`, { token: T.anil, method: 'PATCH', body: { password: 'new-pass-456' } });
+    assert.equal(r.status, 200);
+    assert.equal((await call('/auth/me', { token: before.token })).status, 401, 'signed out everywhere');
+    const old = await call('/auth/login', { method: 'POST', body: { email, password: 'old-pass-123' } });
+    assert.equal(old.status, 401, 'the old password no longer works');
+    const after = await login(email, 'new-pass-456');
+    assert.equal(after.user.email, email);
+  });
+
   test('a project is taken off a GM only by giving it to another', async (t) => {
     if (!live) return t.skip('no database');
     const r = await call(`/admin/users/${U.gm.id}/sites`, { token: T.anil, method: 'PUT',
