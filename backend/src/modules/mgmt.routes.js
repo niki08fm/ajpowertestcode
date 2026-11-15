@@ -188,6 +188,113 @@ router.get('/projects/:id', wrap(async (req, res) => {
   });
 }));
 
+/**
+ * Documents: every PRN, order, goods receipt and challan, for the people who
+ * oversee (15 Nov 2026). One list per kind, each row with its state in plain
+ * words, so "what is still to receive" and "what has been received" are a tab
+ * apart. Management sees every project; a GM sees their own.
+ *
+ *   PRN   waiting approval · to deliver · delivered · sent back
+ *   PO    waiting approval · to receive (part received says so) · received · sent back
+ *   GRN   to receive (orders with something still to come) · received (the receipts)
+ *   DC    on the way · received short · received
+ */
+const DOC_KINDS = ['PRN', 'PO', 'GRN', 'DC'];
+router.get('/documents', validate(z.object({ kind: z.enum(DOC_KINDS).default('PRN'), branchId: ID.optional() }), 'query'), wrap(async (req, res) => {
+  const scope = req.access?.siteIds ? [...req.access.siteIds] : null;
+  const branch = branchOf(req.query);
+  const inScope = scope ? (scope.length ? scope : [0]) : null;
+  const iso = (d) => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : d ? String(d).slice(0, 10) : null);
+  const Q = (v) => Math.round(N(v) * 1000) / 1000;
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dm = (d) => { const x = iso(d); return x ? `${Number(x.slice(8, 10))} ${MON[Number(x.slice(5, 7)) - 1]}` : ''; };
+  // an order belongs to a GM when it buys for, or delivers to, one of their sites
+  const poMine = (a) => (inScope ? ` AND (${a}.deliver_to_id IN (?) OR EXISTS (SELECT 1 FROM purchase_order_lines pol JOIN po_line_indents pli ON pli.po_line_id = pol.id
+      JOIN indents i ON i.id = pli.indent_id WHERE pol.po_id = ${a}.po_id AND i.site_id IN (?)))` : '');
+  const poArgs = inScope ? [inScope, inScope] : [];
+  const br = (col) => (branch ? ` AND ${col} = ${Number(branch)}` : '');
+
+  const [prns, pos, grns, dcs] = await Promise.all([
+    many(`SELECT p.indent_id AS id, p.doc_no, p.indent_date, p.needed_by, p.status, p.item_count, p.indented_qty, p.at_site_qty, p.in_transit_qty,
+                 s.name AS site, u.name AS by_name, DATEDIFF(CURDATE(), p.needed_by) AS days_late
+            FROM v_indent_pipeline p JOIN sites s ON s.id = p.site_id JOIN indents i ON i.id = p.indent_id LEFT JOIN users u ON u.id = i.raised_by
+           WHERE p.status <> 'DRAFT' AND i.kind = 'DEMAND'${inScope ? ' AND p.site_id IN (?)' : ''}${br('p.branch_id')}
+           ORDER BY p.indent_date DESC, p.indent_id DESC LIMIT 1000`, inScope ? [inScope] : []),
+    many(`SELECT v.po_id AS id, v.doc_no, v.po_date, v.expected_date, v.status, v.supplier_name, v.deliver_to_name, v.line_count,
+                 v.ordered_qty, v.received_qty, v.pending_qty, v.po_value, v.overdue
+            FROM v_po_status v WHERE v.status NOT IN ('DRAFT', 'CANCELLED')${poMine('v')}${br('v.branch_id')}
+           ORDER BY v.po_date DESC, v.po_id DESC LIMIT 1000`, poArgs),
+    many(`SELECT g.grn_id AS id, g.doc_no, g.receipt_date, g.po_id, g.po_no, g.supplier_name, g.site_name, g.supplier_dc, g.line_count,
+                 g.grn_qty, g.grn_value, g.received_by_name
+            FROM v_grn_status g WHERE g.status = 'CONFIRMED'${inScope ? ` AND (g.site_id IN (?) OR EXISTS (SELECT 1 FROM purchase_order_lines pol JOIN po_line_indents pli ON pli.po_line_id = pol.id
+                 JOIN indents i ON i.id = pli.indent_id WHERE pol.po_id = g.po_id AND i.site_id IN (?)))` : ''}${br('g.branch_id')}
+           ORDER BY g.receipt_date DESC, g.grn_id DESC LIMIT 1000`, poArgs),
+    many(`SELECT d.dc_id AS id, d.doc_no, d.dc_date, d.state, d.from_name, d.to_name, d.vehicle_no, d.line_count, d.sent_qty, d.acked_qty,
+                 d.in_transit_qty, d.days_out
+            FROM v_dc_status d WHERE d.state IN ('IN_TRANSIT', 'PART_ACK', 'ACKNOWLEDGED')${inScope ? ' AND (d.to_site_id IN (?) OR d.from_site_id IN (?))' : ''}${br('d.branch_id')}
+           ORDER BY d.dc_date DESC, d.dc_id DESC LIMIT 1000`, inScope ? [inScope, inScope] : []),
+  ]);
+
+  const lines = (n) => `${N(n)} ${N(n) === 1 ? 'item' : 'items'}`;
+  const shaped = {
+    PRN: prns.map((p) => {
+      const done = N(p.at_site_qty) >= N(p.indented_qty) - 0.0005 && N(p.indented_qty) > 0;
+      const k = p.status === 'SUBMITTED' ? 'approval' : p.status === 'RETURNED' ? 'back' : done ? 'done' : 'open';
+      const late = k === 'open' && N(p.days_late) > 0;
+      return { id: p.id, k, doc: p.doc_no, date: iso(p.indent_date), who: p.site, whoSub: p.by_name ? `raised by ${p.by_name}` : '',
+        what: lines(p.item_count), whatSub: p.needed_by ? `needed by ${dm(p.needed_by)}` : '',
+        prog: [N(p.indented_qty) ? Math.min(100, Math.round((N(p.at_site_qty) / N(p.indented_qty)) * 100)) : 0, `${Q(p.at_site_qty)} of ${Q(p.indented_qty)} at site`],
+        st: k === 'approval' ? ['Waiting approval', 'info'] : k === 'back' ? ['Sent back', 'stopped'] : done ? ['Delivered', 'done']
+          : late ? [`To deliver · ${N(p.days_late)} ${N(p.days_late) === 1 ? 'day' : 'days'} late`, 'stopped'] : N(p.in_transit_qty) > 0 ? ['To deliver · some on the road', 'attention'] : ['To deliver', 'attention'],
+        go: `/indents/${p.id}` };
+    }),
+    PO: pos.map((p) => {
+      const done = N(p.pending_qty) <= 0.0005 && p.status === 'APPROVED';
+      const k = p.status === 'SUBMITTED' ? 'approval' : p.status === 'RETURNED' ? 'back' : done ? 'done' : 'open';
+      return { id: p.id, k, doc: p.doc_no, date: iso(p.po_date), who: p.supplier_name, whoSub: `to ${p.deliver_to_name}`,
+        what: lines(p.line_count), whatSub: p.expected_date ? `due ${dm(p.expected_date)}` : '', value: N(p.po_value),
+        prog: [N(p.ordered_qty) ? Math.min(100, Math.round((N(p.received_qty) / N(p.ordered_qty)) * 100)) : 0, `${Q(p.received_qty)} of ${Q(p.ordered_qty)} received`],
+        st: k === 'approval' ? ['Waiting approval', 'info'] : k === 'back' ? ['Sent back', 'stopped'] : done ? ['Received in full', 'done']
+          : N(p.overdue) ? ['To receive · late', 'stopped'] : N(p.received_qty) > 0 ? ['To receive · part received', 'attention'] : ['To receive', 'attention'],
+        go: `/purchase-orders/${p.id}` };
+    }),
+    GRN: [
+      // still to come: the orders with something not yet received
+      ...pos.filter((p) => p.status === 'APPROVED' && N(p.pending_qty) > 0.0005).map((p) => ({ id: `po${p.id}`, k: 'open', doc: p.doc_no, date: iso(p.expected_date || p.po_date),
+        who: p.supplier_name, whoSub: `to ${p.deliver_to_name}`, what: `${Q(p.pending_qty)} still to come`, whatSub: `ordered ${dm(p.po_date)}${p.expected_date ? '' : ' · no due date given'}`,
+        value: null, prog: [N(p.ordered_qty) ? Math.round((N(p.received_qty) / N(p.ordered_qty)) * 100) : 0, `${Q(p.received_qty)} of ${Q(p.ordered_qty)} received`],
+        st: N(p.overdue) ? ['Late', 'stopped'] : N(p.received_qty) > 0 ? ['Part received', 'attention'] : ['Not yet received', 'attention'], go: `/purchase-orders/${p.id}` })),
+      ...grns.map((g) => ({ id: g.id, k: 'done', doc: g.doc_no, date: iso(g.receipt_date), who: g.supplier_name, whoSub: `at ${g.site_name}`,
+        what: lines(g.line_count), whatSub: `against ${g.po_no}${g.supplier_dc ? ` · supplier DC ${g.supplier_dc}` : ''}`, value: N(g.grn_value),
+        prog: null, st: ['Received', 'done'], go: `/grns/${g.id}` })),
+    ],
+    DC: dcs.map((d) => {
+      const k = d.state === 'ACKNOWLEDGED' ? 'done' : d.state === 'PART_ACK' ? 'short' : 'open';
+      return { id: d.id, k, doc: d.doc_no, date: iso(d.dc_date), who: d.to_name, whoSub: `from ${d.from_name}`,
+        what: lines(d.line_count), whatSub: d.vehicle_no ? `vehicle ${d.vehicle_no}` : '',
+        prog: [N(d.sent_qty) ? Math.min(100, Math.round((N(d.acked_qty) / N(d.sent_qty)) * 100)) : 0, `${Q(d.acked_qty)} of ${Q(d.sent_qty)} signed for`],
+        st: k === 'done' ? ['Received', 'done'] : k === 'short' ? [`Received short · ${Q(d.in_transit_qty)} missing`, 'stopped']
+          : N(d.days_out) >= 1 ? [`On the way · ${N(d.days_out)} ${N(d.days_out) === 1 ? 'day' : 'days'}, not signed for`, 'stopped'] : ['On the way', 'attention'],
+        go: `/challans/${d.id}` };
+    }),
+  };
+  const TABS = {
+    PRN: [['open', 'To deliver'], ['approval', 'Waiting approval'], ['done', 'Delivered'], ['back', 'Sent back']],
+    PO: [['open', 'To receive'], ['approval', 'Waiting approval'], ['done', 'Received'], ['back', 'Sent back']],
+    GRN: [['open', 'To receive'], ['done', 'Received']],
+    DC: [['open', 'On the way'], ['short', 'Received short'], ['done', 'Received']],
+  };
+  const kind = req.query.kind;
+  const rows = shaped[kind];
+  res.json({
+    kind,
+    kinds: [['PRN', 'PRNs'], ['PO', 'Purchase orders'], ['GRN', 'Goods receipts'], ['DC', 'Challans']]
+      .map(([k, label]) => ({ k, label, open: shaped[k].filter((r) => ['open', 'short', 'approval'].includes(r.k)).length, all: shaped[k].length })),
+    tabs: TABS[kind].map(([k, label]) => ({ k, label, n: rows.filter((r) => r.k === k).length })).filter((t) => t.n || ['open', 'done'].includes(t.k)),
+    rows,
+  });
+}));
+
 /** The five department cards (design/prototype: SCR.DeptCards). */
 router.get('/depts', validate(z.object({ branchId: ID.optional() }), 'query'), wrap(async (req, res) => {
   const ps = await mg.projects(req, { branchId: branchOf(req.query) });

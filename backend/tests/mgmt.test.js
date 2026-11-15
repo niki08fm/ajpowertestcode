@@ -90,6 +90,26 @@ describe('management', () => {
     if (U.site) assert.equal((await call(U.site)('/mgmt/fin')).status, 403);
   });
 
+  test('the document registers: four kinds, tabs with counts, rows that open', async (t) => {
+    if (!live) return t.skip('no database');
+    for (const kind of ['PRN', 'PO', 'GRN', 'DC']) {
+      const r = await call(U.mgmt)(`/mgmt/documents?kind=${kind}`);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.equal(r.body.kind, kind);
+      assert.deepEqual(r.body.kinds.map((x) => x.k), ['PRN', 'PO', 'GRN', 'DC']);
+      assert.ok(r.body.tabs.length >= 2, `${kind} has tabs`);
+      const tabs = new Set(r.body.tabs.map((x) => x.k));
+      for (const x of r.body.tabs) assert.equal(x.n, r.body.rows.filter((row) => row.k === x.k).length, `${kind}/${x.k} count matches its rows`);
+      for (const row of r.body.rows) {
+        assert.ok(tabs.has(row.k), `${kind} row sits under a tab`);
+        assert.ok(row.doc && /^\//.test(row.go), 'a row has a number and an address');
+      }
+    }
+    assert.equal((await call(U.mgmt)('/mgmt/documents?kind=NOPE')).status, 400);
+    if (U.site) assert.equal((await call(U.site)('/mgmt/documents?kind=GRN')).status, 403);
+    if (U.gm) assert.equal((await call(U.gm)('/mgmt/documents?kind=DC')).status, 200);
+  });
+
   test('everything waiting, with whose desk it is on', async (t) => {
     if (!live) return t.skip('no database');
     const r = await call(U.mgmt)('/approvals?all=1');

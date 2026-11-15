@@ -180,6 +180,40 @@ await step('procurement', async () => {
   if (left.todo[0]) links.push(`/procure/prns/${left.todo[0].prn.id}`);
   links.push(`/procure/stock/${items[0].id}`);
 });
+// ------------------------------------------------------------ deliveries
+// The placed order received in part at the central store (a goods receipt, the
+// rest still to come), one challan sent to Kokapet and signed for short, and one
+// still on the road — so receipts, challans, the alerts and Management's
+// documents all show work.
+await step('deliveries', async () => {
+  const keeper = await login('store@ajpower.test');
+  const today = new Date().toISOString().slice(0, 10);
+  const store = (await keeper.get(`/storeops/requests?branchId=${branch.id}`)).store;
+  const biller = await login('billing@ajpower.test');
+  const kok = (await biller.get('/billdesk/projects')).rows.find((x) => x.name === 'Kokapet towers');
+  const pos = await keeper.get(`/purchase-orders?branchId=${branch.id}&stage=AWAITING`);
+  for (const po of (pos.rows || pos).slice(0, 1)) {
+    const pend = await keeper.get(`/purchase-orders/${po.po_id || po.id}/pending`);
+    await step(`receive ${po.doc_no}`, () => keeper.post(`/purchase-orders/${po.po_id || po.id}/receipts`, { receiptDate: today, supplierDc: 'DC-4471',
+      lines: pend.lines.map((l, k) => ({ poLineId: l.po_line_id, qty: Math.max(1, Math.floor(Number(l.pending_qty) * (k ? 1 : 0.6))) })) }));
+  }
+  const queue = await keeper.get(`/storeops/queue?branchId=${branch.id}`);
+  const rows = (queue.prns || []).filter((x) => Number(x.prn.siteId) === Number(kok.id))
+    .flatMap((x) => x.lines.filter((l) => Number(l.ready) > 0).map((l) => ({ indent_id: l.indentId, item_id: l.itemId, ready_qty: l.ready })));
+  const send = async (pick, ack) => {
+    if (!pick.length) return;
+    const dc = await step('challan', () => keeper.post('/challans', { fromSiteId: store.id, toSiteId: kok.id, dcDate: today, dispatch: true,
+      vehicleNo: 'TS 09 UB 4421', driver: 'Yadagiri', lines: pick.map((r) => ({ indentId: r.indent_id, itemId: r.item_id, qty: Number(r.ready_qty) })) }));
+    if (!dc || !ack) return;
+    const site = await login('site1@ajpower.test');
+    const one = await site.get(`/challans/${dc.id}`);
+    await step('sign for it short', () => site.post(`/challans/${dc.id}/acknowledge`, { ackDate: today, note: 'One drum short on the vehicle',
+      lines: one.lines.map((l, k) => ({ dcLineId: l.dc_line_id, qty: k ? Number(l.sent_qty) : Math.max(1, Math.round(Number(l.sent_qty) * 0.95)) })) }));
+  };
+  await send(rows.slice(0, 1), true);
+  await send(rows.slice(1, 2), false);
+});
+
 // ------------------------------------------------------------ billing and management
 // RA-1 of Kokapet raised (one line billed past its indent, so the flag
 // shows), RA-2 sent for approval and waiting on the GM, and an expense

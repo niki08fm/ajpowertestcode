@@ -31,6 +31,7 @@ const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
 const MgmtHome = lazy(() => import('./pages/mgmt/MgmtHome'));
 const MgmtFin = lazy(() => import('./pages/mgmt/Fin'));
 const MgmtTracker = lazy(() => import('./pages/mgmt/Tracker'));
+const MgmtDocuments = lazy(() => import('./pages/mgmt/Documents'));
 const MgmtMaterial = lazy(() => import('./pages/mgmt/Material'));
 const MgmtProjects = lazy(() => import('./pages/mgmt/Projects'));
 const MgmtProject = lazy(() => import('./pages/mgmt/Projects').then((m) => ({ default: m.Project })));
@@ -128,6 +129,7 @@ export const SECTIONS = [
       { to: '/home', icon: 'home', label: 'Home', head: true, end: true },
       { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
       { to: '/mgmt/tracker', icon: 'clock', label: 'Tracker', head: true },
+      { to: '/mgmt/docs', icon: 'receipt', label: 'Documents', head: true },
       { to: '/mgmt/fin', icon: 'wallet', label: 'Financials' },
       { to: '/mgmt/projects', icon: 'building', label: 'Projects' },
       { to: '/site/progress', icon: 'trend', label: 'Progress', gm: true },
@@ -323,7 +325,7 @@ export function menuFor(access) {
       screens = screens.filter((x) => !(x.mgmtOnly && gm)).map((x) => (x.gm && !gm ? { ...x, hidden: true } : x));
       // the GM's menu runs Projects, Progress, Financials, Material, Departments, Report center
       if (gm) {
-        const order = ['/home', '/approvals', '/mgmt/tracker', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
+        const order = ['/home', '/approvals', '/mgmt/tracker', '/mgmt/docs', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
         screens = [...screens].sort((a, b) => (order.indexOf(a.to) + 1 || 99) - (order.indexOf(b.to) + 1 || 99));
       }
       return { ...sec, navCaption: gm ? 'My projects' : sec.navCaption, screens };
@@ -903,6 +905,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/" element={<Navigate to={home} replace />} />
                 <Route path="/home" element={access.overseer ? <MgmtHome /> : <Navigate to={home} replace />} />
                 <Route path="/mgmt/tracker" element={<MgmtTracker />} />
+                <Route path="/mgmt/docs" element={<MgmtDocuments />} />
                 <Route path="/mgmt/fin" element={<MgmtFin />} />
                 <Route path="/mgmt/material" element={<MgmtMaterial />} />
                 <Route path="/mgmt/projects" element={<MgmtProjects />} />
