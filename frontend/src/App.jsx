@@ -365,11 +365,19 @@ export function menuFor(access) {
   });
 }
 
+// One document, by its number: a PRN, a goods receipt, a challan, a purchase order.
+// Every login may read one it is handed a link to (a PRN on a store's list, a challan
+// on a bill, a GRN in a report); the server still keeps a site's PRNs to that site,
+// and the page offers only the actions the login may take.
+const DOC = /^\/(indents|grns|challans|purchase-orders)\/\d+$/;
+
 /** May this login open this path at all? */
 const reachable = (sections, access, pathname) => {
   // these only redirect to the login's first screen
   if (pathname === '/' || pathname.startsWith('/desk/')) return true;
   if (access?.overseer && DOING.some((re) => re.test(pathname))) return false;
+  // a login that only keeps a site store sees quantities, never an order's money
+  if (DOC.test(pathname)) return !(access?.keeperOnly && pathname.startsWith('/purchase-orders/'));
   return sections.some((sec) => sec.screens.some((x) => pathname === x.to
     || pathname.startsWith(`${x.to}/`) || (!x.end && pathname.startsWith(x.to))));
 };
@@ -525,6 +533,8 @@ function Shell({ children }) {
 
   const inner = {
     refreshAlerts, alertCount, setCrumb,
+    // may this login open that address? A page asks before it draws a link (Report rows do)
+    canOpen: (to) => reachable(sections, access, String(to).split('?')[0]),
     ...outer,
     branchId,
     branchName,
@@ -686,17 +696,15 @@ export const PageHead = ({ title, sub, actions, back, pre }) => {
   );
 };
 /** Somewhere this login does not go. */
+/**
+ * An address this login has no screen for (typed, or an old bookmark): go to
+ * its first screen and say so once. No page links to such an address — a link
+ * a login cannot follow is not drawn.
+ */
 function NotYours({ home }) {
-  return (
-    <div className="page-body">
-      <div className="empty" style={{ marginTop: 40 }}>
-        <Icon name="lock" size={22} />
-        <b>This screen is not part of your login</b>
-        <p>It belongs to another department. Management can change what your login can open.</p>
-        <div className="acts"><NavLink className="btn" to={home}>Go to your first screen</NavLink></div>
-      </div>
-    </div>
-  );
+  const toast = useToast();
+  useEffect(() => { toast('That page is not open to your login, so here is your Home.', 'info'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Navigate to={home} replace />;
 }
 
 /** Change your own password. */

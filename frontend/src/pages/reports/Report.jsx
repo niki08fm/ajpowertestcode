@@ -35,7 +35,7 @@ export default function ReportPage() {
 }
 
 function Report({ id, v, given }) {
-  const { user, branchId, siteId, storeId, access } = useApp();
+  const { user, branchId, siteId, storeId, access, canOpen } = useApp();
   const nav = useNavigate();
   const toast = useToast();
   const uid = user.id;
@@ -107,7 +107,8 @@ function Report({ id, v, given }) {
     pref.set('mine', uid, list.concat([x]));
     toast(replace ? `“${x.name}” updated.` : `“${x.name}” saved to My reports in the Report center.`);
   };
-  const rows = out.rows.map((x) => (x._go ? { ...x, onClick: () => nav(x._go) } : x));
+  // a row opens its document only for a login that may open it; otherwise it is not a link
+  const rows = out.rows.map((x) => (x._go && canOpen(x._go) ? { ...x, onClick: () => nav(x._go) } : x));
 
   return (
     <>
