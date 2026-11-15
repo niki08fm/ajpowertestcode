@@ -371,6 +371,20 @@ describe('procurement', () => {
     assert.equal(Number(r.body.pendingQty), 30);
   });
 
+  test('a supplier delivering short is an alert for Management at once, before the order is late', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[was]] = await pool.query('SELECT expected_date FROM purchase_orders WHERE id = ?', [S.po]);
+    await pool.query('UPDATE purchase_orders SET expected_date = CURDATE() + INTERVAL 5 DAY WHERE id = ?', [S.po]);
+    try {
+      const row = (await as(api, MANAGEMENT)('/alerts')).body.rows.find((r) => r.key === `pos-${S.po}`);
+      assert.ok(row, 'Management is told');
+      assert.equal(row.kind, 'SUPPLIER_SHORT');
+      assert.match(row.detail, /still to come/);
+      assert.equal(row.link, `/purchase-orders/${S.po}`);
+      assert.ok(!(await api('/alerts')).body.rows.some((r) => r.kind === 'SUPPLIER_SHORT'), 'but not Planning');
+    } finally { await pool.query('UPDATE purchase_orders SET expected_date = ? WHERE id = ?', [was.expected_date, S.po]); }
+  });
+
   test('a PO past its expected date and not fully received is an alert for Management and Procurement', async (t) => {
     if (!live) return t.skip('no database');
     const [[was]] = await pool.query('SELECT expected_date FROM purchase_orders WHERE id = ?', [S.po]);

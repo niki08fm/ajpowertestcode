@@ -23,7 +23,8 @@ const PH = { name: 'bill.jpg', type: 'image/jpeg', src: 'data:image/jpeg;base64,
 const api = (path, opts = {}) =>
   fetch(base + path, {
     ...opts,
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    // 5 is Anil, Management: a claim he decides is settled in one go (the two levels have their own test)
+    headers: { 'Content-Type': 'application/json', 'X-User-Id': '5', ...(opts.headers || {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }).then(async (r) => ({ status: r.status, body: await r.json() }));
 
@@ -157,6 +158,55 @@ describe('expenses and the cost report', () => {
     assert.equal(Number(r.events[1].amount), 3200);
     assert.match(r.events[1].note, /half a day/);
     assert.equal(r.canDecide, false);
+  });
+
+  /* --------------------------------------------- two levels: the GM, then Management */
+  test('the GM signs level 1, Management settles it, and it is a cost only then', async (t) => {
+    if (!live) return t.skip('no database');
+    const as = (id) => (path, opts = {}) => api(path, { ...opts, headers: { 'X-User-Id': String(id) } });
+    // a site whose GM is Imran (3), who is not Management
+    const site = (await api('/sites', { method: 'POST', body: {
+      name: 'Two Level Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 3 } })).body.id;
+    const made = await api('/expenses', { method: 'POST', body: {
+      photos: [PH], siteId: site, categoryId: S.cat, spentOn: '2026-10-09',
+      description: 'Crane hire', amount: 5000, send: true } });
+    const id = made.body.id;
+
+    // not the site engineer's to decide
+    const ravi = await as(2)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(ravi.status, 409);
+
+    // the GM cuts it to 4,000: on to Management, still not a cost
+    const l1 = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000, note: 'one day less' } });
+    assert.equal(l1.status, 200, JSON.stringify(l1.body));
+    assert.equal(l1.body.done, false);
+    assert.equal(l1.body.level, 2);
+    let one = (await api(`/expenses/${id}`)).body.head;
+    assert.equal(one.status, 'SUBMITTED');
+    assert.equal(one.level, 2);
+    assert.equal(one.level1_amount, 4000);
+    assert.equal(one.approved_amount, null, 'nothing is approved until Management decides');
+    assert.equal(Number((await api(`/costs/expense?siteId=${site}`)).body.totals.expense), 0);
+
+    // the GM has signed and may not sign again; the sheet shows both levels
+    const again = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(again.status, 409);
+    const sheet = (await as(6)(`/approvals/sheet/EXPENSE/${id}`)).body;
+    assert.equal(sheet.level, 2);
+    assert.equal(sheet.can, true, 'Management may decide it now');
+    assert.equal(sheet.allowed, 4000);
+    const inbox = (await as(6)('/approvals')).body.rows.find((x) => x.type === 'EXPENSE' && x.id === id);
+    assert.ok(inbox, 'on Management\'s desk');
+    assert.ok(!(await as(3)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'off the GM\'s');
+
+    // Management settles it at what the GM allowed
+    const l2 = await as(6)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000, note: 'as allowed by the GM' } });
+    assert.equal(l2.status, 200, JSON.stringify(l2.body));
+    assert.equal(l2.body.done, true);
+    one = (await api(`/expenses/${id}`)).body.head;
+    assert.equal(one.status, 'APPROVED');
+    assert.equal(Number(one.approved_amount), 4000);
+    assert.equal(Number((await api(`/costs/expense?siteId=${site}`)).body.totals.expense), 4000);
   });
 
   /* --------------------------------------------- refused and sent back */

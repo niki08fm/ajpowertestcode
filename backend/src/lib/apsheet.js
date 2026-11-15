@@ -155,7 +155,9 @@ async function sheet(type, id, user) {
       rows: ls.map((l) => { const f = flag(l); return { d: `${l.ln}. ${l.desc}`, u: `${l.unit} · ${inr(l.rate)} a ${l.unit}${f ? ` · ${Q(f.by)} past the ${f.k}` : ''}`, i: Q(l.ind), pv: l.prev ? Q(l.prev) : '—', t: Q(l.till), q: Q(l.cur), qTone: f ? (f.k === 'contract' ? 'bad' : 'warn') : '', a: inr(l.cur * l.rate), _key: l.woLineId }; }) });
     out.open = `/billing/bills/${id}`;
   } else if (type === 'EXPENSE') {
-    const e = await one(`SELECT v.*, s.gm_user_id, gu.name AS gm FROM v_site_expense v JOIN sites s ON s.id = v.site_id LEFT JOIN users gu ON gu.id = s.gm_user_id WHERE v.expense_id = ?`, [id]);
+    const e = await one(`SELECT v.*, s.gm_user_id, gu.name AS gm, x.level, x.level1_amount, x.level1_note, x.level1_at, l1.name AS level1_by_name
+                           FROM v_site_expense v JOIN site_expenses x ON x.id = v.expense_id JOIN sites s ON s.id = v.site_id
+                           LEFT JOIN users gu ON gu.id = s.gm_user_id LEFT JOIN users l1 ON l1.id = x.level1_by WHERE v.expense_id = ?`, [id]);
     if (!e) throw notFound('No such claim');
     out.docNo = e.doc_no; siteName = e.site_name;
     out.kv = [['Project', e.site_name], ['Claimed by', e.raised_by_name || '—', iso(e.spent_on)], ['Category', e.category], ['Amount', inr(e.claimed_amount)]];
@@ -163,9 +165,26 @@ async function sheet(type, id, user) {
     if (e.bill_no) out.kv.push(['Bill number', e.bill_no]);
     out.text = e.description;
     out.photos = await many(`SELECT name, mime AS type, data AS src, added_on AS at FROM site_expense_photos WHERE expense_id = ? ORDER BY sort_no, id`, [id]);
+    // level 1 is the site's GM, level 2 is Management; a Management person may decide at either
     pending = e.status === 'SUBMITTED';
-    can = pending && Number(e.gm_user_id) === me;
-    waiting = pending ? [e.gm || 'the GM'] : [];
+    const lv = Number(e.level || 1);
+    const mgmt = await many(`SELECT name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`);
+    can = pending && (user?.department === 'Management' || (lv === 1 && Number(e.gm_user_id) === me));
+    waiting = !pending ? [] : lv === 1 && e.gm_user_id ? [e.gm || 'the GM'] : mgmt.map((u) => u.name);
+    out.level = lv; out.levels = 2;
+    out.chainSteps = [
+      { level: 1, role: 'General Manager', by: e.level1_by_name || e.gm || 'Management',
+        state: lv > 1 || e.status === 'APPROVED' ? 'APPROVED' : pending ? 'WAITING' : e.status, at: e.level1_at },
+      { level: 2, role: 'Management', by: e.status === 'APPROVED' ? (e.decided_by_name || 'Management') : mgmt.map((u) => u.name).join(' or '),
+        state: e.status === 'APPROVED' ? 'APPROVED' : pending && lv === 2 ? 'WAITING' : 'NOT_YET', at: e.status === 'APPROVED' ? e.decided_at : null },
+    ];
+    out.trail = { waitingSince: lv === 2 ? e.level1_at : e.submitted_at, status: e.status };
+    if (e.level1_amount != null) {
+      out.kv.push(['Allowed by the GM', inr(e.level1_amount), e.level1_note || (N(e.level1_amount) < N(e.claimed_amount) ? 'cut at level 1' : 'in full')]);
+      // Management starts from what the GM allowed
+      out.allowed = N(e.level1_amount);
+      out.allowedNote = e.level1_note || null;
+    }
     out.amount = N(e.claimed_amount);
     out.open = '/site/expenses';
   } else if (type === 'DAMAGE') {
@@ -209,8 +228,8 @@ async function sheet(type, id, user) {
     throw notFound('No such kind of document');
   }
 
-  out.sub = `${siteName}${type === 'DAMAGE' ? ' · level ' + out.level + ' of 2' : trail && Number(trail.levels) > 1 ? ` · level ${trail.level} of ${trail.levels}` : ' · one signature'}`;
-  out.trail = trail;
+  out.sub = `${siteName}${type === 'DAMAGE' || type === 'EXPENSE' ? ' · level ' + out.level + ' of 2' : trail && Number(trail.levels) > 1 ? ` · level ${trail.level} of ${trail.levels}` : ' · one signature'}`;
+  out.trail = trail || out.trail || null;
   out.can = can;
   // a Management person at level 1 of two may sign both at once; once done, the sheet says one person signed
   out.canBoth = !!trail?.canBoth;

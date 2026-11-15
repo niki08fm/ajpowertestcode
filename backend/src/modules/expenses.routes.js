@@ -22,11 +22,11 @@ const { conflict, notFound, badRequest } = require('../lib/errors');
  * ever reaches a report; the claimed figure stays so that anybody can
  * ask later how much of what sites asked for was granted.
  *
- * There is no permission check here, because there are none anywhere
- * in this system yet. Who may approve is a decision nobody has taken,
- * and guessing at it now would mean building screens around rules
- * that change. What the document records is who decided, which is the
- * part that has to be true whenever the rules do arrive.
+ * A claim is approved twice: level 1 by the site's General Manager,
+ * level 2 by Management (migration 043). It stays SUBMITTED at both
+ * levels and `level` says which; it is a cost only once Management has
+ * decided. A Management person deciding at level 1 settles it in one
+ * go, as on every other two-level document (lib/approvals.js, rule 4).
  */
 
 const money = (n) => Math.round(Number(n) * 100) / 100;
@@ -181,7 +181,8 @@ router.post('/:id/submit', wrap(async (req, res) => {
   if (!(await photoCount(e.id))) throw badRequest(NO_PHOTO);
   await tx(async (conn) => {
     await run(
-      `UPDATE site_expenses SET status = 'SUBMITTED', submitted_at = NOW() WHERE id = ?`,
+      `UPDATE site_expenses SET status = 'SUBMITTED', submitted_at = NOW(), level = 1,
+              level1_by = NULL, level1_at = NULL, level1_amount = NULL, level1_note = NULL WHERE id = ?`,
       [e.id], conn);
     await run(
       `INSERT INTO site_expense_events (expense_id, action, amount, user_id)
@@ -198,7 +199,8 @@ router.post('/:id/withdraw', wrap(async (req, res) => {
   const e = await requireExpense(req.params.id);
   if (e.status !== 'SUBMITTED') throw conflict('Only a claim waiting to be decided can be pulled back');
   await tx(async (conn) => {
-    await run(`UPDATE site_expenses SET status = 'DRAFT', submitted_at = NULL WHERE id = ?`,
+    await run(`UPDATE site_expenses SET status = 'DRAFT', submitted_at = NULL, level = 1,
+                      level1_by = NULL, level1_at = NULL, level1_amount = NULL, level1_note = NULL WHERE id = ?`,
       [e.id], conn);
     await run(
       `INSERT INTO site_expense_events (expense_id, action, user_id) VALUES (?, 'WITHDRAWN', ?)`,
@@ -227,6 +229,20 @@ router.post('/:id/decide',
         ? 'This claim has not been sent for approval yet'
         : `This claim is already ${e.status.toLowerCase()}`);
     }
+
+    // whose turn it is: level 1 is the site's GM, level 2 is Management; a
+    // Management person may decide at either, and at level 1 settles both
+    const site = await one(`SELECT gm_user_id FROM sites WHERE id = ?`, [e.site_id]);
+    const level = Number(e.level || 1);
+    const isMgmt = req.user?.department === 'Management';
+    const isGm = Number(site?.gm_user_id || 0) === Number(req.user?.id || -1);
+    if (req.user && !(isMgmt || (level === 1 && isGm))) {
+      throw conflict(level === 1
+        ? 'This claim is with the site’s General Manager, then Management'
+        : 'The General Manager has signed; this claim is now with Management');
+    }
+    // the GM's signature moves it to Management; Management's settles it
+    const settles = isMgmt || !req.user;
 
     const claimed = Number(e.claimed_amount);
     let approved = null;
@@ -257,6 +273,25 @@ router.post('/:id/decide',
     }
 
     const status = req.body.action === 'RETURNED' ? 'RETURNED' : req.body.action;
+
+    // level 1 of 2, approved by the GM: on to Management, not yet a cost
+    if (req.body.action === 'APPROVED' && !settles) {
+      await tx(async (conn) => {
+        await run(
+          `UPDATE site_expenses SET level = 2, level1_by = ?, level1_at = NOW(), level1_amount = ?, level1_note = ?
+            WHERE id = ?`, [req.user.id, approved, req.body.note || null, e.id], conn);
+        await run(
+          `INSERT INTO site_expense_events (expense_id, action, amount, user_id, note)
+           VALUES (?, 'LEVEL1', ?, ?, ?)`, [e.id, approved, req.user.id, req.body.note || null], conn);
+        await log(conn, { entity: 'EXP', entityId: e.id, docNo: e.doc_no,
+          action: cut ? 'Part approved at level 1' : 'Approved at level 1',
+          detail: cut ? `₹${money(claimed)} claimed, ₹${money(approved)} allowed by the GM` : `₹${money(claimed)}`,
+          user: req.user });
+      });
+      return res.json({ ok: true, status: 'SUBMITTED', level: 2, levels: 2, done: false,
+        claimed, allowedAtLevel1: approved, approved: null, cost: 0, disallowed: 0 });
+    }
+
     await tx(async (conn) => {
       await run(
         `UPDATE site_expenses
@@ -283,7 +318,7 @@ router.post('/:id/decide',
 
     const v = await one(`SELECT * FROM v_site_expense WHERE expense_id = ?`, [e.id]);
     res.json({
-      ok: true,
+      ok: true, done: true, level, levels: 2,
       status: v.status,
       outcome: v.outcome,
       claimed: Number(v.claimed_amount),
@@ -345,6 +380,8 @@ router.get('/',
     const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = await many(
       `SELECT v.*, (SELECT x.raised_by FROM site_expenses x WHERE x.id = v.expense_id) AS raised_by,
+              (SELECT x.level FROM site_expenses x WHERE x.id = v.expense_id) AS level,
+              (SELECT x.level1_amount FROM site_expenses x WHERE x.id = v.expense_id) AS level1_amount,
               (SELECT COUNT(*) FROM site_expense_photos p WHERE p.expense_id = v.expense_id) AS photo_count,
               (SELECT u.name FROM sites s JOIN users u ON u.id = s.gm_user_id WHERE s.id = v.site_id) AS gm_name
          FROM v_site_expense v ${clause} ORDER BY ${order} LIMIT ${q.limit}`, params);
@@ -385,9 +422,12 @@ router.get('/:id', wrap(async (req, res) => {
   const photos = await many(
     `SELECT name, mime AS type, data AS src, added_on AS at FROM site_expense_photos
       WHERE expense_id = ? ORDER BY sort_no, id`, [head.expense_id]);
-  const own = await one(`SELECT raised_by FROM site_expenses WHERE id = ?`, [head.expense_id]);
+  const own = await one(
+    `SELECT e.raised_by, e.level, e.level1_at, e.level1_amount, e.level1_note, u.name AS level1_by_name
+       FROM site_expenses e LEFT JOIN users u ON u.id = e.level1_by WHERE e.id = ?`, [head.expense_id]);
   res.json({
-    head: { ...head, raised_by: own.raised_by },
+    head: { ...head, raised_by: own.raised_by, level: Number(own.level), levels: 2, level1_by_name: own.level1_by_name,
+      level1_at: own.level1_at, level1_amount: own.level1_amount == null ? null : Number(own.level1_amount), level1_note: own.level1_note },
     mine: Number(own.raised_by) === Number(req.user?.id),
     photos,
     events,

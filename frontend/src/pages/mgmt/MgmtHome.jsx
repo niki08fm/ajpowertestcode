@@ -13,7 +13,7 @@ import { ApprovalSheet, apMoney } from '../Approvals';
 
 const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const SEV = { stopped: 0, attention: 1, info: 2, neutral: 3, done: 4 };
-const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late' };
+const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late', SUPPLIER_SHORT: 'Supplier delivered short' };
 const since = (d) => (d ? Math.max(0, Math.round((Date.now() - new Date(String(d).slice(0, 10)).getTime()) / 864e5)) : 0);
 
 /**

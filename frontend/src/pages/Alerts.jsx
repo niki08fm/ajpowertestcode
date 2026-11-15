@@ -17,7 +17,7 @@ const KIND = {
   SHORT_DELIVERY: 'Short delivery',
   PRN_LATE: 'PRN past needed-by',
   PRN_NOT_ORDERED: 'PRN not ordered in time',
-  PO_LATE: 'Supplier delivery late',
+  PO_LATE: 'Supplier delivery late', SUPPLIER_SHORT: 'Supplier delivered short',
 };
 
 export function AlertList({ rows, compact }) {

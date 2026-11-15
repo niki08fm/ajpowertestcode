@@ -19,6 +19,8 @@ const { ROLES } = require('../lib/access');
  *                           date the site asked for           Management, GM, Store
  *   PRN not ordered         past its needed-by date and some of it on
  *                           no purchase order yet             Procurement
+ *   Supplier delivered short  a PO part received, the rest not yet in,
+ *                           before its date                   Management, Procurement, GM
  *   Supplier delivery late  a PO past its expected date, not fully
  *                           received                          Management, Procurement,
  *                                                             GM (a PO for their project)
@@ -164,6 +166,40 @@ async function alertsFor(req) {
         link: `/purchase-orders/${p.po_id}`,
         siteIds: String(p.for_sites || '').split(',').filter(Boolean).map(Number)
           .concat(p.deliver_to_id ? [Number(p.deliver_to_id)] : []),
+        branchId: p.branch_id ? Number(p.branch_id) : null,
+      });
+    }
+  }
+
+  // a supplier delivered less than was ordered and the rest has not come: said at once,
+  // before the order is late (a late order is PO_LATE above)
+  if (WHO.pos.includes(role)) {
+    const short = await many(
+      `SELECT v.po_id, v.doc_no, v.supplier_name, v.deliver_to_id, v.deliver_to_name, v.expected_date,
+              v.ordered_qty, v.received_qty, v.pending_qty, v.branch_id,
+              (SELECT MAX(g.receipt_date) FROM goods_receipts g WHERE g.po_id = v.po_id) AS last_grn,
+              (SELECT GROUP_CONCAT(DISTINCT i.site_id)
+                 FROM purchase_order_lines pol
+                 JOIN po_line_indents pli ON pli.po_line_id = pol.id
+                 JOIN indents i ON i.id = pli.indent_id
+                WHERE pol.po_id = v.po_id) AS for_sites
+         FROM v_po_status v
+        WHERE v.status = 'APPROVED' AND v.pending_qty > 0 AND v.received_qty > 0
+          AND (v.expected_date IS NULL OR v.expected_date >= CURDATE())
+        ORDER BY last_grn`);
+    for (const p of short) {
+      const sites = String(p.for_sites || '').split(',').filter(Boolean).map(Number);
+      if (scope && !(sites.some((id) => scope.has(id)) || (p.deliver_to_id && scope.has(Number(p.deliver_to_id)) && !sites.length))) continue;
+      out.push({
+        key: `pos-${p.po_id}`,
+        kind: 'SUPPLIER_SHORT',
+        tone: 'attention',
+        title: `${p.doc_no}: ${p.supplier_name} delivered short at ${p.deliver_to_name}`,
+        detail: `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received · ${Number(p.pending_qty)} still to come`
+          + (p.expected_date ? ` · due ${String(p.expected_date).slice(0, 10)}` : ''),
+        since: p.last_grn || p.expected_date,
+        link: `/purchase-orders/${p.po_id}`,
+        siteIds: sites.concat(p.deliver_to_id ? [Number(p.deliver_to_id)] : []),
         branchId: p.branch_id ? Number(p.branch_id) : null,
       });
     }

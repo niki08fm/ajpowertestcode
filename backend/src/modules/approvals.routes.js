@@ -159,8 +159,9 @@ const CHAINED = {
      WHERE ac.doc_type = 'BILL' AND ac.status = 'PENDING'`,
 };
 
-// The two that are decided once, by one person, and are not part of
-// the Management chain.
+// Decided outside the Management chain's own table: the expense claim
+// (two levels, the GM then Management, kept on the claim itself) and the
+// transfer request (once, by the other site).
 const SINGLE = {
   EXPENSE: `
     SELECT 'EXPENSE' AS type, e.id, e.doc_no, e.site_id, s.name AS site_name, s.code AS site_code,
@@ -170,7 +171,7 @@ const SINGLE = {
            e.claimed_amount AS amount,
            CONCAT(COALESCE(c.name, 'Expense'), ' · ', LEFT(e.description, 60)) AS summary,
            0 AS flags,
-           s.gm_user_id AS approver_id, 1 AS level, 1 AS levels, NULL AS level1_by
+           s.gm_user_id AS approver_id, e.level AS level, 2 AS levels, e.level1_by AS level1_by
       FROM site_expenses e
       JOIN sites s     ON s.id = e.site_id
       JOIN branches br ON br.id = e.branch_id
@@ -284,7 +285,7 @@ function withWhom(r, users) {
     return { role: dept, who: users.filter((u) => u.department === dept && (level === 1 || Number(u.id) !== Number(r.level1_by || 0))).map((u) => u.name) };
   }
   if (r.type === 'TRANSFER') return { role: 'The other site', who: [r.site_name] };
-  if (r.type === 'EXPENSE') return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
+  if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
   if (r.type === 'PRN' && Number(r.levels) === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
   if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };

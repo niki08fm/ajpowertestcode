@@ -15,7 +15,8 @@ const decided = (e) => e.approved_amount != null;
 /** Where a claim is, as the prototype says it (ERP.expState). */
 export function expState(e) {
   if (e.status === 'DRAFT') return ['Draft', 'neutral'];
-  if (e.status === 'SUBMITTED') return [`With ${e.gm_name || 'the GM'}`, 'info'];
+  // two levels: the site's GM signs first, Management second
+  if (e.status === 'SUBMITTED') return Number(e.level) === 2 ? ['With Management · level 2 of 2', 'info'] : [`With ${e.gm_name || 'the GM'} · level 1 of 2`, 'info'];
   if (e.status === 'RETURNED') return ['Sent back', 'stopped'];
   if (e.status === 'REJECTED') return ['Refused', 'stopped'];
   return e.outcome === 'PART_APPROVED' ? ['Part approved', 'done'] : ['Approved', 'done'];
@@ -25,7 +26,7 @@ const ACT = { SUBMITTED: 'Sent for approval', EDITED: 'Changed', WITHDRAWN: 'Pul
 /**
  * Expenses (design/prototype: SCR.Expenses, ExpenseForm, ExpenseCard).
  * The site claims money spent that never touched a shelf, with a photo
- * of the bill; the GM of the site decides it. Until it is decided it is
+ * of the bill; the GM of the site signs it first and Management second. Until it is decided it is
  * not a cost, and only what is allowed counts. The one site screen that
  * shows money.
  */
@@ -76,7 +77,7 @@ export default function Expenses() {
         {back.length ? <Banner tone="warn"><b>{`${back.length}${back.length === 1 ? ' claim' : ' claims'} sent back to you.`}</b> Open {back.length === 1 ? 'it' : 'each one'}, change it and send it again.</Banner> : null}
         <Chips items={[{ label: 'Open', n: list.length - done.length, on: tab === 'open', go: () => setTab('open') }, { label: 'Decided', n: done.length, on: tab === 'done', go: () => setTab('done') }]} />
         <Card flush foot={tab === 'open'
-          ? `${wait ? `${M(wait)} is with the GM for a decision. ` : ''}Drafts, claims waiting for the GM and claims sent back. Decided claims move to Decided.`
+          ? `${wait ? `${M(wait)} is waiting for approval. ` : ''}Drafts, claims waiting for the GM or Management, and claims sent back. Decided claims move to Decided.`
           : `Allowed ${M(allowed)}${dis ? ` · disallowed ${M(dis)}` : ''}. What is allowed is what counts as cost; the Expense report in Reports has every claim.`}>
           <DataTable minw={980} rows={rows} filters={['st', 'cat']} empty="No claims yet."
             cols={[{ k: 'id', label: 'Claim', kind: 'code' }, { k: 'd', label: 'Spent on' }, { k: 'p', label: 'Site' }, { k: 'cat', label: 'Kind' }, { k: 'what', label: 'What for', sub: 'to' },
@@ -109,7 +110,7 @@ function ExpenseForm({ f, set, sites, cats, onSaved }) {
       } else {
         doc = (await api.post('/expenses', { ...body, siteId: Number(f.site), send })).docNo;
       }
-      toast(`${doc}${send ? ' sent to the GM for a decision.' : ' saved as a draft.'}`, 'ok');
+      toast(`${doc}${send ? ' sent for approval: the GM first, then Management.' : ' saved as a draft.'}`, 'ok');
       onSaved();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
@@ -169,7 +170,7 @@ function ExpenseCard({ id, edit, onClose, onChanged }) {
         { label: 'Counts as cost', value: allowed == null ? '₹0' : inr(allowed) },
         { label: 'Disallowed', value: allowed == null ? '—' : inr(claimed - allowed) },
       ]} />
-      {e.status === 'SUBMITTED' ? <Banner tone="info">{`With ${e.gm_name || 'the GM'} for a decision. Until it is decided it is not a cost.`}</Banner>
+      {e.status === 'SUBMITTED' ? <Banner tone="info">{Number(e.level) === 2 ? `${e.level1_by_name || 'The GM'} signed level 1${e.level1_amount != null && Number(e.level1_amount) < Number(e.claimed_amount) ? `, allowing ${M(e.level1_amount)}` : ''}. Now with Management. Until Management decides it is not a cost.` : `With ${e.gm_name || 'the GM'} for the first signature, then Management. Until it is decided it is not a cost.`}</Banner>
         : e.status === 'DRAFT' ? <Banner tone="info">A draft — not sent for approval.</Banner>
           : (e.status === 'RETURNED' || e.status === 'REJECTED' || e.outcome === 'PART_APPROVED') && e.decision_note
             ? <Banner tone={e.status === 'REJECTED' ? 'bad' : 'warn'}><b>{st[0]}.</b> “{e.decision_note}”</Banner> : null}

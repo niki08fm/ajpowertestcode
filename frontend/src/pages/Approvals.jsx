@@ -134,7 +134,10 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
           <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'refused')}>Refuse</Btn>
           <span className="sp" />
           <Btn disabled={!(Number(amt) > 0) || !n || busy} onClick={() => run({ action: 'APPROVED', amount: Number(amt), note: n }, 'part approved')}>Part approve</Btn>
-          <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{`Approve ${inr(d.amount)}`}</Btn>
+          {/* the GM signs level 1 and it goes to Management; Management settles it, starting from what the GM allowed */}
+          {d.allowed != null && d.allowed < d.amount
+            ? <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED', amount: d.allowed, note: n || d.allowedNote || 'As allowed by the GM' }, 'approved')}>{`Approve ${inr(d.allowed)}`}</Btn>
+            : <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, access.role === 'Management' ? 'approved' : 'signed at level 1, now with Management')}>{access.role === 'Management' ? `Approve ${inr(d.amount)}` : `Sign level 1 · ${inr(d.amount)}`}</Btn>}
         </>
       );
     } else if (type === 'DAMAGE') {
@@ -165,7 +168,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
           {d.plan.note ? <p className="muted" style={{ margin: '10px 0 0', fontSize: '13px' }}>{d.plan.note}</p> : null}
         </Card>
       ) : null}
-      {type !== 'EXPENSE' && type !== 'TRANSFER' ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
+      {type !== 'TRANSFER' ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
       {d.can ? (
         <>
           {type === 'EXPENSE' ? <Field label="Part approve: amount to allow (₹)"><Inp num value={amt} onChange={(v) => setAmt(v.replace(/[^0-9.]/g, ''))} /></Field> : null}

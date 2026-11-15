@@ -12,8 +12,8 @@ import { dW } from './common';
 import { DocMenu } from '../store/common';
 import { woDocs, woDocsFor, boqDocsFor } from '../../lib/planDocs';
 
-const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late' };
-const OWNER_OF = { SHORT_DELIVERY: 'Store', NOT_SIGNED: 'Site', PRN_LATE: 'Procurement', PRN_NOT_ORDERED: 'Procurement', PO_LATE: 'Procurement' };
+const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late', SUPPLIER_SHORT: 'Supplier delivered short' };
+const OWNER_OF = { SHORT_DELIVERY: 'Store', NOT_SIGNED: 'Site', PRN_LATE: 'Procurement', PRN_NOT_ORDERED: 'Procurement', PO_LATE: 'Procurement', SUPPLIER_SHORT: 'Procurement' };
 const sinceDays = (d) => (d ? Math.max(0, days(String(d).slice(0, 10), todayIso())) : 0);
 
 /** Contract, billed, cost and margin across the projects in view (design/prototype: deskKpiOver). */

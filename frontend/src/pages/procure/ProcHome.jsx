@@ -11,7 +11,7 @@ import { q } from './common';
 const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const clamp = (v) => Math.max(0, Math.min(100, v || 0));
 const TONE = { bad: 'bad-t', good: 'good-t', warn: 'warn-t' };
-const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Not signed for', PRN_LATE: 'PRN late', PRN_NOT_ORDERED: 'PRN not ordered', PO_LATE: 'Order late' };
+const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Not signed for', PRN_LATE: 'PRN late', PRN_NOT_ORDERED: 'PRN not ordered', PO_LATE: 'Order late', SUPPLIER_SHORT: 'Supplier delivered short' };
 
 /** Rows of stacked bars (design/prototype: UI.Bars). */
 const Bars = ({ legend, rows }) => (
