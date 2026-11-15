@@ -210,6 +210,13 @@ describe('procurement', () => {
     assert.equal(o.stage, 'order');
     const d = await call(U.buyer)(`/procure/orders/C${S.cmp}`);
     assert.equal(d.status, 200);
+    // its history: oldest first, and the last line says what it waits for
+    const h = d.body.history;
+    assert.ok(h.length >= 2, 'the order has a history');
+    assert.match(h[0].title, /sent for approval$/);
+    assert.equal(h[h.length - 1].kind, 'next');
+    assert.ok(h[h.length - 1].sub, 'the last line says where it stands');
+    for (let i = 2; i < h.length - 1; i++) assert.ok(new Date(h[i].at) >= new Date(h[i - 1].at), 'in the order it happened');
   });
 
   test('one central store serves a branch with no store of its own: order, the store\'s list, the challan', async (t) => {

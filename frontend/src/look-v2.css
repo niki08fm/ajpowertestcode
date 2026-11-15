@@ -169,3 +169,23 @@ button.stat:active { transform: translateY(1px); }
   [data-shell="v2"] .top .crumb > :not(:last-child) { display: none; }
   [data-shell="v2"] .top .brsel { max-width: 84px; text-overflow: ellipsis; }
 }
+
+/* a document's history: one line down the side, newest at the bottom, what it waits for last */
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl-r { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding-bottom: 18px; }
+.tl-r:last-child { padding-bottom: 0; }
+.tl-r::before { content: ''; position: absolute; left: 13px; top: 28px; bottom: 0; width: 2px; background: var(--line); }
+.tl-r:last-child::before { display: none; }
+.tl-r > i { width: 28px; height: 28px; border-radius: 99px; display: grid; place-items: center; background: var(--soft); color: var(--muted); }
+.tl-r.k-ok > i, .tl-r.k-done > i { background: color-mix(in srgb, var(--g) 14%, #fff); color: var(--g); }
+.tl-r.k-in > i { background: var(--brand-soft); color: var(--brand); }
+.tl-r.k-back > i { background: color-mix(in srgb, var(--red) 12%, #fff); color: var(--red); }
+.tl-r.k-next > i { background: #fff; border: 2px dashed var(--line); color: var(--muted); }
+.tl-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.tl-h b { font-weight: 600; font-size: 14px; } .tl-r.k-next .tl-h b { color: var(--muted); }
+.tl-h time { font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-b small { display: block; font-size: 13px; color: var(--ink-2); margin-top: 2px; } .tl-b small + small { color: var(--muted); }
+.tl-r.k-next .tl-b small { color: var(--ink); font-size: 13.5px; }
+.tl-go { border: 0; background: none; padding: 0; font: inherit; color: var(--brand); text-align: left; cursor: pointer; } .tl-go:hover { text-decoration: underline; }
+.tl-n { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); background: var(--sunk); font-size: 13px; color: var(--ink-2); border-radius: 0 6px 6px 0; }
+[data-shell="v2"] .row > .card { margin-top: 0; }

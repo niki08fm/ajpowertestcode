@@ -141,11 +141,11 @@ export default function Orders() {
           {o.value ? <span className="od-v">{M(o.value)}</span> : null}<Tag tone={o.tag[1]}>{o.tag[0]}</Tag></header>
         {!op ? (
           <div className="od-sum">{rv != null ? <span className="od-rv"><span className="bar"><i style={{ width: `${rv}%` }} /></span><small>{`${rv}% received`}</small></span> : null}
-            <span className="od-now">{now ? (now.st === 'bad' ? <b className="bad-t">Sent back</b> : <>{'Next: '}<b>{now.l.replace(/ approved$/, ' approval').replace(/^Delivered.*$/, 'delivery')}</b>{now.who ? ` · with ${now.who}` : ''}</>) : rv >= 100 ? 'Everything has arrived' : ''}</span>
+            <span className="od-now">{now ? (now.st === 'bad' ? <b className="bad-t">Sent back</b> : <>{'Next: '}<b>{now.l.replace(/ approved$/, ' approval').replace(/^Delivered \d.*$/, 'the rest of the delivery').replace(/^Delivered$/, 'delivery')}</b>{now.who ? (now.k === 'del' ? ` · ${now.who}` : ` · with ${now.who}`) : ''}</>) : rv >= 100 ? 'Everything has arrived' : ''}</span>
             {acts ? <span className="od-acts">{acts}</span> : null}</div>
         ) : (
           <>
-            <ol className="od-steps">{o.steps.map((x) => <li key={x.k} className={x.st}><i aria-hidden="true">{x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : ''}</i><b>{x.l}</b><small>{x.at ? D(x.at) : x.who || ''}</small></li>)}</ol>
+            <ol className="od-steps">{o.steps.map((x) => <li key={x.k} className={x.st}><i aria-hidden="true">{x.st === 'done' ? '✓' : x.st === 'bad' ? '!' : ''}</i><b>{x.st === 'done' ? x.l : x.l.replace(/ approved$/, ' approval')}</b><small>{x.at ? D(x.at) : x.who ? (x.st === 'now' && x.k !== 'del' && !/^you /.test(x.who) ? `waiting with ${x.who}` : x.who) : ''}</small></li>)}</ol>
             {o.stage === 'back' ? <div className="od-back"><b>{'Sent back: '}</b>{o.returnNote || ''}</div> : null}
             <div className="od-its">{o.items.slice(0, 4).map((x) => <span key={x.itemId}><Avatar code={x.code} size={26} /><span>{`${q(x.qty, x.uom)} ${x.name}`}</span></span>)}{o.items.length > 4 ? <span className="muted">{`+ ${o.items.length - 4} more`}</span> : null}</div>
             {o.pos.length ? <div className="od-locs">{o.pos.map((p) => <div key={p.id} className="od-loc"><span>{p.place}</span><span className="bar"><i style={{ width: `${p.pct}%` }} /></span><small>{`${p.pct}%`}</small></div>)}</div>
@@ -177,8 +177,13 @@ export default function Orders() {
 }
 
 /** One order in full (design/prototype: SCR.Po): each location, every item and every delivery. */
+const TL_ICON = { sent: 'send', ok: 'check', back: 'undo', in: 'truck', next: 'clock', done: 'check' };
+const when = (at) => { const d = new Date(at); return String(at).length <= 10 ? D(at) : `${D(todayIsoOf(d))} · ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`; };
+const todayIsoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export function OrderDetail() {
   const { key } = useParams();
+  const nav = useNavigate();
   const toast = useToast();
   const r = useApi(`/procure/orders/${key}`, [key]);
   const [sel, setSel] = useState(-1);
@@ -216,38 +221,22 @@ export function OrderDetail() {
             <DataTable minw={560} empty="Nothing received yet." cols={[{ k: 'doc', label: 'GRN', kind: 'code' }, { k: 'date', label: 'Date' }, { k: 'at', label: 'Where' }, { k: 'what', label: 'What came' }, { k: 'by', label: 'By' }]}
               rows={o.grns.slice().reverse().map((g) => ({ doc: g.docNo, date: D(g.date), at: g.place, what: g.what, by: g.by || '—', _key: g.id }))} />
           </Card>
-          <Card title="Approval">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {o.cmp?.trail ? <ChainRows title={`${o.cmp.docNo} · the rates`} trail={o.cmp.trail} /> : null}
-              {o.pos.map((p) => <ChainRows key={p.id} title={`${p.docNo} · ${p.place}`} trail={p.approval} />)}
-            </div>
+          <Card title="History" sub="Everything that happened to this order, oldest first">
+            <ol className="tl">{(o.history || []).map((h, i) => (
+              <li key={i} className={`tl-r k-${h.kind}`}>
+                <i aria-hidden="true"><Icon name={TL_ICON[h.kind] || 'clock'} size={14} /></i>
+                <div className="tl-b">
+                  <div className="tl-h"><b>{h.title}</b>{h.at ? <time>{when(h.at)}</time> : null}</div>
+                  {h.sub ? <small>{h.go ? <button type="button" className="tl-go" onClick={() => nav(h.go)}>{h.sub}</button> : h.sub}</small> : null}
+                  {h.by ? <small>{`by ${h.by}`}</small> : null}
+                  {h.note ? <p className="tl-n">{`“${h.note}”`}</p> : null}
+                </div>
+              </li>
+            ))}</ol>
           </Card>
         </div>
       </div>
       {paper ? <PoPaper o={o} onClose={() => setPaper(false)} /> : null}
-    </>
-  );
-}
-
-/** One document's signatures, the prototype's way (design/prototype: UI.ChainView). */
-function ChainRows({ title, trail }) {
-  if (!trail) return <p className="muted">{`${title} · not sent for approval yet.`}</p>;
-  return (
-    <>
-      <small className="lbl" style={{ marginTop: 4 }}>{title}</small>
-      {trail.steps.map((s) => {
-        const state = s.state === 'APPROVED' ? `Signed${s.at ? ` ${D(s.at)}` : ''}` : s.state === 'RETURNED' ? 'Sent back'
-          : s.state === 'WAITING' ? `Waiting · ${D(trail.waitingSince)}` : trail.status === 'APPROVED' ? 'Signed' : 'After that';
-        return (
-          <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
-            <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || s.who.join(' or ') || 'Nobody active can sign'}</small></span>
-            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'attention' : 'neutral'}>{state}</Tag></div>
-        );
-      })}
-      {(trail.events || []).length ? (
-        <details><summary className="muted" style={{ cursor: 'pointer', fontSize: '13px' }}>{`History · ${trail.events.length} ${trail.events.length === 1 ? 'entry' : 'entries'}`}</summary>
-          <div style={{ marginTop: '8px' }}>{trail.events.map((e, i) => <div key={i} style={{ fontSize: '13px', padding: '4px 0' }}>{`${D(String(e.at).slice(0, 10))} · `}<b>{e.by}</b>{` · ${e.action === 'APPROVED' ? 'Approved' : e.action === 'RETURNED' ? 'Sent back' : 'Sent'}${e.note ? ` — “${e.note}”` : ''}`}</div>)}</div></details>
-      ) : null}
     </>
   );
 }

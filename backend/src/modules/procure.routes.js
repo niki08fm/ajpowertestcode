@@ -665,17 +665,50 @@ async function orderList({ branchId, siteIds, key } = {}) {
     o.expected = expected;
     o.late = allOk && !full && expected && expected < t ? Math.round((new Date(t) - new Date(expected)) / 864e5) : 0;
     steps.push({ k: 'del', l: allOk && !full && o.pct > 0 ? `Delivered ${o.pct}%` : 'Delivered', at: '', st: full ? 'done' : allOk ? 'now' : 'todo',
-      who: allOk && !full ? (o.late ? `${o.late} days late` : expected ? `due ${expected}` : '') : '' });
+      who: allOk && !full ? (o.late ? `${o.late} days late` : expected ? `due ${dm(expected)}` : '') : '' });
     o.steps = steps;
     o.who = o.stage === 'rates' ? `With ${cmpTrail?.waitingOnNames.join(' or ') || 'Management'} to approve the rates`
       : o.stage === 'order' ? `With ${(pend?.approval?.waitingOnNames || []).join(' or ') || 'nobody active'} to sign · level ${pend?.approval?.level} of ${pend?.approval?.levels}`
         : o.stage === 'back' ? `Sent back${o.returnNote ? `: ${o.returnNote}` : ''} · with Procurement`
           : o.stage === 'toorder' ? 'Rates approved · Procurement chooses delivery and places it'
             : o.stage === 'draft' ? 'Not sent yet'
-              : full ? 'Delivered in full' : `${o.pct ? `With the supplier · ${o.pct}% delivered` : 'With the supplier · nothing delivered yet'}${o.late ? ` · ${o.late} days late` : expected ? ` · due ${expected}` : ''}`;
+              : full ? 'Delivered in full' : `${o.pct ? `With the supplier · ${o.pct}% delivered` : 'With the supplier · nothing delivered yet'}${o.late ? ` · ${o.late} days late` : expected ? ` · due ${dm(expected)}` : ''}`;
     o.to = o.pos.length ? o.pos.map((p) => p.place).join(' + ') : '';
   }
   return list;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dm = (d) => { const x = iso(d); return x ? `${Number(x.slice(8, 10))} ${MON[Number(x.slice(5, 7)) - 1]}` : ''; };
+
+/**
+ * One order's story, oldest first: every signature on the rates and on the
+ * order, every delivery, and what it is waiting for now. One person signing
+ * both levels at once is told as one entry.
+ */
+function orderHistory(o, grns) {
+  const out = [];
+  const tell = (trail, what, sub) => {
+    if (!trail) return;
+    const ev = trail.events || [];
+    ev.forEach((e, i) => {
+      const prev = ev[i - 1];
+      if (e.action === 'APPROVED' && prev && prev.action === 'APPROVED' && prev.by === e.by && e.level === prev.level + 1) {
+        const last = out[out.length - 1]; last.title = `${what} approved`; last.sub = `${sub ? `${sub} · ` : ''}both levels, signed by one person`; last.at = e.at; return;
+      }
+      const final = e.action === 'APPROVED' && e.level >= trail.levels;
+      out.push({ at: e.at, kind: e.action === 'SUBMITTED' ? 'sent' : e.action === 'RETURNED' ? 'back' : 'ok', by: e.by || '', note: e.note || '',
+        title: e.action === 'SUBMITTED' ? `${what} sent for approval` : e.action === 'RETURNED' ? `${what} sent back` : final ? `${what} approved` : `${what} signed at level ${e.level} of ${trail.levels}`,
+        sub: e.action === 'APPROVED' && final && trail.levels > 1 ? `${sub ? `${sub} · ` : ''}level ${e.level} of ${trail.levels}, the last signature` : sub || '' });
+    });
+  };
+  if (o.cmp) tell(o.cmp.trail, 'Rates', o.cmp.docNo);
+  for (const p of o.pos) tell(p.approval, o.pos.length > 1 ? `Order for ${p.place}` : 'Order', p.docNo);
+  for (const g of grns) out.push({ at: g.created_at || g.receipt_date, kind: 'in', by: g.by_name || '', note: '', title: `Delivery received at ${g.place}`, sub: `${g.doc_no} · ${g.what}`, go: `/grns/${g.id}` });
+  out.sort((a, b) => new Date(a.at) - new Date(b.at));
+  const done = o.stage === 'done';
+  out.push({ at: null, kind: done ? 'done' : 'next', by: '', note: '', title: done ? 'Delivered in full' : 'Now', sub: done ? '' : o.who });
+  return out;
 }
 
 router.get('/orders', validate(branchQ, 'query'), wrap(async (req, res) => {
@@ -687,7 +720,7 @@ router.get('/orders/:key', wrap(async (req, res) => {
   const [o] = await orderList({ key: req.params.key });
   if (!o) throw notFound('No such order');
   const grns = o.pos.length ? await many(
-    `SELECT g.id, g.doc_no, g.receipt_date, g.po_id, g.received_at, s.name AS place, u.name AS by_name,
+    `SELECT g.id, g.doc_no, g.receipt_date, g.created_at, g.po_id, g.received_at, s.name AS place, u.name AS by_name,
             GROUP_CONCAT(CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM FORMAT(gl.qty, 3))), ' ', un.code, ' ', it.name) SEPARATOR ', ') AS what
        FROM goods_receipts g JOIN sites s ON s.id = g.received_at LEFT JOIN users u ON u.id = g.received_by
        JOIN goods_receipt_lines gl ON gl.grn_id = g.id JOIN purchase_order_lines pol ON pol.id = gl.po_line_id
@@ -697,7 +730,7 @@ router.get('/orders/:key', wrap(async (req, res) => {
     `SELECT sp.name, sp.gstin, sp.address, cs.credit_days, cs.delivery_days, cs.discount_pct
        FROM suppliers sp LEFT JOIN comparisons c ON c.id = ? LEFT JOIN comparison_suppliers cs ON cs.comparison_id = c.id AND cs.supplier_id = sp.id
       WHERE sp.id = COALESCE(?, c.chosen_supplier_id)`, [o.cmp?.id || 0, o.supplierId || null]) : null;
-  res.json({ ...o, supplierInfo: sup, grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
+  res.json({ ...o, supplierInfo: sup, history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
 }));
 
 /* ============================================================ suppliers */
