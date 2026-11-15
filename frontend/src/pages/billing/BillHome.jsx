@@ -6,7 +6,6 @@ import { Card, Stats, MiniList, Bars, useRo } from '../../components/proto';
 import Desk, { CustomizeButton } from '../../components/Desk';
 import { M, D } from '../../lib/fmt';
 
-const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const ST = { DRAFT: ['Draft', 'neutral'], SUBMITTED: ['With approval', 'info'], RAISED: ['Raised', 'done'], RETURNED: ['Sent back', 'stopped'] };
 
@@ -40,7 +39,7 @@ export default function BillHome() {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const head = ro ? null : (
     <div className="page-head">
-      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>{`${greet()}, ${String(user?.name || '').split(' ')[0]}`}</h1><p>{`${today} · every project`}</p></div>
+      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>Billing desk</h1><p>{`${today} · every project`}</p></div>
       <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
     </div>
   );

@@ -36,8 +36,7 @@ export default function StoreHome() {
   const [mark, setMark] = useState(false);
   const r = useApi(`/storeops/home?${qs}`, [qs]);
   const now = new Date();
-  const hour = now.getHours();
-  const head = <PageHead title={`${hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'}, ${(user?.name || '').split(' ')[0]}`}
+  const head = <PageHead title="Store desk"
     sub={`${DAYS[now.getDay()]} ${now.getDate()} ${MON[now.getMonth()]}, ${now.getFullYear()}${r.data ? ` · ${r.data.store.name}` : ''}`} />;
   if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="the board" /></div></>;

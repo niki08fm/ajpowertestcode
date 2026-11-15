@@ -11,7 +11,6 @@ import { PortfolioTiles } from './Projects';
 import { DeptCards } from './Depts';
 import { ApprovalSheet, apMoney } from '../Approvals';
 
-const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const SEV = { stopped: 0, attention: 1, info: 2, neutral: 3, done: 4 };
 const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late', SUPPLIER_SHORT: 'Supplier delivered short' };
 const since = (d) => (d ? Math.max(0, Math.round((Date.now() - new Date(String(d).slice(0, 10)).getTime()) / 864e5)) : 0);
@@ -41,7 +40,7 @@ export default function MgmtHome() {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const head = (
     <div className="page-head">
-      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>{`${greet()}, ${String(user?.name || '').split(' ')[0]}`}</h1><p>{`${today} · ${branchId ? `${branchName} branch` : 'All branches'}`}</p></div>
+      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>Overview</h1><p>{`${today} · ${branchId ? `${branchName} branch` : 'All branches'}`}</p></div>
       <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
     </div>
   );

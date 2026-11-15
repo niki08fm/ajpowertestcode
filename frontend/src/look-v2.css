@@ -9,7 +9,7 @@
 /* search and today's date, in the bar */
 .top-search, .top-date { display: none; }
 [data-shell="v2"] .top { flex-wrap: nowrap; }
-[data-shell="v2"] .top .crumb { min-width: 0; }
+[data-shell="v2"] .top .crumb { min-width: 0; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
 [data-shell="v2"] .top-search { display: inline-flex; flex: 0 1 340px; min-width: 44px; justify-content: flex-start; color: var(--muted) !important; }
 [data-shell="v2"] .top-search span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 [data-shell="v2"] .top-search kbd { font: inherit; font-size: 11.5px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); }
@@ -235,3 +235,36 @@ button.stat:active { transform: translateY(1px); }
 }
 [data-shell="v2"] .mg-bar .tb-f { max-width: 260px; min-width: 170px; }
 .an-c { grid-template-rows: auto auto 1fr auto; } .an-go { align-self: end; }
+
+/* ---------- the single-document pages (a challan, a GRN, a purchase order, a rate comparison) in the same dress as every other screen */
+[data-shell="v2"] .doc-head { background: var(--card); border-bottom: 1px solid var(--line); padding-top: 18px; padding-bottom: 16px; margin-bottom: 20px; align-items: center; }
+[data-shell="v2"] .doc-head .kind { text-transform: none; letter-spacing: 0; font-family: inherit; font-size: 13px; color: var(--muted); }
+[data-shell="v2"] .doc-head h1, [data-shell="v2"] .doc-head h1 .code { font-family: inherit; font-size: 22px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; font-feature-settings: normal; }
+[data-shell="v2"] .doc-head h1 .status { font-family: inherit; }
+[data-shell="v2"] .card table:not(.t):not(.bq) thead th { font-family: inherit; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--ink-2); background: var(--sunk); padding-top: 9px; padding-bottom: 9px; position: static; }
+[data-shell="v2"] .card table:not(.t):not(.bq) thead th::first-letter { text-transform: uppercase; }
+[data-shell="v2"] .card table:not(.t):not(.bq) td { font-variant-numeric: tabular-nums; }
+[data-shell="v2"] .card .tw { overflow-x: auto; }
+[data-shell="v2"] table.osheet td:nth-child(2) { min-width: 220px; }
+@media (max-width: 1500px) { [data-shell="v2"] .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1500px) {
+  [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .top-search { flex: 0 0 auto; }
+  [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .top-search span, [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .top-search kbd { display: none; }
+}
+
+/* ---------- no small-capital labels anywhere under the new look: column heads and section labels read as words */
+[data-shell="v2"] table.lp th, [data-shell="v2"] .fp-hd, [data-shell="v2"] .fp-r > span[data-l]::before, [data-shell="v2"] .dp-ready small, [data-shell="v2"] .dp-send small,
+[data-shell="v2"] .pc-r:first-child, [data-shell="v2"] .pc-r > span[data-l]::before, [data-shell="v2"] .wl-h, [data-shell="v2"] .sw-gh > b, [data-shell="v2"] .pl-kind,
+[data-shell="v2"] .hm-k, [data-shell="v2"] .hm thead .hm-i, [data-shell="v2"] .hm .hm-t, [data-shell="v2"] .bl-hd, [data-shell="v2"] .mg-st thead th, [data-shell="v2"] .mg-st tr.h th,
+[data-shell="v2"] .flowmap .lane > b, [data-shell="v2"] .check-group .lbl, [data-shell="v2"] .icard-f div, [data-shell="v2"] .sec-t, [data-shell="v2"] .eyebrow {
+  text-transform: none; letter-spacing: 0; font-family: inherit; }
+[data-shell="v2"] .hm-k, [data-shell="v2"] .hm thead .hm-i, [data-shell="v2"] .fp-hd, [data-shell="v2"] .bl-hd, [data-shell="v2"] .mg-st thead th { font-size: 12px; font-weight: 500; }
+[data-shell="v2"] thead th, [data-shell="v2"] th { text-transform: none; letter-spacing: 0; font-family: inherit; }
+[data-shell="v2"] .hm-h b { font-weight: 600; font-size: 12.5px; }
+.hm-c small { color: inherit; }
+@media (max-width: 720px) {
+  [data-shell="v2"] .top .brsel { max-width: 84px !important; }
+  [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .top-search { display: none; }
+  [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .brsel { max-width: 64px !important; }
+}
+@media (max-width: 720px) { [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) label.topbtn > svg { display: none; } }

@@ -196,7 +196,7 @@ async function alertsFor(req) {
         tone: 'attention',
         title: `${p.doc_no}: ${p.supplier_name} delivered short at ${p.deliver_to_name}`,
         detail: `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received · ${Number(p.pending_qty)} still to come`
-          + (p.expected_date ? ` · due ${String(p.expected_date).slice(0, 10)}` : ''),
+          + (p.expected_date ? ` · due ${new Date(`${String(p.expected_date instanceof Date ? p.expected_date.toISOString() : p.expected_date).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''),
         since: p.last_grn || p.expected_date,
         link: `/purchase-orders/${p.po_id}`,
         siteIds: sites.concat(p.deliver_to_id ? [Number(p.deliver_to_id)] : []),

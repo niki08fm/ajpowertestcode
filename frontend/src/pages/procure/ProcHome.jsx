@@ -8,7 +8,6 @@ import Desk, { CustomizeButton } from '../../components/Desk';
 import { D, M } from '../../lib/fmt';
 import { q } from './common';
 
-const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const clamp = (v) => Math.max(0, Math.min(100, v || 0));
 const TONE = { bad: 'bad-t', good: 'good-t', warn: 'warn-t' };
 const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Not signed for', PRN_LATE: 'PRN late', PRN_NOT_ORDERED: 'PRN not ordered', PO_LATE: 'Order late', SUPPLIER_SHORT: 'Supplier delivered short' };
@@ -41,7 +40,7 @@ export default function ProcHome() {
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const head = (
     <div className="page-head">
-      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>{`${greet()}, ${String(user?.name || '').split(' ')[0]}`}</h1><p>{`${today} · ${branchId ? `${branchName} branch` : 'All branches'}`}</p></div>
+      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>Procurement desk</h1><p>{`${today} · ${branchId ? `${branchName} branch` : 'All branches'}`}</p></div>
       <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
     </div>
   );

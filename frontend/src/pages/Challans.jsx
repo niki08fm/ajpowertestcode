@@ -146,12 +146,12 @@ export function ChallanDetail() {
         {Number(data.in_transit_qty) > 0 && data.status !== 'DRAFT' && (
           <NextStep tone={Number(data.days_out) > 3 ? 'attention' : 'info'} icon="truck"
             now={`${units(data.in_transit_qty)} not yet received at ${data.to_name}${Number(data.days_out) > 0 ? ` · on the road ${plural(data.days_out, 'day')}` : ''}`}
-            then={`It has left the store's stock and is not yet in ${data.to_name}'s. Next: the site confirms what arrived.`} />
+            then={`It has left the store's stock and is not yet in stock at ${data.to_name}. Next: the site confirms what arrived.`} />
         )}
         {data.state === 'ACKNOWLEDGED' && (
           <NextStep tone="done" icon="check"
             now="Received in full"
-            then={`Everything sent (${units(data.sent_qty)}) is in ${data.to_name}'s stock.`} />
+            then={`Everything sent (${units(data.sent_qty)}) is in stock at ${data.to_name}.`} />
         )}
         {data.status === 'DRAFT' && (
           <NextStep tone="neutral" icon="draft" now="Draft — not dispatched"

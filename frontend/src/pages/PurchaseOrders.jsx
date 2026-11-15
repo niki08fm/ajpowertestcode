@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, qty, money, dmy, canWrite, plural } from '../api';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code,
@@ -71,7 +71,8 @@ export function PurchaseOrderDetail() {
   const [receiving, setReceiving] = useState(false);
   const [busy, setBusy] = useState(false);
   const docs = useStatusDocs(toast);
-  const seesMoney = ['Management', 'General Manager', 'Procurement'].includes(useApp().access?.role);
+  const role = useApp().access?.role;
+  const seesMoney = ['Management', 'General Manager', 'Procurement'].includes(role);
 
   if (loading && !data) return <Loading what="the purchase order" />;
   if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
@@ -100,6 +101,8 @@ export function PurchaseOrderDetail() {
 
 
   const mayDecide = data.canApprove && canWrite(`/purchase-orders/${id}/decide`);
+  // Management and the GM read an order on one page only: the order with its history. They stay here only to sign.
+  if (['Management', 'General Manager'].includes(role) && !mayDecide) return <Navigate to={`/procure/orders/${data.comparison_id ? `C${data.comparison_id}` : `P${data.po_id || id}`}`} replace />;
   const next = poNext(data);
 
   return (

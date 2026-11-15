@@ -30,7 +30,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 | Dept | Pages | Backend |
 |------|-------|---------|
-| Management / GM | Home, Approvals, Tracker, Financials, Projects, Progress (GM), Material, Departments, Report center, Logins and access | ✅ |
+| Management / GM | Home, Approvals, Tracker, Documents (PRNs, orders, goods receipts, challans), Financials, Projects, Progress (GM), Material, Departments, Report center, Logins and access | ✅ |
 | Report center | Every prototype register (44, cut by role and money kind), saved versions, PDF/Excel; Charts and trends (`/report-center/trends`) | ✅ |
 | Planning | Home, Sites, BOQs, Clients, Stores, Item master | ✅ |
 | Site | Home, PRNs, Receive deliveries, Site stock, Expenses, Send to another site, Progress (PM) | ✅ |
@@ -46,7 +46,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
-> **Note — Migrations**: 001–042. Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in the Tracker).
+> **Note — Migrations**: 001–043 (`043_expense_two_levels.sql`: an expense is signed by the GM, then settled by Management). Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in the Tracker).
 
 ---
 
@@ -60,7 +60,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 6. **Audit log is append-only.** Never UPDATE or DELETE from `audit_log`.
 7. **All DB writes go through `tx()` and log to `audit_log`.**
 8. **`approved_amount` on expenses: NULL until decided, never 0.**
-9. **Two-level approval chain.** BOQ, PRN, Comparison, PO, Bill — GM signs first, Management second. A Management person may sign both levels in one click (the three directors decide alone; the document shows it was signed by one person); a GM signs level 1 only. PRN raised by someone else on a PM-assigned site goes to the PM alone (one level).
+9. **Two-level approval chain.** BOQ, PRN, Comparison, PO, Bill, Expense — GM signs first, Management second. A Management person may sign both levels in one click (the three directors decide alone; the document shows it was signed by one person); a GM signs level 1 only. PRN raised by someone else on a PM-assigned site goes to the PM alone (one level).
 10. **Auth is on by default.** `AUTH=off` is only for test suites. Never set it off in production.
 11. **Work order and BOQ are open until the BOQ goes for approval.** While the BOQ is DRAFT (including after it is sent back) Planning may add, edit and delete work-order lines and BOQ components. SUBMITTED and LOCKED are read-only for both; a locked BOQ changes only through an amendment. A line a PRN or bill stands on is never deleted.
 12. **The work order is typed into a server draft** (`work_order_drafts`, autosaved by the screen ~1.5 s after each change) and the draft is deleted when the work order is loaded.
@@ -71,7 +71,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 - **Backend**: Node.js (CommonJS) + Express 4 + MySQL 8.4 + Zod. Port 4000.
 - **Auth**: Pure Node `crypto` — scrypt password hashing, 32-byte random session tokens, SHA-256 digest stored in DB. **No bcrypt, no jsonwebtoken packages.**
-- **Frontend**: React 18 + Vite 5 + react-router-dom v6 + **jsPDF 4.x + jspdf-autotable 5.x** (challan PDF). No UI library, no TypeScript. Port 5173.
+- **Frontend**: React 18 + Vite 5 + react-router-dom v6. Papers (GRN, challan, PRN and order status) are written by `lib/pdfWriter.js` + `lib/docFiles.js`, no PDF library. No UI library, no TypeScript. Port 5173.
 - **Start everything**: `.\start.ps1` from project root.
 - **DB reset**: `cd backend && npm run db:reset` (drops and fully reseeds).
 - **Tests**: `cd backend && npm test` (uses `ajp_erp_test` DB, never touches your working data).
@@ -108,7 +108,7 @@ ajpowertestcode/
 │   │   ├── config/db.js         ← MySQL pool: many, one, run, tx
 │   │   ├── config/env.js        ← Env vars with defaults (auth flag, trialPassword, sessionDays)
 │   │   ├── db/
-│   │   │   ├── migrations/      ← 001–042 SQL migration files
+│   │   │   ├── migrations/      ← 001–043 SQL migration files
 │   │   │   ├── seeds/           ← 001_reference, 002_items
 │   │   │   ├── openingStock.js  ← One-time central store opening stock loader
 │   │   │   └── setup.js         ← Migration + seed runner (idempotent, --fresh flag)
@@ -145,7 +145,6 @@ ajpowertestcode/
         │   ├── Desk.jsx         ← a Home made of parts, with Customize
         │   ├── PrnPeek.jsx      ← a PRN in a small window (from the BOQ amendment sheet)
         │   ├── SupplierForm.jsx ← add or change a supplier
-        │   ├── challanPdf.js    ← PDF delivery challan generator (jsPDF + jspdf-autotable)
         │   └── StorePrn.jsx     ← PrnLink + StorePrnPeek modal (PRN with stock context)
         ├── shell/
         │   ├── Sidebar.jsx      ← Navigation rail

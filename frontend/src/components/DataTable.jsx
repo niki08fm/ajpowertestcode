@@ -278,7 +278,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
                 const sortable = canSort && !c.render && c.label;
                 const on = sort && sort.k === c.k;
                 return (
-                  <th key={i} className={c.al === 'r' ? 'r' : ''} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  <th key={i} className={c.al === 'r' ? 'r' : ''} style={c.w || /^Item( name)?$/.test(c.label || '') ? { minWidth: c.w || 200 } : undefined} aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
                     {sortable ? <button type="button" className={`th-b ${on ? 'on' : ''}`} onClick={() => sortBy(c.k)} title="Sort">{c.label}<span className="th-i">{on ? (sort.dir === 'asc' ? '▲' : '▼') : '↕'}</span></button> : c.label}
                   </th>
                 );

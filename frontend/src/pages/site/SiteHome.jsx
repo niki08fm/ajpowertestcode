@@ -7,7 +7,6 @@ import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { D } from '../../lib/fmt';
 
-const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const today = () => new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const ageOf = (x) => (x.late ? `${x.late} ${x.late === 1 ? 'day' : 'days'} late`
   : x.kind === 'DC' ? (x.ago ? `sent ${x.ago} ${x.ago === 1 ? 'day' : 'days'} ago` : 'sent today') : `due ${D(x.date)}`);
@@ -29,7 +28,7 @@ export default function SiteHome() {
   const ask = useDialog();
   const r = useApi(`/sitedesk/home${siteId ? `?siteId=${siteId}` : ''}`, [siteId]);
   const head = (
-    <PageHead title={`${greeting()}, ${String(user.name || '').split(' ')[0]}`} sub={`${today()} · ${site ? site.name : 'your sites'}`} />
+    <PageHead title="Site desk" sub={`${today()} · ${site ? site.name : 'your sites'}`} />
   );
   if (r.error) return <>{ro ? null : head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{ro ? null : head}<div className="page-body"><Loading what="your site" /></div></>;
