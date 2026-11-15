@@ -92,6 +92,22 @@ export default function ReportCenter() {
             <input type="search" value={q0} placeholder={`Find a report — ${reps.length} open to you`} aria-label="Find a report" onChange={(e) => setQ(e.target.value)} />
           </label>
         </div>
+        {access?.overseer && !q && cat === 'All' ? (
+          <section>
+            <div className="sec-h"><Icon name="chart" size={15} /><b>Analysis</b><span className="muted">live charts · click any bar or row for what is behind it</span></div>
+            <div className="an-grid">
+              {[['/mgmt/fin', 'wallet', 'Profit and loss', 'Billed, cost and margin, month by month and site by site'],
+                ['/report-center/trends?tab=position', 'building', 'Position', 'Order book, unbilled work, and where value is stuck'],
+                ['/report-center/trends?tab=money', 'receipt', 'Cost and margin', 'Where the money goes on each project'],
+                ['/report-center/trends?tab=buying', 'cart', 'Procurement', 'Spend, suppliers, and orders running late'],
+                ['/report-center/trends?tab=material', 'box', 'Material', 'Stock, movement, and use against the estimate']].map((x) => (
+                <button key={x[0]} type="button" className="an-c" onClick={() => nav(x[0])}>
+                  <span className="an-i"><Icon name={x[1]} size={18} /></span><b>{x[2]}</b><small>{x[3]}</small><span className="an-go">Open<Icon name="chevr" size={14} /></span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
         {access?.overseer && !q && cat === 'All' ? <ConsolForm /> : null}
         {access?.role === 'Procurement' && !q && cat === 'All' ? (
           <div className="rgrid"><div className="rcard">

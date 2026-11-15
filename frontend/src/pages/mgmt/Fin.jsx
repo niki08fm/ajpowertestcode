@@ -6,7 +6,7 @@ import { Card, Tiles, Banner, Btn, Empty } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { M } from '../../lib/fmt';
 import {
-  useMonths, ViewSwitch, Statement, DivBars, HBars, Download, stOut, plRows, MonthChart, costMix, projRows, projStatement, sitePL,
+  useMonths, ViewSwitch, Statement, DivBars, HBars, Download, stOut, plRows, PLChart, Waterfall, costMix, projRows, projStatement, sitePL,
   FOOT, SITE_FOOT, pct, signed, chg, SelMonth, SelProject, qs,
 } from './common';
 
@@ -129,7 +129,15 @@ export default function Fin() {
         <Tiles items={tiles} />
         {view === 'visual' ? (
           <>
-            <Card title="Billed and cost, month by month" sub="Cost is material at site plus site expenses; labour joins in the next stage"><MonthChart months={f.all.months} title="Billed and cost, month by month" /></Card>
+            <div className="half">
+              <Card title={`How the margin is made · ${name}`} sub="What was billed, what each cost takes off it, and what is left">
+                {c.billed || c.material || c.expenses ? <Waterfall x={c} /> : <Empty title="Nothing billed or spent this month">Pick another month on the chart below.</Empty>}
+              </Card>
+              <Card title={`Where the cost went · ${name}`} sub="Material at site and each kind of site expense"><HBars groups={mix.groups} title="Where the cost went" unit={mix.unit} /></Card>
+            </div>
+            <Card title="Billed and cost, month by month" sub="April to now · labour joins in the next stage">
+              <PLChart months={f.all.months.map((x, i) => ({ ...x, key: x.key || mo.months[i]?.key, name: mo.months[i]?.name }))} picked={m} onPick={setMonth} />
+            </Card>
             <div className="half">
               {project === 'ALL'
                 ? <Card title={`Margin by site · ${name}`} sub="Before labour · click a site for its own P&L">{pr.length ? <DivBars rows={pr} /> : <Empty title="Nothing billed or spent this month" />}</Card>
@@ -138,7 +146,6 @@ export default function Fin() {
                     <DivBars rows={f.all.months.filter((x) => x.billed || x.cost).map((x) => ({ label: x.label, sub: `${M(x.billed)} billed · ${M(x.cost)} cost`, v: x.margin, text: signed(x.margin) }))} />
                   </Card>
                 )}
-              <Card title={`Where the cost went · ${name}`} sub="Material at site and each kind of site expense"><HBars groups={mix.groups} title="Where the cost went" unit={mix.unit} /></Card>
             </div>
           </>
         ) : (

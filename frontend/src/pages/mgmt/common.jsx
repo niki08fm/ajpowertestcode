@@ -124,8 +124,76 @@ export const sumCells = (xs) => {
   return t;
 };
 export const MonthChart = ({ months, title }) => (
-  <Chart groups={months.map((m) => ({ label: m.label, values: [L(m.billed), L(m.cost)] }))} series={['Billed', 'Cost']} cls={['s1', 's3']} unit="₹ lakh" title={title} />
+  <Chart groups={months.map((m) => ({ label: m.label, values: [L(m.billed), L(m.cost)] }))} series={['Billed', 'Cost']} cls={['s1', 's2']} unit="₹ lakh" title={title} />
 );
+
+const niceTop = (v) => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+/**
+ * Billed against cost, month by month, to point at and click: each month
+ * shows its figures when the pointer (or the keyboard) is on it, and
+ * clicking one makes it the month the whole page is about.
+ */
+export function PLChart({ months, picked, onPick }) {
+  const top = niceTop(Math.max(0, ...months.map((m) => Math.max(m.billed, m.cost))));
+  const ticks = [1, 0.75, 0.5, 0.25, 0];
+  return (
+    <div className="plc">
+      <div className="plc-plot">
+        <div className="plc-y" aria-hidden="true">{ticks.map((t) => <span key={t}>{t ? M(top * t) : '0'}</span>)}</div>
+        <div className="plc-ms">
+          {months.map((m, i) => {
+            const on = m.key === picked; const empty = !m.billed && !m.cost;
+            return (
+              <button key={m.key || m.label} type="button" className={`plc-m${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} onClick={() => onPick && m.key && onPick(m.key)}
+                aria-label={`${m.label}: billed ${M(m.billed)}, cost ${M(m.cost)}, margin ${signed(m.margin)}`}>
+                <span className="plc-bars"><i className="b" style={{ height: `${(m.billed / top) * 100}%` }} /><i className="c" style={{ height: `${(m.cost / top) * 100}%` }} /></span>
+                <span className="plc-l">{m.label}</span>
+                <span className={`plc-tip${i > months.length / 2 ? ' r' : ''}`} role="presentation">
+                  <b>{m.name || m.label}</b>
+                  {empty ? <small>Nothing billed or spent</small> : (
+                    <>
+                      <span><i className="b" />Billed<em>{M(m.billed)}</em></span>
+                      <span><i className="c" />Cost<em>{M(m.cost)}</em></span>
+                      <span className="t">Margin<em className={m.margin < 0 ? 'bad-t' : ''}>{`${signed(m.margin)}${m.billed ? ` · ${pct(m.margin, m.billed)}%` : ''}`}</em></span>
+                    </>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <div className="plc-f"><span className="plc-leg"><span><i className="b" />Billed</span><span><i className="c" />Cost (material at site + site expenses)</span></span><small className="muted">Point at a month for its figures · click to open it</small></div>
+    </div>
+  );
+}
+
+/**
+ * How the margin is made: what was billed, what each cost takes off it,
+ * and what is left. Each step starts where the one before ended.
+ */
+export function Waterfall({ x }) {
+  const cats = Object.entries(x.cats || {}).filter(([, v]) => v > 0);
+  const steps = [{ k: 'b', label: 'Billed to the client', v: x.billed, from: 0, to: x.billed }];
+  let run = x.billed;
+  const take = (label, v) => { steps.push({ k: 'c', label, v: -v, from: run - v, to: run }); run -= v; };
+  if (x.material > 0) take('Material at site', x.material);
+  if (cats.length && cats.length <= 4) cats.forEach(([c, v]) => take(`Site expenses · ${c}`, v)); else if (x.expenses > 0) take('Site expenses', x.expenses);
+  steps.push({ k: x.margin < 0 ? 'n' : 'm', label: 'Margin before labour', v: x.margin, from: Math.min(0, x.margin), to: Math.max(0, x.margin) });
+  const lo = Math.min(0, ...steps.map((s) => s.from)); const hi = Math.max(1, ...steps.map((s) => s.to)); const span = hi - lo;
+  const at = (v) => ((v - lo) / span) * 100;
+  return (
+    <div className="wf">
+      {steps.map((s) => (
+        <div key={s.label} className={`wf-r ${s.k}`}>
+          <span className="wf-l">{s.label}</span>
+          <span className="wf-t">{lo < 0 ? <i className="z" style={{ left: `${at(0)}%` }} /> : null}<i className="v" style={{ left: `${at(s.from)}%`, width: `${Math.max(0.6, at(s.to) - at(s.from))}%` }} /></span>
+          <span className="wf-n"><b className={s.k === 'n' ? 'bad-t' : ''}>{s.k === 'c' ? `−${M(-s.v)}` : s.k === 'b' ? M(s.v) : signed(s.v)}</b><small>{x.billed ? (s.k === 'b' ? '100%' : `${pct(Math.abs(s.v), x.billed)}% of billed`) : ''}</small></span>
+        </div>
+      ))}
+    </div>
+  );
+}
 export const costMix = (x) => {
   const parts = [['Material at site', x.material], ...Object.entries(x.cats || {}).map(([c, v]) => [`Expenses · ${c}`, v])].filter((p) => p[1] > 0);
   const big = Math.max(0, ...parts.map((p) => p[1])) >= 1e5;
