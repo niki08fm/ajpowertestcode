@@ -241,18 +241,19 @@ export function TypeList({ rows: open, picked, onPick, ro }) {
 }
 
 /* ------------------------------------------------------------ desk cards for Management and the GM */
-export function MonthCard({ fin, ro }) {
+export function MonthCard({ fin, ro, wide }) {
   const nav = useNavigate();
   if (!fin) return null;
   const c = fin.cur.total; const b = fin.prev ? fin.prev.total : null;
   const name = fin.months.find((m) => m.key === fin.month)?.name || fin.month;
   return (
     <Card title={`Money this month · ${name}`} sub="Before labour" act={ro ? null : <Btn kind="sm" onClick={() => nav('/mgmt/fin')}>Financials</Btn>}>
-      <div className="mg-mc">
+      <div className={`mg-mc${wide ? ' wide' : ''}`}>
         <div className="mg-mc-n">{[['Billed', c.billed, b && b.billed], ['Cost', c.cost, b && b.cost], ['Margin', c.margin, b && b.margin]].map((x) => (
           <span key={x[0]}><small>{x[0]}</small><b className={x[0] === 'Margin' && x[1] < 0 ? 'bad-t' : ''}>{M(x[1])}</b><em>{chg(x[1], x[2])}</em></span>
         ))}</div>
-        <MonthChart months={fin.all.months} title="Billed and cost by month" />
+        {wide ? <PLChart months={fin.all.months.map((x, i) => ({ ...x, name: fin.months[i]?.name }))} picked={fin.month} onPick={ro ? null : () => nav('/mgmt/fin')} />
+          : <MonthChart months={fin.all.months} title="Billed and cost by month" />}
       </div>
     </Card>
   );

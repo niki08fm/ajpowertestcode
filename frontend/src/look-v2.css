@@ -293,3 +293,13 @@ button.stat:active { transform: translateY(1px); }
 [data-shell="v2"] .dk-p > .card:only-child { flex: 1 1 auto; }
 [data-shell="v2"] .dk-p.half > .card:only-child { display: flex; flex-direction: column; max-height: 460px; }
 [data-shell="v2"] .dk-p.half > .card:only-child > :not(.card-h):not(.card-f) { min-height: 0; overflow-y: auto; }
+
+/* ---------- Management home: a slim head, three cards on the first screen, the money across the full width below */
+[data-shell="v2"] .page-head.slim { padding-top: 12px; padding-bottom: 12px; margin-bottom: 16px; }
+[data-shell="v2"] .page-head.slim h1 { font-size: 18px; }
+[data-shell="v2"] .page-head.slim .btn { min-height: 34px; padding: 5px 12px; font-size: 13px; }
+[data-shell="v2"] .dk-p.third > .card:only-child { height: 460px; }
+.mg-mc.wide { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; align-items: start; }
+.mg-mc.wide .mg-mc-n { display: grid; gap: 18px; grid-template-columns: 1fr; }
+@media (max-width: 860px) { .mg-mc.wide { grid-template-columns: minmax(0, 1fr); } .mg-mc.wide .mg-mc-n { grid-template-columns: repeat(3, 1fr); } }
+@media (max-width: 720px) { [data-shell="v2"] .dk-p.third > .card:only-child { height: auto; } }

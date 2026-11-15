@@ -37,10 +37,9 @@ export default function MgmtHome() {
   const tr = useApi(`/mgmt/tracker${b}`, [branchId]);
   const depts = useApi(`/mgmt/depts${b}`, [branchId]);
   const al = useApi(withBranch('/alerts', branchId), [branchId]);
-  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const head = (
-    <div className="page-head">
-      <div style={{ minWidth: 0, flex: '1 1 420px' }}><h1>Overview</h1><p>{`${today} · ${branchId ? `${branchName} branch` : 'All branches'}`}</p></div>
+    <div className="page-head slim">
+      <div style={{ minWidth: 0, flex: '1 1 200px' }}><h1>Overview</h1></div>
       <div className="acts"><CustomizeButton onClick={() => setCustomizing(true)} /></div>
     </div>
   );
@@ -97,10 +96,10 @@ export default function MgmtHome() {
       <div className="page-body">
         <Desk uid={user?.id} home="mgmt" customizing={customizing} onDone={() => setCustomizing(false)} parts={[
           { key: 'cues', title: 'To do at a glance', render: cues },
-          { key: 'mine', title: 'Waiting on you', half: true, render: mineMini },
-          { key: 'projects', title: 'Projects, worst first', half: true, render: projMini },
-          { key: 'month', title: 'Money this month', half: true, render: () => <MonthCard fin={fin.data} /> },
-          { key: 'pending', title: 'Pending across the company', half: true, render: () => (tr.data ? <PendingCard rows={tr.data.rows} /> : <Card title="Pending across the company"><Loading what="the tracker" /></Card>) },
+          { key: 'mine', title: 'Waiting on you', half: true, third: true, render: mineMini },
+          { key: 'projects', title: 'Projects, worst first', half: true, third: true, render: projMini },
+          { key: 'pending', title: 'Pending across the company', half: true, third: true, render: () => (tr.data ? <PendingCard rows={tr.data.rows} /> : <Card title="Pending across the company"><Loading what="the tracker" /></Card>) },
+          { key: 'month', title: 'Money this month', render: () => <MonthCard fin={fin.data} wide /> },
           { key: 'numbers', title: 'Portfolio numbers', extra: true, render: () => <PortfolioTiles ps={projects} gm={gm} /> },
           { key: 'depts', title: 'Departments', extra: true, render: () => (depts.data ? <DeptCards cards={depts.data.cards} /> : <Card title="Departments"><Loading what="the departments" /></Card>) },
           { key: 'attention', title: 'Needs attention', half: true, extra: true, render: attention },

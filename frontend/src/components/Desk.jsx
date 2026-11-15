@@ -56,7 +56,7 @@ export default function Desk({ uid, home, parts, customizing, onDone }) {
     <>
       <div className="row" style={{ gap: '20px' }}>
         {visible.map((p) => (
-          <div key={p.key} className={`dk-p${p.half ? ' half' : ''}`} style={{ flex: p.half ? `${p.grow || 1} 1 420px` : '1 1 100%', minWidth: 0 }}>{p.render()}</div>
+          <div key={p.key} className={`dk-p${p.half ? ' half' : ''}${p.third ? ' third' : ''}`} style={{ flex: p.third ? '1 1 300px' : p.half ? `${p.grow || 1} 1 420px` : '1 1 100%', minWidth: 0 }}>{p.render()}</div>
         ))}
         {!visible.length && <div className="empty" style={{ flex: '1 1 100%' }}>Nothing is on your desk. Use Customize to add parts.</div>}
       </div>
