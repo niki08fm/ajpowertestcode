@@ -176,7 +176,7 @@ export function PurchaseOrderDetail() {
               </div>
             </Card>
 
-            <Card title="Deliveries received" sub={`${plural(data.receipts.length, 'GRN')} so far`}>
+            <Card fold="closed" count={data.receipts.length} title="Deliveries received" sub="Each delivery against this order has its GRN">
               {data.receipts.length ? (
                 <div className="tw">
                   <table>
@@ -210,7 +210,7 @@ export function PurchaseOrderDetail() {
           </div>
 
           <div>
-            <Card title="Details">
+            <Card fold="closed" title="Details" sub="Supplier, payment terms, who raised and approved it">
               <div className="pad">
                 {data.status === 'APPROVED' && (
                   <div style={{ marginBottom: 12 }}>
@@ -245,7 +245,7 @@ export function PurchaseOrderDetail() {
               </div>
             </Card>
 
-            <Card title="PRNs this order supplies">
+            <Card fold="closed" count={(data.indents || []).length || undefined} title="PRNs this order supplies">
               <div className="tw">
                 <table>
                   <tbody>
@@ -261,7 +261,7 @@ export function PurchaseOrderDetail() {
               </div>
             </Card>
 
-            <Card title="History">
+            <Card fold="closed" title="History" sub="Who sent, signed or sent it back, and when">
               <div className="tw">
                 <table>
                   <tbody>

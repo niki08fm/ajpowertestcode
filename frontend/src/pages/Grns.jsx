@@ -283,7 +283,7 @@ export function GrnDetail() {
               </div>
             </Card>
 
-            <Card title="Stock this GRN added"
+            <Card fold="closed" title="Stock this GRN added"
               sub="Read back from the stock ledger, not assumed">
               {data.moves.length ? (
                 <div className="tw">
@@ -313,7 +313,7 @@ export function GrnDetail() {
           </div>
 
           <div>
-            <Card title="Details">
+            <Card fold="closed" title="Details" sub="Supplier, challan number, who received it">
               <div className="pad">
                 <table>
                   <tbody>
@@ -336,7 +336,7 @@ export function GrnDetail() {
             </Card>
 
             {data.po && (
-              <Card title="Where the purchase order stands">
+              <Card fold="closed" title="Where the purchase order stands">
                 <div className="pad">
                   <Link className="linkish" to={`/purchase-orders/${data.po.poId}`}>
                     <Code>{data.po.docNo}</Code></Link>
@@ -358,7 +358,7 @@ export function GrnDetail() {
               </Card>
             )}
 
-            <Card title="History" sub="Added to, never edited">
+            <Card fold="closed" title="History" sub="Who received it and put it into stock">
               <div className="tw">
                 <table>
                   <tbody>
@@ -377,7 +377,7 @@ export function GrnDetail() {
             </Card>
 
             {data.siblings.length > 1 && (
-              <Card title="Other GRNs on this purchase order">
+              <Card fold="closed" title="Other GRNs on this purchase order">
                 <div className="tw">
                   <table>
                     <tbody>

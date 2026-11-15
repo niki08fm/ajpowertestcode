@@ -208,6 +208,7 @@ export function OrderDetail() {
         <div className="gap"><Tag tone={o.tag[1]}>{o.tag[0]}</Tag><span className="sp" style={{ flex: 1 }} /><Btn kind="sm" icon="eye" onClick={() => setPaper(true)}>Purchase order document</Btn><DocMenu label="Download status" items={docs(o)} /></div>
         <KV items={[['Supplier', o.supplier], ['Placed', D(o.date, true), `by ${o.pos[0]?.by || '—'}`], ['Expected', D(o.expected, true), o.late ? `${o.late} days late` : ''],
           ['Value incl. GST', inr(o.value), `basic ${inr(basic)}`], ['Received', `${o.pct}%`, plural(o.pos.length, 'location')]]} />
+        {o.pos.length > 1 ? (
         <Card title="Received by location" sub="Click a location to see only its items. Click it again for all.">
           <div className="cards">{o.pos.map((p, i) => { const l = locOf(p); const on = sel === i; return (
             <button key={p.id} type="button" className="dcard" style={on ? { borderColor: 'var(--brand)', background: 'var(--brand-soft)' } : undefined} aria-pressed={on ? 'true' : 'false'} onClick={() => setSel(on ? -1 : i)}>
@@ -216,15 +217,16 @@ export function OrderDetail() {
               <span className="bar ok"><i style={{ width: `${l.pct}%` }} /></span><small className="muted">{`${l.pct}% received · ${l.done} of ${l.n} items complete`}</small>
             </button>); })}</div>
         </Card>
+        ) : null}
         <Card title={sel < 0 ? 'All items on this order' : `Items for ${o.pos[sel].place}`} flush>
           <DataTable minw={620} cols={[{ k: 'i', label: 'Item', sub: 'at' }, { k: 'o', label: 'Ordered', al: 'r' }, { k: 'r', label: 'Received', al: 'r' }, { k: 'd', label: 'To receive', al: 'r' }, { k: 'b', label: '', kind: 'bar' }]} rows={itemRows} />
         </Card>
         <div className="row">
-          <Card title="Deliveries received" sub="Each delivery against this order has its GRN" flush>
+          <Card fold="closed" count={o.grns.length} title="Deliveries received" sub={o.grns.length ? `Last: ${o.grns[o.grns.length - 1].docNo} · ${D(o.grns[o.grns.length - 1].date)}` : 'Nothing received yet'} flush>
             <DataTable minw={560} empty="Nothing received yet." cols={[{ k: 'doc', label: 'GRN', kind: 'code' }, { k: 'date', label: 'Date' }, { k: 'at', label: 'Where' }, { k: 'what', label: 'What came' }, { k: 'by', label: 'By' }]}
               rows={o.grns.slice().reverse().map((g) => ({ doc: g.docNo, date: D(g.date), at: g.place, what: g.what, by: g.by || '—', _key: g.id }))} />
           </Card>
-          <Card title="History" sub="Everything that happened to this order, oldest first">
+          <Card fold="closed" count={(o.history || []).filter((h) => h.at).length} title="History" sub={`Now: ${o.who}`}>
             <ol className="tl">{(o.history || []).map((h, i) => (
               <li key={i} className={`tl-r k-${h.kind}`}>
                 <i aria-hidden="true"><Icon name={TL_ICON[h.kind] || 'clock'} size={14} /></i>

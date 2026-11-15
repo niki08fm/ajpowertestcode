@@ -23,18 +23,41 @@ export const Btn = ({ kind = '', icon, onClick, disabled, title, children, type 
   );
 };
 
-export const Card = ({ title, sub, act, flush, foot, id, children }) => (
-  <section className="card" id={id}>
-    {(title || act) && (
-      <div className="card-h">
-        <div>{title ? <h3>{title}</h3> : null}{sub ? <p>{sub}</p> : null}</div>
-        <span className="sp" />{act || null}
-      </div>
-    )}
-    {flush ? children : <div className="card-b">{children}</div>}
-    {foot ? <div className="card-f">{foot}</div> : null}
-  </section>
+/**
+ * fold: 'closed' | 'open' makes the card one line that opens on a click, so a
+ * page shows what is needed first and keeps the rest one click away. `count`
+ * is how many things are inside; `sub` is then its one-line summary.
+ */
+export const CardFold = ({ title, sub, count, open, flip }) => (
+  <button type="button" className="cf-t" aria-expanded={open ? 'true' : 'false'} onClick={flip}>
+    <span className="cf-c" aria-hidden="true"><Icon name="chevr" size={16} /></span>
+    <span className="cf-x"><span className="cf-h"><h3>{title}</h3>{count != null ? <span className="cf-n">{count}</span> : null}</span>{sub ? <p>{sub}</p> : null}</span>
+    <span className="cf-a">{open ? 'Hide' : 'Show'}</span>
+  </button>
 );
+export function Card({ title, sub, act, flush, foot, id, children, fold, count }) {
+  const [open, setOpen] = useState(fold !== 'closed');
+  if (fold) {
+    return (
+      <section className={`card cf${open ? ' open' : ''}`} id={id}>
+        <CardFold title={title} sub={sub} count={count} open={open} flip={() => setOpen(!open)} />
+        {open ? <>{act ? <div className="cf-act">{act}</div> : null}{flush ? children : <div className="card-b">{children}</div>}{foot ? <div className="card-f">{foot}</div> : null}</> : null}
+      </section>
+    );
+  }
+  return (
+    <section className="card" id={id}>
+      {(title || act) && (
+        <div className="card-h">
+          <div>{title ? <h3>{title}</h3> : null}{sub ? <p>{sub}</p> : null}</div>
+          <span className="sp" />{act || null}
+        </div>
+      )}
+      {flush ? children : <div className="card-b">{children}</div>}
+      {foot ? <div className="card-f">{foot}</div> : null}
+    </section>
+  );
+}
 
 export const Tiles = ({ items }) => {
   const ro = useContext(RoCtx);

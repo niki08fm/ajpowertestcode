@@ -268,3 +268,28 @@ button.stat:active { transform: translateY(1px); }
   [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) .brsel { max-width: 64px !important; }
 }
 @media (max-width: 720px) { [data-shell="v2"] .top:has(select ~ select, .pick ~ .pick, label ~ label) label.topbtn > svg { display: none; } }
+
+/* ---------- a card that is one line until it is asked for: the page shows what is needed, the rest is a click away */
+.card.cf { overflow: hidden; }
+.cf-t { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 14px 18px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.cf-t:hover, .cf-t:focus-visible { background: var(--sunk); outline: none; }
+.cf-c { display: grid; place-items: center; color: var(--muted); transition: transform .15s; } .card.cf.open .cf-c { transform: rotate(90deg); }
+.cf-h { display: flex; align-items: center; gap: 8px; } .cf-h h3 { font-size: 15px; font-weight: 600; margin: 0; }
+.cf-n { min-width: 22px; padding: 1px 7px; border-radius: 99px; background: var(--soft); color: var(--ink-2); font-size: 12px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.cf-x p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cf-a { font-size: 13px; font-weight: 600; color: var(--brand); }
+.card.cf.open .cf-t { border-bottom: 1px solid var(--line-2); }
+.cf-act { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 18px 0; }
+.card.cf.open > .card-b { padding-top: 14px; }
+
+/* ---------- cards side by side stand the same height, and a home card scrolls inside itself rather than growing down the page */
+[data-shell="v2"] .half, [data-shell="v2"] .row, [data-shell="v2"] .desk-parts { align-items: stretch; }
+[data-shell="v2"] .half > .card:not(.cf), [data-shell="v2"] .row > .card:not(.cf), [data-shell="v2"] .desk-part > .card { height: 100%; }
+[data-shell="v2"] .half > .card.cf, [data-shell="v2"] .row > .card.cf { align-self: start; }
+[data-shell="v2"] .desk-part.half-part > .card { display: flex; flex-direction: column; max-height: 440px; }
+[data-shell="v2"] .desk-part.half-part > .card > :not(.card-h):not(.card-f) { min-height: 0; overflow-y: auto; }
+[data-shell="v2"] .row > .card.cf { flex-basis: 100%; }
+[data-shell="v2"] .dk-p { display: flex; flex-direction: column; }
+[data-shell="v2"] .dk-p > .card:only-child { flex: 1 1 auto; }
+[data-shell="v2"] .dk-p.half > .card:only-child { display: flex; flex-direction: column; max-height: 460px; }
+[data-shell="v2"] .dk-p.half > .card:only-child > :not(.card-h):not(.card-f) { min-height: 0; overflow-y: auto; }

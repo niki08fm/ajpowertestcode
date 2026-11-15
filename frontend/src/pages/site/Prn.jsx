@@ -153,7 +153,7 @@ export default function Prn() {
           )}
         </Card>
         {ap ? (
-          <Card title={ap.levels ? `Approval — ${chainDone} of ${ap.levels} approved` : 'Approval'}
+          <Card fold={ap.status === 'APPROVED' || !ap.levels ? 'closed' : 'open'} title={ap.levels ? `Approval — ${chainDone} of ${ap.levels} approved` : 'Approval'}
             sub={ap.status === 'APPROVED' ? 'Fully approved' : ap.status === 'RETURNED' ? 'Sent back to the site — it starts again from level 1 when resent' : `${ap.levels - chainDone} left`}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {ap.levels ? ap.steps.map((s) => {
@@ -171,7 +171,7 @@ export default function Prn() {
           </Card>
         ) : null}
         {(p.orders || []).length ? (
-          <Card title="Purchase orders for this PRN" flush>
+          <Card fold="closed" count={p.orders.length} title="Purchase orders for this PRN" sub={p.orders.map((o) => o.doc_no).slice(0, 3).join(' · ') + (p.orders.length > 3 ? ` + ${p.orders.length - 3} more` : '')} flush>
             <DataTable tools={false} rows={p.orders.map((o) => ({
               id: o.doc_no, date: D(o.po_date), sup: o.supplier_name, to: o.deliver_to_name, how: o.deliver_to_type === 'STORE' ? 'Central store' : 'Straight to site',
               exp: D(o.expected_date), st: [o.status === 'APPROVED' ? (o.overdue ? 'Late from the supplier' : o.receipt_state === 'RECEIVED' ? 'Received' : 'Due from the supplier') : 'Waiting for approval', o.overdue ? 'stopped' : o.status === 'APPROVED' ? 'info' : 'neutral'],
@@ -180,7 +180,7 @@ export default function Prn() {
           </Card>
         ) : null}
         {(p.challans || []).length ? (
-          <Card title="Delivery challans for this PRN" flush>
+          <Card fold="closed" count={p.challans.length} title="Delivery challans for this PRN" sub={p.challans.map((c) => c.doc_no).slice(0, 3).join(' · ') + (p.challans.length > 3 ? ` + ${p.challans.length - 3} more` : '')} flush>
             <DataTable tools={false} minw={700} rows={p.challans.map((c) => {
               const [by, on] = String(c.last_ack || '').split('|');
               const st = c.status === 'ACKNOWLEDGED' ? ['Received in full', 'done'] : c.status === 'PART_ACK' ? ['Part received', 'attention'] : ['On the road', 'info'];
@@ -188,7 +188,7 @@ export default function Prn() {
             })} cols={[{ k: 'id', label: 'Challan', kind: 'code', sub: 'lines' }, { k: 'from', label: 'From' }, { k: 'to', label: 'To' }, { k: 'date', label: 'Sent' }, { k: 'st', label: 'State', kind: 'tag' }, { k: 'sign', label: 'Last received by' }]} />
           </Card>
         ) : null}
-        <Card title="History" flush>
+        <Card fold="closed" count={(p.events || []).length} title="History" sub="Who raised, signed or sent it back, and when" flush>
           <DataTable tools={false} empty="Not sent for approval yet." rows={(p.events || []).map((e, i) => ({
             a: [e.action.charAt(0) + e.action.slice(1).toLowerCase().replace(/_/g, ' '), /RETURN/.test(e.action) ? 'stopped' : /APPROV/.test(e.action) ? 'done' : 'info'],
             b: e.user_name || '—', w: D(e.created_at), n: e.note || '—', _key: i,

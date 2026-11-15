@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback } f
 import { Link } from 'react-router-dom';
 import { api, longDate, relDays } from '../api';
 import { Icon } from './icons';
+import { CardFold } from './proto';
 import { iconForTone } from '../vocab';
 
 /* --------------------------------------------------------- toasts */
@@ -56,18 +57,29 @@ export function useApi(path, deps = []) {
 }
 
 /* ---------------------------------------------------------- pieces */
-export const Card = ({ title, sub, actions, children, className = '' }) => (
-  <section className={`card ${className}`}>
-    {(title || actions) && (
-      <div className="card-h">
-        <div>{title && <h3>{title}</h3>}{sub && <p>{sub}</p>}</div>
-        <span className="sp" />
-        {actions}
-      </div>
-    )}
-    {children}
-  </section>
-);
+export function Card({ title, sub, actions, children, className = '', fold, count }) {
+  const [open, setOpen] = useState(fold !== 'closed');
+  if (fold) {
+    return (
+      <section className={`card cf ${open ? 'open ' : ''}${className}`}>
+        <CardFold title={title} sub={sub} count={count} open={open} flip={() => setOpen(!open)} />
+        {open ? <>{actions ? <div className="cf-act">{actions}</div> : null}{children}</> : null}
+      </section>
+    );
+  }
+  return (
+    <section className={`card ${className}`}>
+      {(title || actions) && (
+        <div className="card-h">
+          <div>{title && <h3>{title}</h3>}{sub && <p>{sub}</p>}</div>
+          <span className="sp" />
+          {actions}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
 
 export const Field = ({ label, hint, children, bad }) => (
   <div className="field">

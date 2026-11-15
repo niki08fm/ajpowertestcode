@@ -197,7 +197,7 @@ export function ChallanDetail() {
               </div>
             </Card>
 
-            <Card title="PRNs on this challan"
+            <Card fold="closed" count={(data.indents || []).length || undefined} title="PRNs on this challan"
               sub="How much of each PRN this lorry carried, and where each PRN now stands">
               <div className="tw">
                 <table>
@@ -234,7 +234,7 @@ export function ChallanDetail() {
               </div>
             </Card>
 
-            <Card title="Receipts at site" sub={`${plural(data.acks.length, 'receipt')} so far`}>
+            <Card fold="closed" count={data.acks.length} title="Receipts at site" sub={data.acks.length ? 'What the site signed for, each time' : 'The site has not signed for anything yet'}>
               {data.acks.length ? (
                 <div className="tw">
                   <table>
@@ -267,7 +267,7 @@ export function ChallanDetail() {
           </div>
 
           <div>
-            <Card title="History" sub="Added to, never edited">
+            <Card fold="closed" title="History" sub="Who packed, dispatched and received it">
               <div className="tw">
                 <table>
                   <tbody>
@@ -288,7 +288,7 @@ export function ChallanDetail() {
               </div>
             </Card>
 
-            <Card title="Details">
+            <Card fold="closed" title="Details" sub="Vehicle, driver, who raised and dispatched it">
               <div className="pad">
                 <Meter value={Number(data.acked_qty)} max={Number(data.sent_qty)} label="Received at site" />
                 <small style={{ color: 'var(--muted)' }}>
