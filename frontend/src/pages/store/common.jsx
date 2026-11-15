@@ -4,7 +4,7 @@ import { api } from '../../api';
 import { useApi, Modal, useToast } from '../../components/ui';
 import { Btn, Field, Inp, Sel, Area, Tag, Avatar } from '../../components/proto';
 import { PhotoPick, PhotoStrip } from '../../components/Photos';
-import { num } from '../../lib/fmt';
+import { num, D } from '../../lib/fmt';
 
 /** Shared by the store's screens (design/prototype: screens-store.js). */
 export const LOSS = { DAMAGED: 'Damaged', MISSING: 'Missing', EXTRA: 'Found extra' };
@@ -112,9 +112,9 @@ export function DcPapers({ id, label = 'Papers', kind }) {
       if (r === 'saved') toast(`${name(x)} downloaded.`, 'ok');
     } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
   };
-  const items = [['Challan slip', () => save((x) => `Delivery challan ${x.doc_no}`, (m, x) => m.dcSlipPdf(x))],
-    ['DC status report', () => save((x) => `DC status ${x.doc_no}`, (m, x) => m.dcStatusPdf(x))]];
-  (c?.acks || []).forEach((a, i) => items.push([`Acknowledgement ${i + 1} · ${a.ack_date ? String(a.ack_date).slice(0, 10) : ''}`, () => save((x) => `Challan acknowledgement ${x.doc_no}-A${i + 1}`, (m, x) => m.dcAckPdf(x, i))]));
+  const items = [['Delivery challan · driver’s copy', () => save((x) => `Delivery challan ${x.doc_no}`, (m, x) => m.dcSlipPdf(x))],
+    ['Delivery status · what was received', () => save((x) => `DC status ${x.doc_no}`, (m, x) => m.dcStatusPdf(x))]];
+  (c?.acks || []).forEach((a, i) => items.push([`Site receipt ${i + 1}${a.ack_date ? ` · ${D(a.ack_date)}` : ''}`, () => save((x) => `Challan acknowledgement ${x.doc_no}-A${i + 1}`, (m, x) => m.dcAckPdf(x, i))]));
   const warm = () => { if (!c) load().catch(() => {}); };
   return <span onMouseEnter={warm} onPointerDown={warm}><DocMenu label={label} kind={kind} items={items} /></span>;
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qty, units, dmy, today, canWrite, plural } from '../api';
-import { downloadCsv, printDoc } from '../download';
+import { printDoc } from '../download';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status,
   DateField, DocHead, NextStep,
@@ -207,20 +207,14 @@ export function GrnDetail() {
   // The note is a record of what arrived. Ordered, still owed and the
   // rest belong to the order; putting them on the note invites somebody
   // to read a number off it that the note is not making a claim about.
-  const slip = () => printGrn(data);
-
-  const grab = () => downloadCsv(`grn-${data.doc_no}`, [
-    ['Goods receipt note', data.doc_no],
-    ['Received on', dmy(data.receipt_date)],
-    ['Against PO', data.po_no], ['Supplier', data.supplier_name],
-    ["Supplier's challan", data.supplier_dc || ''],
-    ['Received at', data.site_name], ['Received by', data.received_by_name || ''],
-    ['Status', data.status === 'CONFIRMED' ? 'In stock' : 'Not in stock yet'], [],
-    ['Item code', 'Item', 'Unit', 'Ordered', 'This GRN', 'Received in all', 'Still to receive', 'For PRN'],
-    ...data.lines.map((l) => [l.item_code, l.item_name, l.uom, l.ordered_qty, l.qty,
-      l.received_qty, l.pending_qty, l.against || '']),
-    [], ['', '', '', '', data.grn_qty],
-  ]);
+  const grab = async () => {
+    try {
+      const { grnPdf } = await import('../lib/docFiles');
+      const { saveFile } = await import('../lib/reportFiles');
+      const res = await saveFile(`Goods receipt note ${data.doc_no.replace(/\//g, '-')}.pdf`, grnPdf(data));
+      if (res === 'saved') toast(`${data.doc_no} downloaded.`, 'ok');
+    } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
+  };
 
   return (
     <>
@@ -234,8 +228,7 @@ export function GrnDetail() {
           `Received at ${data.site_name} on ${dmy(data.receipt_date)}`]}
         actions={
           <>
-            <button className="btn" onClick={grab}><Icon name="download" size={14} />Download</button>
-            <button className="btn" onClick={slip}><Icon name="print" size={14} />Print GRN</button>
+            <button className="btn" onClick={grab}><Icon name="download" size={14} />Download GRN</button>
             {data.canConfirm && canWrite('/grns') && <button className="btn pri" onClick={confirm}>Put into stock</button>}
           </>
         } />

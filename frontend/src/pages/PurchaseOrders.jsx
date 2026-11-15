@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, qty, money, dmy, canWrite, plural } from '../api';
-import { downloadCsv } from '../download';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code,
   Status, DocHead, NextStep,
@@ -9,6 +8,9 @@ import {
 import { Icon } from '../components/icons';
 import { poStage, eventWord, eventTone, withWhom } from '../vocab';
 import { ReceiveGrn } from './Grns';
+import { DocMenu } from './store/common';
+import { useStatusDocs } from './procure/Orders';
+import { useApp } from '../App';
 
 /**
  * Purchase orders: two approvals, then the delivery.
@@ -68,6 +70,8 @@ export function PurchaseOrderDetail() {
   const [note, setNote] = useState('');
   const [receiving, setReceiving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const docs = useStatusDocs(toast);
+  const seesMoney = ['Management', 'General Manager', 'Procurement'].includes(useApp().access?.role);
 
   if (loading && !data) return <Loading what="the purchase order" />;
   if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
@@ -94,19 +98,6 @@ export function PurchaseOrderDetail() {
     } catch (e) { toast(e.message, 'bad'); }
   };
 
-  const grab = () => downloadCsv(`po-${data.doc_no}`, [
-    ['Purchase order', data.doc_no],
-    ['Supplier', data.supplier_name], ['GSTIN', data.supplier_gstin || ''],
-    ['Delivered to', data.deliver_to_name],
-    ['Order date', dmy(data.po_date)], ['Expected', data.expected_date ? dmy(data.expected_date) : ''],
-    ['For PRN', data.indents.map((i) => i.doc_no).join(', ')],
-    ['Status', poStage(data.stage).label],
-    [],
-    ['Item code', 'Item', 'Unit', 'Ordered', 'Received', 'Still to receive', 'Rate', 'GST %', 'Amount', 'For PRN'],
-    ...data.lines.map((l) => [l.item_code, l.item_name, l.uom, l.ordered_qty, l.received_qty,
-      l.pending_qty, l.rate, l.gst_rate, l.total, l.against || '']),
-    [], ['', '', '', '', '', '', '', 'Total', data.po_value],
-  ]);
 
   const mayDecide = data.canApprove && canWrite(`/purchase-orders/${id}/decide`);
   const next = poNext(data);
@@ -121,7 +112,7 @@ export function PurchaseOrderDetail() {
           <>Value <b className="mono">{money(data.po_value)}</b> incl. GST</>]}
         actions={
           <>
-            <button className="btn" onClick={grab}><Icon name="download" size={14} />Download</button>
+            {seesMoney ? <DocMenu label="Download status" kind="" items={docs({ key: data.comparison_id ? `C${data.comparison_id}` : `P${data.po_id || id}`, pos: [{ docNo: data.doc_no }] })} /> : null}
             {['DRAFT', 'RETURNED', 'SUBMITTED', 'APPROVED'].includes(data.status)
               && Number(data.received_qty) === 0 && canWrite(`/purchase-orders/${id}/cancel`) && (
               <button className="btn bad" onClick={() => setSign('CANCELLED')}>Cancel order</button>

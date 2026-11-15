@@ -1,7 +1,8 @@
 /* AJ Power ERP — a small PDF writer for status sheets (A4, Helvetica, text, rules and
    shaded rows). No library: the live system uses jsPDF + autotable for the challan; this writes the
    same kind of page directly so the prototype works offline. Quantities only — no money. */
-/* Ported verbatim from design/prototype/pdf.js so files match the prototype exactly. */
+/* Ported from design/prototype/pdf.js. Table cells wrap onto more lines rather than being cut
+   short with dots, so nothing on a paper has to be guessed. */
 /* eslint-disable */
 const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
 
@@ -13,6 +14,17 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
   var asc = function (s) { return String(s == null ? '' : s).replace(/[^\x20-\x7e]/g, function (c) { return MAP[c] != null ? MAP[c] : '?'; }); };
   var width = function (s, sz, bold) { var w = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i) - 32; w += HW[c] || 556; } return w / 1000 * sz * (bold ? 1.06 : 1); };
   var fit = function (s, w, sz, bold) { if (width(s, sz, bold) <= w) return s; while (s.length > 1 && width(s + '...', sz, bold) > w) s = s.slice(0, -1); return s + '...'; };
+  /* break text into the lines that fit w; a word wider than the column is broken where it must be */
+  var wrap = function (s, w, sz, bold) {
+    var out = [], line = '';
+    String(s).split(' ').forEach(function (wd) {
+      while (width(wd, sz, bold) > w && wd.length > 1) { var k = wd.length; while (k > 1 && width(wd.slice(0, k), sz, bold) > w) k--; if (line) { out.push(line); line = ''; } out.push(wd.slice(0, k)); wd = wd.slice(k); }
+      var t = line ? line + ' ' + wd : wd;
+      if (width(t, sz, bold) > w && line) { out.push(line); line = wd; } else line = t;
+    });
+    if (line || !out.length) out.push(line);
+    return out;
+  };
   var esc = function (s) { return s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); };
   var n = function (v) { return (Math.round(v * 100) / 100).toString(); };
   var rgb = function (hex) { hex = (hex || '#000000').replace('#', ''); return [0, 2, 4].map(function (i) { return n(parseInt(hex.substr(i, 2), 16) / 255); }).join(' '); };
@@ -65,33 +77,44 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
      o.top(d) draws a fresh page's head and returns where the table carries on. */
   PDF.table = function (d, o) {
     var x0 = o.x || 36, y = o.y, sz = o.size || 8.5, rh = o.rowH || 17, cols = o.cols, tw = cols.reduce(function (a, c) { return a + c.w; }, 0);
+    var lh = sz * 1.22;
     var head = function () {
-      d.rect(x0, y - 12, tw, rh + 1, o.headFill || '#1f2a3a'); var x = x0;
-      cols.forEach(function (c) { d.text(c.al === 'r' ? x + c.w - 5 : x + 5, y, c.label, { size: sz - 0.5, bold: true, align: c.al === 'r' ? 'r' : '', w: c.w - 10, color: '#ffffff' }); x += c.w; });
-      y += rh + 1;
+      var ls = cols.map(function (c) { return wrap(asc(c.label), c.w - 10, sz - 0.5, true); }), nl = Math.max.apply(null, ls.map(function (l) { return l.length; })), hh = rh + 1 + (nl - 1) * lh;
+      d.rect(x0, y - 12, tw, hh, o.headFill || '#1f2a3a'); var x = x0;
+      cols.forEach(function (c, ci) { ls[ci].forEach(function (t, k) { d.text(c.al === 'r' ? x + c.w - 5 : x + 5, y + k * lh, t, { size: sz - 0.5, bold: true, align: c.al === 'r' ? 'r' : '', color: '#ffffff' }); }); x += c.w; });
+      y += hh;
     };
     if (o.title) { if (y > d.H - 110) { d.add(); y = o.top ? o.top(d) : 50; } d.rect(x0, y - 10, 3, 13, o.accent || '#0f7b6c'); d.text(x0 + 9, y, o.title, { size: 10.5, bold: true }); if (o.titleNote) d.text(x0 + tw, y, o.titleNote, { size: 8, color: '#55606b', align: 'r' }); y += 16; }
     head();
     o.rows.forEach(function (r, ri) {
-      if (y > d.H - 64) { d.add(); y = o.top ? o.top(d) : 50; head(); }
+      var cells = cols.map(function (c, ci) {
+        var v = r[ci], cell = v && typeof v === 'object' ? v : { t: v }, t = asc(cell.t == null ? '' : String(cell.t));
+        var chipFits = cell.chip && width(t, sz - 1, true) + 10 <= c.w - 8;
+        var lines = cell.bar != null || chipFits ? [t] : wrap(t, c.w - 10, cell.chip ? sz - 1 : sz, cell.chip || c.bold || cell.b);
+        return { cell: cell, t: t, lines: lines, chipFits: chipFits };
+      });
+      var nl = Math.max.apply(null, cells.map(function (z) { return z.lines.length; })), hh = rh + (nl - 1) * lh;
+      if (y + hh - rh > d.H - 64) { d.add(); y = o.top ? o.top(d) : 50; head(); }
       var tone = o.tone ? o.tone(ri) : null;
-      if (tone) d.rect(x0, y - 12, tw, rh, tone); else if (ri % 2) d.rect(x0, y - 12, tw, rh, '#f6f8fa');
+      if (tone) d.rect(x0, y - 12, tw, hh, tone); else if (ri % 2) d.rect(x0, y - 12, tw, hh, '#f6f8fa');
       var x = x0;
       cols.forEach(function (c, ci) {
-        var v = r[ci], cell = v && typeof v === 'object' ? v : { t: v }, t = cell.t == null ? '' : String(cell.t), al = c.al === 'r';
+        var z = cells[ci], cell = z.cell, t = z.t, al = c.al === 'r';
         if (cell.bar != null) {
           var bw = Math.max(20, c.w - 44), pct = Math.max(0, Math.min(100, cell.bar));
           d.rect(x + 5, y - 6, bw, 5, '#e3e8ee'); if (pct) d.rect(x + 5, y - 6, bw * pct / 100, 5, pct >= 100 ? '#1e8a4c' : pct >= 50 ? '#0f7b6c' : '#d08a00');
           d.text(x + c.w - 5, y, t, { size: sz - 0.5, align: 'r', color: '#33414f' });
-        } else if (cell.chip) {
-          var tt = asc(t), cw = Math.min(c.w - 8, width(tt, sz - 1, true) + 10); tt = fit(tt, c.w - 18, sz - 1, true);
+        } else if (z.chipFits) {
+          var cw = width(t, sz - 1, true) + 10;
           d.rect(al ? x + c.w - 4 - cw : x + 4, y - 9.5, cw, 12, cell.chip);
-          d.text(al ? x + c.w - 9 : x + 9, y - 0.5, tt, { size: sz - 1, bold: true, color: cell.c || '#33414f', align: al ? 'r' : '' });
-        } else d.text(al ? x + c.w - 5 : x + 5, y, t, { size: sz, bold: c.bold || cell.b, align: al ? 'r' : '', w: c.w - 10, color: cell.c || c.color });
+          d.text(al ? x + c.w - 9 : x + 9, y - 0.5, t, { size: sz - 1, bold: true, color: cell.c || '#33414f', align: al ? 'r' : '' });
+        } else z.lines.forEach(function (ln, k) {
+          d.text(al ? x + c.w - 5 : x + 5, y + k * lh, ln, { size: cell.chip ? sz - 1 : sz, bold: cell.chip || c.bold || cell.b, align: al ? 'r' : '', color: cell.c || c.color });
+        });
         x += c.w;
       });
-      d.line(x0, y + 5, x0 + tw, y + 5, '#e3e8ee');
-      y += rh;
+      d.line(x0, y + hh - rh + 5, x0 + tw, y + hh - rh + 5, '#e3e8ee');
+      y += hh;
     });
     if (!o.rows.length) { d.text(x0 + 5, y, o.empty || 'Nothing to show.', { size: sz, color: '#6b7785' }); y += rh; }
     if (o.total) { d.line(x0, y - 11, x0 + tw, y - 11, '#1f2a3a', 1); var x = x0; cols.forEach(function (c, ci) { var t = o.total[ci]; if (t) d.text(c.al === 'r' ? x + c.w - 5 : x + 5, y, t, { size: sz, bold: true, align: c.al === 'r' ? 'r' : '' }); x += c.w; }); y += rh; }
@@ -111,12 +134,19 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
   PDF.head = function (d, title, no, sub) {
     d.rect(0, 0, d.W, 6, '#0f7b6c');
     d.text(36, 44, 'AJ Power Solutions', { size: 16, bold: true, color: '#1f2a3a' });
-    d.text(36, 58, 'Electrical contracting · Hyderabad branch', { size: 8.5, color: '#55606b' });
+    d.text(36, 58, 'Electrical contracting', { size: 8.5, color: '#55606b' });
     d.text(d.W - 36, 44, title, { size: 12.5, bold: true, align: 'r', color: '#1f2a3a' });
     if (no) d.text(d.W - 36, 58, no, { size: 9.5, bold: true, align: 'r', color: '#0f7b6c' });
     if (sub) d.text(d.W - 36, 70, sub, { size: 8, align: 'r', color: '#55606b' });
     d.line(36, 80, d.W - 36, 80, '#1f2a3a', 1.2);
     return 102;
+  };
+  /* the paper in one plain sentence, straight under the head: what it says, before any table */
+  PDF.note = function (d, y, text, tone) {
+    var c = PDF.TONE[tone] || PDF.TONE.info, ls = wrap(asc(text), d.W - 72 - 24, 10, true), h = 14 + ls.length * 13;
+    d.rect(36, y - 12, d.W - 72, h, c[0]); d.rect(36, y - 12, 3, h, c[1]);
+    ls.forEach(function (l, i) { d.text(48, y + 4 + i * 13, l, { size: 10, bold: true, color: c[1] }); });
+    return y + h + 8;
   };
   /* signature boxes across the page */
   PDF.signs = function (d, y, labels) {
@@ -126,7 +156,7 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
     return y + 66;
   };
   /* label / value pairs, three to a row */
-  PDF.kv = function (d, y, pairs) { var rows = Math.ceil(pairs.length / 3); d.rect(36, y - 12, d.W - 72, rows * 30 + 8, '#f4f7fa'); pairs.forEach(function (k, i) { var cx = 46 + (i % 3) * 175, cy = y + Math.floor(i / 3) * 30; d.text(cx, cy, String(k[0]).toUpperCase(), { size: 6.8, bold: true, color: '#6b7785' }); d.text(cx, cy + 12, k[1], { size: 9.5, bold: true, w: 165, color: k[2] || '#141414' }); }); return y + rows * 30 + 10; };
+  PDF.kv = function (d, y, pairs) { var rows = Math.ceil(pairs.length / 3); d.rect(36, y - 12, d.W - 72, rows * 30 + 8, '#f4f7fa'); pairs.forEach(function (k, i) { var cx = 46 + (i % 3) * 175, cy = y + Math.floor(i / 3) * 30; d.text(cx, cy, String(k[0]).toUpperCase(), { size: 6.8, bold: true, color: '#6b7785' }); var v = asc(k[1]), vs = width(v, 9.5, true) <= 165 ? 9.5 : width(v, 8.5, true) <= 165 ? 8.5 : 7.8; d.text(cx, cy + 12, v, { size: vs, bold: true, w: 165, color: k[2] || '#141414' }); }); return y + rows * 30 + 10; };
   PDF.pageFoot = function (left) { return function (d, i, nPages) { d.line(36, d.H - 40, d.W - 36, d.H - 40, '#c9d1da'); d.text(36, d.H - 28, left, { size: 7.5, color: '#6b7785' }); d.text(d.W - 36, d.H - 28, 'Page ' + i + ' of ' + nPages, { size: 7.5, color: '#6b7785', align: 'r' }); }; };
 
 export { PDF };

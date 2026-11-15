@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../App';
 import { api, qty, units, dmy, today, canWrite, plural } from '../api';
-import { downloadCsv, printDoc } from '../download';
+import { printDoc } from '../download';
 import {
   useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status,
   DateField, DocHead, NextStep,
 } from '../components/ui';
 import { PrnLink } from '../components/StorePrn';
-import { downloadChallanPdf } from '../components/challanPdf';
+import { DcPapers } from './store/common';
 import { Icon } from '../components/icons';
 import { dcState, prnStage } from '../vocab';
 
@@ -120,16 +120,6 @@ export function ChallanDetail() {
     footer: 'The signature below confirms the quantities received only.',
   });
 
-  const grab = () => downloadCsv(`challan-${data.doc_no}`, [
-    ['Delivery challan', data.doc_no],
-    ['From', data.from_name], ['To', data.to_name],
-    ['Date', dmy(data.dc_date)], ['Vehicle', data.vehicle_no || ''], ['Driver', data.driver || ''],
-    ['Status', dcState(data.state).label], [],
-    ['Item code', 'Item', 'Unit', 'Dispatched', 'Received at site', 'Not yet received', 'For PRN'],
-    ...data.lines.map((l) => [l.item_code, l.item_name, l.uom, l.sent_qty, l.acked_qty,
-      l.in_transit_qty, l.against || '']),
-    [], ['', '', '', data.sent_qty, data.acked_qty, data.in_transit_qty],
-  ]);
 
   return (
     <>
@@ -141,10 +131,7 @@ export function ChallanDetail() {
           data.vehicle_no && <>Vehicle <Code>{data.vehicle_no}</Code></>]}
         actions={
           <>
-            <button className="btn" onClick={grab}><Icon name="download" size={14} />Download</button>
-            <button className="btn" onClick={() => downloadChallanPdf(data.dc_id).catch((e) => toast(e.message, 'bad'))}>
-              <Icon name="download" size={14} />Driver's slip (PDF)
-            </button>
+            <DcPapers id={id} label="Download" kind="" />
             {data.canDispatch && canWrite('/challans') && <button className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch challan</button>}
             {data.canAck && canWrite(`/challans/${id}/acknowledge`) && (
               <button className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button>
