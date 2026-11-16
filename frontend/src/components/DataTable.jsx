@@ -72,7 +72,7 @@ function Menu({ icon, label: text, on, open, toggle, children }) {
   );
 }
 
-export default function DataTable({ cols, rows: all0 = [], tools, filters, empty, minw, init = {}, visual, onState, pick, groupBy, totalsOnly }) {
+export default function DataTable({ cols, rows: all0 = [], tools, filters, empty, minw, init = {}, visual, onState, pick, groupBy, totalsOnly, totals, dense, skipFilters = [] }) {
   const ro = useRo();
   const all = useMemo(() => (ro ? all0.map((r) => ({ ...r, onClick: undefined })) : all0), [ro, all0]);
   const [q, setQ] = useState(init.q || '');
@@ -93,7 +93,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
   const fcols = useMemo(() => (!showTools ? [] : filters
     ? filters.map((k) => cols.find((c) => c.k === k)).filter((c) => c && distinct(c) >= 2)
     : dataCols.filter((c) => {
-      if (c.kind === 'bar' || c.kind === 'code' || c.filter === false) return false;
+      if (c.kind === 'bar' || c.kind === 'code' || c.filter === false || skipFilters.includes(c.k)) return false;
       const vals = [...new Set(all.map((r) => label(c, r[c.k])).filter(Boolean))];
       if (vals.length < 2 || vals.length > 8 || vals.length >= all.length) return false;
       return c.kind === 'tag' || vals.every((v) => !isNumish(v) && v.length < 36);
@@ -162,7 +162,19 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
         </td></tr>
       );
     }
-    if (!group) return visible.map((r, i) => tr(r, i));
+    if (!group) {
+      const lines = visible.map((r, i) => tr(r, i));
+      // a report ends on its totals, the way a ledger does: every column that can be added up, over all the rows found
+      if (totals && rows.length > 1 && shown.some((c) => total(c, rows))) {
+        lines.push(
+          <tr key="g:total" className="grp tot">
+            {shown.map((c, j) => <td key={j} className={c.al === 'r' ? 'r' : ''}>{j === 0 ? <b>{`Total · ${rows.length} rows`}</b> : total(c, rows)}</td>)}
+            {anyGo && <td className="chev" />}
+          </tr>,
+        );
+      }
+      return lines;
+    }
     const gc = cols.find((c) => c.k === group);
     const order = []; const by = {};
     rows.forEach((r) => { const k = label(gc, r[group]) || '—'; if (!by[k]) { by[k] = []; order.push(k); } by[k].push(r); });
@@ -273,7 +285,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
       {copied && copied !== 'blocked' && <div className="tb-ok">{copied}</div>}
       {copied === 'blocked' && <textarea className="inp tb-csv" readOnly rows={5} value={csv()} onFocus={(e) => e.target.select()} />}
       <div className="tw">
-        <table className="t" style={minw ? { minWidth: minw } : undefined}>
+        <table className={`t${dense ? ' erp' : ''}`} style={minw ? { minWidth: minw } : undefined}>
           <thead>
             <tr>
               {shown.map((c, i) => {

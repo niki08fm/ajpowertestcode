@@ -45,8 +45,6 @@ function Report({ id, v, given }) {
   const [pick, setPick] = useState(null);
   // Every line, or consolidated: one line of totals for each site (or whatever it is consolidated by)
   const [cons, setCons] = useState('');
-  // a report with an overview opens on it; the table is its detail (?face=detail opens the table)
-  const [face, setFace] = useState(() => (given.project || saved || new URLSearchParams(window.location.search).get('face') === 'detail' ? 'detail' : 'overview'));
   const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.place !== 'ALL' ? `place=${f.place}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
     f.item !== 'ALL' ? `item=${f.item}` : '', f.person ? `person=${encodeURIComponent(f.person)}` : '', f.kind !== 'ALL' ? `kind=${f.kind}` : '',
     access?.role === 'Store' && storeId ? `storeId=${storeId}` : ''].filter(Boolean).join('&');
@@ -131,17 +129,7 @@ function Report({ id, v, given }) {
             <b>{saved.name}</b> — your saved version of {out.title}. Change anything below and update it, or save it again under a new name.
           </Banner>
         ) : null}
-        {out.overview ? (
-          <div className="ov-switch" role="tablist" aria-label="How to see this report">
-            {[['overview', 'Overview', 'All sites at a glance'], ['detail', 'Detail', site ? `${site.name} only` : 'Every line, searchable']].map(([k, l, d]) => (
-              <button key={k} type="button" role="tab" aria-selected={face === k} className={face === k ? 'on' : ''}
-                onClick={() => { setFace(k); if (k === 'overview' && f.project !== 'ALL') setF({ project: 'ALL' }); }}>
-                <b>{l}</b><small>{d}</small>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {out.overview && face === 'overview' ? null : <div className="gap fbar">
+        <div className="gap fbar">
           {out.filters.length
             ? <span className="lbl">Show</span>
             : <span className="muted" style={{ fontSize: '13px' }}>Search, filter, sort or group the rows, then save it as your own report.</span>}
@@ -197,39 +185,17 @@ function Report({ id, v, given }) {
           <Btn kind="sm" icon="person" onClick={() => setSaving({ name: saved ? `${saved.name} (copy)` : `${out.title} — mine` })}>
             {saved ? 'Save as new' : 'Save my version'}
           </Btn>
-        </div>}
-        {out.overview && face === 'overview' ? (
-          <>
-            {out.tiles && out.tiles.length ? <Stats items={out.tiles.map((t) => ({ ...t, tone: t.tone || 'neutral', icon: TONE_ICON[t.tone] }))} /> : null}
-            <Overview ov={out.overview} onPick={(sid) => { setF({ project: String(sid) }); setFace('detail'); }} />
-          </>
-        ) : null}
-        {out.overview && face === 'detail' && site ? (
-          <div className="ov-only">
-            <span>Showing <b>{site.name}</b> only</span>
-            <button type="button" className="btn link" onClick={() => setF({ project: 'ALL' })}>Show every site</button>
-            <button type="button" className="btn link" onClick={() => { setF({ project: 'ALL' }); setFace('overview'); }}>Back to the overview</button>
+        </div>
+        {out.tiles && out.tiles.length ? (
+          <div className="rp-sum" aria-label="Summary">
+            {out.tiles.map((t) => <span key={t.label}><small>{t.label}</small><b>{t.value}</b></span>)}
           </div>
         ) : null}
-        {!out.overview && out.tiles && out.tiles.length ? <Tiles items={out.tiles} /> : null}
-        {out.overview && face === 'overview' ? null : <>
-        {out.share ? <ShareCard share={out.share} picked={pick} onPick={setPick} /> : null}
-        {out.chart ? (() => {
-          const hay = out.rows.map((x) => out.cols.map((c) => { const val = x[c.k]; return Array.isArray(val) ? val.join(' ') : val == null ? '' : String(val); }).join(' ').toLowerCase());
-          const pickable = out.chart.horizontal && out.chart.groups.some((g) => hay.some((h) => h.includes(String(g.label).toLowerCase())));
-          return (
-            <Card title={out.chart.title} sub={`${out.chart.unit ? `${out.chart.unit} · ` : ''}${pickable ? 'click a bar to show only those rows below' : ''}`}>
-              <Chart groups={out.chart.groups} series={out.chart.series} horizontal={out.chart.horizontal} max={out.chart.max}
-                unit={out.chart.horizontal ? null : out.chart.unit} title={out.chart.title} picked={pickable ? pick : null} onPick={pickable ? setPick : null} />
-            </Card>
-          );
-        })() : null}
         <Card flush foot={out.foot}>
-          <DataTable key={`${v || 'std'}:${cons}`} groupBy={cons || undefined} totalsOnly={!!cons} cols={rows.some((x) => x._dc) ? out.cols.concat([{ k: 'x', label: '', render: (x) => (x._dc ? <DcPapers id={x._dc} /> : null) }]) : out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
+          <DataTable key={`${v || 'std'}:${cons}`} totals dense skipFilters={has('project') ? out.cols.filter((c) => /^(site|project)$/i.test(String(c.label))).map((c) => c.k) : []} groupBy={cons || undefined} totalsOnly={!!cons} cols={rows.some((x) => x._dc) ? out.cols.concat([{ k: 'x', label: '', render: (x) => (x._dc ? <DcPapers id={x._dc} /> : null) }]) : out.cols} rows={rows} tools={out.rows.length > 1} pick={pick}
             init={saved ? saved.table : undefined} onState={(st) => { tbl.current = st; }}
             minw={Math.max(560, out.cols.length * 110)} empty="Nothing to show for these filters." />
         </Card>
-        </>}
         {out.hidden && out.hidden.length ? (
           <Banner tone="info">{`Columns with ${out.hidden.map((k) => MONEY_NAME[k]).join(', ')} are not shown to a ${user.department} login.`}</Banner>
         ) : null}
@@ -254,44 +220,5 @@ function Report({ id, v, given }) {
         </Modal>
       ) : null}
     </>
-  );
-}
-
-/**
- * A report's overview face: one line per site, a bar and a figure, or a row
- * of cells (one per department). A click opens the detail, cut to that site.
- */
-function Overview({ ov, onPick }) {
-  return (
-    <Card title={ov.title} sub={ov.sub} flush>
-      {!ov.rows.length ? <Empty title="Nothing here">{ov.empty || 'No site to show.'}</Empty> : ov.cells ? (
-        <div className="ov ov-cells" style={{ '--n': ov.cells.length }}>
-          <div className="ov-hd"><span />{ov.cells.map((c) => <span key={c}>{c}</span>)}<span /></div>
-          {ov.rows.map((r) => (
-            <button key={r.id} type="button" className="ov-r" onClick={() => onPick(r.id)}>
-              <span className="ov-n"><b>{r.name}</b><small>{r.note ? <span className="ov-flag">{r.note}</span> : r.sub}</small></span>
-              {r.cells.map((c, i) => (
-                <span key={i} className={`ov-c ${c.tone || ''}`} data-l={ov.cells[i]}>
-                  <span className="ov-cv">{c.p}%</span><span className="ov-bar"><i style={{ width: `${c.p}%` }} /></span>
-                </span>
-              ))}
-              <Icon name="chevronRight" size={16} />
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className="ov">
-          {ov.steps ? <div className="ov-steps"><span />{<span className="ov-scale">{ov.steps.map((x) => <i key={x}>{x}</i>)}</span>}<span /></div> : null}
-          {ov.rows.map((r) => (
-            <button key={r.id} type="button" className={`ov-r ${r.tone || ''}`} onClick={() => onPick(r.id)}>
-              <span className="ov-n"><b>{r.name}</b><small>{r.sub}</small></span>
-              <span className="ov-b"><span className="ov-bar"><i style={{ width: `${Math.max(r.p, r.p ? 3 : 0)}%` }} /></span>{r.note ? <small>{r.note}</small> : null}</span>
-              <span className="ov-v">{r.value}</span>
-              <Icon name="chevronRight" size={16} />
-            </button>
-          ))}
-        </div>
-      )}
-    </Card>
   );
 }

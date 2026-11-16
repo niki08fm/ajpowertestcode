@@ -342,3 +342,18 @@ button.stat:active { transform: translateY(1px); }
 [data-shell="v2"] .fbar .drange { flex-wrap: nowrap; } [data-shell="v2"] .fbar .drange input[type="date"] { width: 150px; }
 [data-shell="v2"] tr.grp > td:first-child { min-width: 180px; }
 @media (max-width: 720px) { [data-shell="v2"] .fbar .drange { flex-wrap: wrap; } }
+
+/* ---------- a report reads like a ledger: a line of figures, then a close grid with its totals at the foot */
+.rp-sum { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+.rp-sum span { display: flex; align-items: baseline; gap: 8px; padding: 9px 16px; border-right: 1px solid var(--line-2); }
+.rp-sum small { color: var(--muted); font-size: 12.5px; } .rp-sum b { font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; }
+[data-shell="v2"] table.t.erp { font-size: 13px; }
+[data-shell="v2"] table.t.erp td { padding: 6px 10px; border-top: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
+[data-shell="v2"] table.t.erp th { padding: 7px 10px; border-right: 1px solid var(--line); background: var(--soft); color: var(--ink); font-weight: 600; white-space: nowrap; }
+[data-shell="v2"] table.t.erp td:last-child, [data-shell="v2"] table.t.erp th:last-child { border-right: 0; }
+[data-shell="v2"] table.t.erp tbody tr:nth-child(even):not(.grp) td { background: color-mix(in srgb, var(--sunk) 55%, #fff); }
+[data-shell="v2"] table.t.erp tbody tr:hover:not(.grp) td { background: var(--brand-soft); }
+[data-shell="v2"] table.t.erp tr.grp.tot > td { background: var(--soft); border-top: 2px solid var(--ink-2); font-weight: 700; }
+[data-shell="v2"] table.t.erp td small { font-size: 11.5px; }
+@media (max-width: 720px) { .rp-sum span { flex: 1 1 45%; border-bottom: 1px solid var(--line-2); } [data-shell="v2"] table.t.erp td { border-right: 0; } }
+[data-shell="v2"] table.t.erp tr.grp > td.r { white-space: nowrap; }
