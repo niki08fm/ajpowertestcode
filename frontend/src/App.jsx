@@ -30,7 +30,6 @@ const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m
 const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
 const MgmtHome = lazy(() => import('./pages/mgmt/MgmtHome'));
 const MgmtFin = lazy(() => import('./pages/mgmt/Fin'));
-const MgmtTracker = lazy(() => import('./pages/mgmt/Tracker'));
 const MgmtDocuments = lazy(() => import('./pages/mgmt/Documents'));
 const MgmtMaterial = lazy(() => import('./pages/mgmt/Material'));
 const MgmtProjects = lazy(() => import('./pages/mgmt/Projects'));
@@ -115,6 +114,13 @@ export const useApp = () => useContext(AppCtx);
  * the site's request, Receive for taking a delivery, Dispatch for the
  * store sending, Issue for handing material to a worker.
  */
+/** The Tracker is now the Pending view of Documents; its old address keeps working, type and all. */
+function TrackerMoved() {
+  const { search } = useLocation();
+  const q = new URLSearchParams(search); q.set('view', 'pending');
+  return <Navigate to={`/mgmt/docs?${q.toString()}`} replace />;
+}
+
 export const SECTIONS = [
   {
     // Management and the GM (design/prototype: MENUS.MGMT, MENUS.GM): Home,
@@ -128,7 +134,6 @@ export const SECTIONS = [
     screens: [
       { to: '/home', icon: 'home', label: 'Home', head: true, end: true },
       { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
-      { to: '/mgmt/tracker', icon: 'clock', label: 'Tracker', head: true },
       { to: '/mgmt/docs', icon: 'receipt', label: 'Documents', head: true },
       { to: '/mgmt/fin', icon: 'wallet', label: 'Financials' },
       { to: '/mgmt/projects', icon: 'building', label: 'Projects' },
@@ -325,7 +330,7 @@ export function menuFor(access) {
       screens = screens.filter((x) => !(x.mgmtOnly && gm)).map((x) => (x.gm && !gm ? { ...x, hidden: true } : x));
       // the GM's menu runs Projects, Progress, Financials, Material, Departments, Report center
       if (gm) {
-        const order = ['/home', '/approvals', '/mgmt/tracker', '/mgmt/docs', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
+        const order = ['/home', '/approvals', '/mgmt/docs', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
         screens = [...screens].sort((a, b) => (order.indexOf(a.to) + 1 || 99) - (order.indexOf(b.to) + 1 || 99));
       }
       return { ...sec, navCaption: gm ? 'My projects' : sec.navCaption, screens };
@@ -380,6 +385,8 @@ const reachable = (sections, access, pathname) => {
   if (access?.overseer && DOING.some((re) => re.test(pathname))) return false;
   // a login that only keeps a site store sees quantities, never an order's money
   if (DOC.test(pathname)) return !(access?.keeperOnly && pathname.startsWith('/purchase-orders/'));
+  // the Tracker's old address is the Pending view of Documents now
+  if (pathname === '/mgmt/tracker') return reachable(sections, access, '/mgmt/docs');
   return sections.some((sec) => sec.screens.some((x) => pathname === x.to
     || pathname.startsWith(`${x.to}/`) || (!x.end && pathname.startsWith(x.to))));
 };
@@ -904,7 +911,7 @@ function Workspace({ user, access, signOut }) {
               <Routes>
                 <Route path="/" element={<Navigate to={home} replace />} />
                 <Route path="/home" element={access.overseer ? <MgmtHome /> : <Navigate to={home} replace />} />
-                <Route path="/mgmt/tracker" element={<MgmtTracker />} />
+                <Route path="/mgmt/tracker" element={<TrackerMoved />} />
                 <Route path="/mgmt/docs" element={<MgmtDocuments />} />
                 <Route path="/mgmt/fin" element={<MgmtFin />} />
                 <Route path="/mgmt/material" element={<MgmtMaterial />} />

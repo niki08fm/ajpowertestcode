@@ -262,8 +262,8 @@ export function PendingCard({ rows, ro }) {
   const nav = useNavigate();
   const open = (rows || []).filter((r) => r.open);
   return (
-    <Card flush title="Pending across the company" sub={`${open.length} documents open · ${open.filter((r) => r.late).length} late`} act={ro ? null : <Btn kind="sm" onClick={() => nav('/mgmt/tracker')}>Open the tracker</Btn>}>
-      <TypeList rows={open} ro={ro} onPick={(t) => nav(`/mgmt/tracker?type=${t}`)} />
+    <Card flush title="Pending across the company" sub={`${open.length} documents open · ${open.filter((r) => r.late).length} late`} act={ro ? null : <Btn kind="sm" onClick={() => nav('/mgmt/docs?view=pending')}>See all</Btn>}>
+      <TypeList rows={open} ro={ro} onPick={(t) => nav(`/mgmt/docs?view=pending&type=${t}`)} />
     </Card>
   );
 }

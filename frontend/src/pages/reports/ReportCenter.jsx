@@ -22,6 +22,7 @@ export default function ReportCenter() {
   const r = useApi(withBranch('/reports', branchId), [branchId]);
   const [q0, setQ] = useState('');
   const [cat, setCat] = useState('All');
+  const [openAreas, setOpenAreas] = useState([]);
   const [pins, setPins] = useState(() => pref.get('pins', uid));
   const [mine0, setMine] = useState(() => pref.get('mine', uid));
 
@@ -133,9 +134,20 @@ export default function ReportCenter() {
         {areas.map((a) => {
           const rs = found.filter((x) => x.area === a);
           if (!rs.length) return null;
+          // a long list is kept folded by area until it is asked for; a search or a chosen area opens what it found
+          const fold = reps.length > 12 && !q && cat === 'All'; const isOpen = !fold || openAreas.includes(a);
           return (
-            <section key={a}><div className="sec-h"><Icon name={AREA_IC[a]} size={15} /><b>{a}</b><span className="muted">{rs.length}</span></div>
-              <div className="rgrid">{rs.map(card)}</div></section>
+            <section key={a} className={fold ? 'rc-area' : ''}>
+              {fold ? (
+                <button type="button" className="rc-area-h" aria-expanded={isOpen ? 'true' : 'false'} onClick={() => setOpenAreas(isOpen ? openAreas.filter((x) => x !== a) : openAreas.concat([a]))}>
+                  <span className={`cf-c${isOpen ? ' o' : ''}`} aria-hidden="true"><Icon name="chevr" size={16} /></span>
+                  <span className="rc-area-i"><Icon name={AREA_IC[a]} size={16} /></span>
+                  <span className="rc-area-t"><b>{a}</b><small>{rs.slice(0, 3).map((x) => x.title).join(' · ')}{rs.length > 3 ? ` + ${rs.length - 3} more` : ''}</small></span>
+                  <span className="cf-n">{rs.length}</span><span className="cf-a">{isOpen ? 'Hide' : 'Show'}</span>
+                </button>
+              ) : <div className="sec-h"><Icon name={AREA_IC[a]} size={15} /><b>{a}</b><span className="muted">{rs.length}</span></div>}
+              {isOpen ? <div className="rgrid">{rs.map(card)}</div> : null}
+            </section>
           );
         })}
         {(q || cat !== 'All') && !found.length ? (

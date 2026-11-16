@@ -30,7 +30,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 | Dept | Pages | Backend |
 |------|-------|---------|
-| Management / GM | Home, Approvals, Tracker, Documents (PRNs, orders, goods receipts, challans), Financials, Projects, Progress (GM), Material, Departments, Report center, Logins and access | ✅ |
+| Management / GM | Home, Approvals, Documents (Pending — the old Tracker — and every PRN, order, goods receipt and challan), Financials, Projects, Progress (GM), Material, Departments, Report center, Logins and access | ✅ |
 | Report center | Every prototype register (44, cut by role and money kind), saved versions, PDF/Excel; Charts and trends (`/report-center/trends`) | ✅ |
 | Planning | Home, Sites, BOQs, Clients, Stores, Item master | ✅ |
 | Site | Home, PRNs, Receive deliveries, Site stock, Expenses, Send to another site, Progress (PM) | ✅ |
@@ -46,7 +46,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
-> **Note — Migrations**: 001–043 (`043_expense_two_levels.sql`: an expense is signed by the GM, then settled by Management). Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in the Tracker).
+> **Note — Migrations**: 001–043 (`043_expense_two_levels.sql`: an expense is signed by the GM, then settled by Management). Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in Documents → Pending).
 
 ---
 

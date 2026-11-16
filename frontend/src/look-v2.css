@@ -303,3 +303,19 @@ button.stat:active { transform: translateY(1px); }
 .mg-mc.wide .mg-mc-n { display: grid; gap: 18px; grid-template-columns: 1fr; }
 @media (max-width: 860px) { .mg-mc.wide { grid-template-columns: minmax(0, 1fr); } .mg-mc.wide .mg-mc-n { grid-template-columns: repeat(3, 1fr); } }
 @media (max-width: 720px) { [data-shell="v2"] .dk-p.third > .card:only-child { height: auto; } }
+
+/* ---------- Documents: Pending or All documents, one switch at the top */
+.doc-view { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.doc-view button { display: grid; gap: 2px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.doc-view button b { font-weight: 600; font-size: 15px; } .doc-view button small { color: var(--muted); font-size: 12.5px; }
+.doc-view button:hover { border-color: var(--brand); }
+.doc-view button.on { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+
+/* ---------- Report center: the long list is folded by area */
+.rc-area { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+.rc-area-h { display: grid; grid-template-columns: 20px 34px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; width: 100%; padding: 12px 16px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.rc-area-h:hover, .rc-area-h:focus-visible { background: var(--sunk); outline: none; }
+.rc-area-h .cf-c.o { transform: rotate(90deg); }
+.rc-area-i { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--soft); color: var(--ink-2); }
+.rc-area-t b { display: block; font-weight: 600; font-size: 15px; } .rc-area-t small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rc-area > .rgrid { padding: 4px 16px 16px; }

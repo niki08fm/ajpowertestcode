@@ -13,19 +13,19 @@ import { useMonths, Download, TypeList, TYPES, AGE, typeName, SelProject, qs } f
  * expenses — where each one is, with whom and for how long. History keeps
  * every closed one.
  */
-export default function Tracker() {
+export default function Tracker({ lead = null, inDocs = false }) {
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
   const mo = useMonths();
   const tab = sp.get('tab') === 'closed' ? 'closed' : 'open';
   const kind = sp.get('type') || 'ALL';
   const [project, setProject] = useState('ALL');
-  const set = (o) => setSp(qs({ tab, type: kind, ...o }), { replace: true });
+  const set = (o) => setSp(qs({ view: inDocs ? 'pending' : '', tab, type: kind, ...o }), { replace: true });
   const b = mo.branchId ? `branchId=${mo.branchId}` : '';
   const r = useApi(`/mgmt/tracker?${[b, project !== 'ALL' ? `siteId=${project}` : ''].filter(Boolean).join('&')}`, [project, mo.branchId]);
-  const head = <PageHead title="Tracker" sub="Everything still open across the company — PRNs, comparisons, orders, challans, bills, expenses — where each one is, with whom and for how long. History keeps every closed one." />;
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="every open document" /></div></>;
+  const head = inDocs ? <>{/* the Documents page gives the head */}</> : <PageHead title="Tracker" sub="Everything still open across the company — PRNs, comparisons, orders, challans, bills, expenses — where each one is, with whom and for how long. History keeps every closed one." />;
+  if (r.error) return <>{head}<div className="page-body">{lead}<ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{head}<div className="page-body">{lead}<Loading what="every open document" /></div></>;
 
   const all = r.data.rows;
   const open = all.filter((x) => x.open); const hist = all.filter((x) => !x.open);
@@ -51,10 +51,11 @@ export default function Tracker() {
     <>
       {head}
       <div className="page-body">
+        {lead}
         <div className="mg-bar">
           <span className="seg" role="group" aria-label="Open or closed">
-            <button type="button" className={tab === 'open' ? 'on' : ''} onClick={() => set({ tab: 'open' })}>{`Pending · ${open.length}`}</button>
-            <button type="button" className={tab === 'closed' ? 'on' : ''} onClick={() => set({ tab: 'closed' })}>{`History · ${hist.length}`}</button>
+            <button type="button" className={tab === 'open' ? 'on' : ''} onClick={() => set({ tab: 'open' })}>{`${inDocs ? 'Open now' : 'Pending'} · ${open.length}`}</button>
+            <button type="button" className={tab === 'closed' ? 'on' : ''} onClick={() => set({ tab: 'closed' })}>{`${inDocs ? 'Closed' : 'History'} · ${hist.length}`}</button>
           </span>
           <SelProject value={project} set={setProject} sites={mo.sites} />
           <span className="sp" />

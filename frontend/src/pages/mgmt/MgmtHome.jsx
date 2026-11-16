@@ -49,16 +49,13 @@ export default function MgmtHome() {
 
   const list = mine.data.rows; const projects = ps.data.rows;
   const live = projects.filter((p) => p.live);
-  const old = Math.max(0, ...list.map((a) => a.daysWaiting));
-  const bad = projects.filter((p) => ['stopped', 'attention'].includes(p.health.tone));
   const ytd = fin.data.ytd.total;
   const money = apMoney(access.role);
   const iss = al.data?.rows || [];
 
   const cues = () => (
     <Tiles items={[
-      { label: 'To sign', value: list.length, sub: list.length ? `oldest waiting ${dW(old)}` : 'nothing waiting on you', tone: old > 2 ? 'stopped' : list.length ? 'attention' : '', go: () => nav('/approvals') },
-      { label: 'Projects needing attention', value: `${bad.length} of ${projects.length}`, sub: bad.map((p) => p.name).join(', ') || 'all on track', tone: bad.length ? 'attention' : 'done', go: () => nav('/mgmt/projects') },
+      { label: 'Billed this year', value: M(ytd.billed), sub: 'since April', go: () => nav('/mgmt/fin') },
       { label: 'Left to bill', value: M(live.reduce((a, p) => a + p.billable, 0)), sub: 'indented, not billed or in a bill', go: () => nav('/mgmt/projects') },
       { label: 'Margin this year, before labour', value: M(ytd.margin), sub: `${pct(ytd.margin, ytd.billed)}% of billed since April`, tone: ytd.margin < 0 ? 'stopped' : 'done', go: () => nav('/mgmt/fin') },
     ]} />
@@ -95,7 +92,7 @@ export default function MgmtHome() {
       {head}
       <div className="page-body">
         <Desk uid={user?.id} home="mgmt" customizing={customizing} onDone={() => setCustomizing(false)} parts={[
-          { key: 'cues', title: 'To do at a glance', render: cues },
+          { key: 'cues', title: 'Money at a glance', render: cues },
           { key: 'mine', title: 'Waiting on you', half: true, third: true, render: mineMini },
           { key: 'projects', title: 'Projects, worst first', half: true, third: true, render: projMini },
           { key: 'pending', title: 'Pending across the company', half: true, third: true, render: () => (tr.data ? <PendingCard rows={tr.data.rows} /> : <Card title="Pending across the company"><Loading what="the tracker" /></Card>) },
