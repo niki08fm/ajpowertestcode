@@ -4,6 +4,7 @@ import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast, useDialog } from '../../components/ui';
 import { Btn, Card, Banner, Chips, KV, Tag } from '../../components/proto';
+import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
 import { D, todayIso, days } from '../../lib/fmt';
 import { prnPdf } from '../../lib/docFiles';
@@ -31,6 +32,9 @@ export default function Prn() {
   const { user } = useApp();
   const r = useApi(`/indents/${id}`, [id]);
   const [view, setView] = useState('item');
+  // the project manager's own edit of a PRN waiting on them: typed quantities by BOQ line, and the lines struck out
+  const [ed, setEd] = useState(null);
+  const [busy, setBusy] = useState(false);
   if (r.error) return <div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="page-body"><Loading what="the PRN" /></div>;
   const p = r.data; const ap = p.approval;
@@ -74,6 +78,25 @@ export default function Prn() {
       : '';
     if (note === null) return;
     run(() => api.post(`/indents/${p.id}/decide`, { action, note: note || undefined }), action === 'APPROVED' ? `${p.docNo} approved.` : `${p.docNo} sent back.`);
+  };
+
+  // Edit: the lines open up on this page; a quantity can be changed and any line deleted. Nothing is saved until Save.
+  const canEdit = !!(ap?.canApprove && ap.waitingOn === 'PM' && p.status === 'SUBMITTED');
+  const startEdit = () => setEd({ q: Object.fromEntries((p.lines || []).map((l) => [l.boq_line_id, String(Number(l.qty))])), gone: [] });
+  const kept = ed ? (p.lines || []).filter((l) => !ed.gone.includes(l.boq_line_id)) : [];
+  const badQty = kept.some((l) => !(Number(ed?.q[l.boq_line_id]) > 0));
+  const changed = ed ? ed.gone.length > 0 || (p.lines || []).some((l) => Number(ed.q[l.boq_line_id]) !== Number(l.qty)) : false;
+  const saveEdit = async (approve) => {
+    setBusy(true);
+    try {
+      if (changed) {
+        await api.put(`/indents/${p.id}`, { lines: kept.map((l) => ({ boqLineId: l.boq_line_id, qty: Number(ed.q[l.boq_line_id]), ...(l.make_id ? { makeId: Number(l.make_id) } : {}) })) });
+      }
+      if (approve) await api.post(`/indents/${p.id}/decide`, { action: 'APPROVED' });
+      toast(`${p.docNo} ${changed ? 'changed' : ''}${changed && approve ? ' and ' : ''}${approve ? 'approved' : ''}${!changed && !approve ? 'left as it was' : ''}.`, 'ok');
+      setEd(null); r.reload();
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
   };
 
   const flow = FLOW;
@@ -122,8 +145,8 @@ export default function Prn() {
             {mine && p.status === 'DRAFT' ? <Btn kind="bad" onClick={discard}>Delete draft</Btn> : null}
             {mine ? <Btn icon="edit" onClick={() => nav(`/indents/${p.id}/edit`)}>Change</Btn> : null}
             {mine ? <Btn kind="pri" onClick={submit}>Send for approval</Btn> : null}
-            {ap?.canApprove && ap.waitingOn === 'PM' && p.status === 'SUBMITTED' ? <Btn icon="edit" onClick={() => nav(`/indents/${p.id}/edit`)}>Change quantities</Btn> : null}
-            {ap?.canApprove ? <><Btn onClick={() => decide('RETURNED')}>Send back</Btn><Btn kind="pri" onClick={() => decide('APPROVED')}>Approve</Btn></> : null}
+            {canEdit && !ed ? <Btn icon="edit" onClick={startEdit}>Edit</Btn> : null}
+            {ap?.canApprove && !ed ? <><Btn onClick={() => decide('RETURNED')}>Send back</Btn><Btn kind="pri" onClick={() => decide('APPROVED')}>Approve</Btn></> : null}
           </div>
         </div>
         <Banner tone={next.tone}><b>{next.now}.</b> {next.quote ? <>“{next.quote}” </> : null}{next.then}</Banner>
@@ -148,6 +171,40 @@ export default function Prn() {
             <DataTable tools={false} minw={1100} rows={itemRows}
               cols={[{ k: 'c', label: 'Item code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'sub' }, { k: 'u', label: 'Unit' }, { k: 'q', label: 'Asked for', al: 'r' }, { k: 'b', label: 'BOQ lines' },
                 { k: 'left', label: 'Pending', al: 'r' }].concat(flow.map(([k, l]) => ({ k, label: l, al: 'r' })))} />
+          ) : ed ? (
+            <>
+              <div className="tw"><table className="t prn-ed">
+                <thead><tr><th>Sl no</th><th>Item</th><th>Unit</th><th className="r">Estimate</th><th className="r">Asked by the site</th><th className="r">Quantity</th><th /></tr></thead>
+                <tbody>{(p.lines || []).map((l) => {
+                  const gone = ed.gone.includes(l.boq_line_id); const v = ed.q[l.boq_line_id];
+                  return (
+                    <tr key={l.boq_line_id} className={gone ? 'gone' : ''}>
+                      <td data-l="Sl no">{l.sno}</td>
+                      <td data-l="Item"><span className="cell2"><b>{l.item_name}</b><small>{`${l.item_code}${l.make_name ? ` · ${l.make_name}` : ''}`}</small></span></td>
+                      <td data-l="Unit">{l.uom}</td>
+                      <td className="r" data-l="Estimate">{Number(l.is_ra) ? 'RA' : num(l.effective_est)}</td>
+                      <td className="r" data-l="Asked by the site">{num(l.qty)}</td>
+                      <td className="r" data-l="Quantity">{gone ? <span className="muted">Deleted</span> : (
+                        <input className={`inp num${!(Number(v) > 0) ? ' err' : ''}`} inputMode="decimal" aria-label={`Quantity of ${l.item_name}`} value={v}
+                          onChange={(e) => setEd({ ...ed, q: { ...ed.q, [l.boq_line_id]: e.target.value.replace(/[^0-9.]/g, '') } })} />
+                      )}</td>
+                      <td className="r">{gone
+                        ? <button type="button" className="btn sm" onClick={() => setEd({ ...ed, gone: ed.gone.filter((k) => k !== l.boq_line_id) })}>Put back</button>
+                        : <button type="button" className="btn sm bad-o" aria-label={`Delete ${l.item_name} from this PRN`} disabled={kept.length <= 1} title={kept.length <= 1 ? 'A PRN needs at least one line — send it back instead' : 'Delete this line'}
+                          onClick={() => setEd({ ...ed, gone: ed.gone.concat([l.boq_line_id]) })}><Icon name="trash" size={14} />Delete</button>}</td>
+                    </tr>
+                  );
+                })}</tbody>
+              </table></div>
+              <div className="prn-ed-f">
+                <span className="muted">{changed ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : 'Change a quantity or delete a line.'}</span>
+                <button type="button" className="btn link" onClick={() => nav(`/indents/${p.id}/edit`)}>Add a line from the BOQ</button>
+                <span className="sp" style={{ flex: 1 }} />
+                <Btn disabled={busy} onClick={() => setEd(null)}>Cancel</Btn>
+                <Btn disabled={busy || badQty || !changed} onClick={() => saveEdit(false)}>Save changes</Btn>
+                <Btn kind="pri" disabled={busy || badQty} onClick={() => saveEdit(true)}>{changed ? 'Save and approve' : 'Approve'}</Btn>
+              </div>
+            </>
           ) : (
             <DataTable tools={false} rows={rawRows}
               cols={[{ k: 'sn', label: 'Sl no' }, { k: 'n', label: 'Item', sub: 'c' }, { k: 'u', label: 'Unit' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'q', label: 'This PRN', al: 'r' }, { k: 'f', label: 'Against estimate', kind: 'tag' }]} />
