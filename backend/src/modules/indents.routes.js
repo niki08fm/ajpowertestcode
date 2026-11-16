@@ -113,7 +113,7 @@ const linesSchema = z.array(z.object({
  * estimate, and whether the policy permits it. One rule, used by the
  * dry run and by the save, so the screen cannot disagree with the API.
  */
-async function evaluate(conn, boq, lines) {
+async function evaluate(conn, boq, lines, own = null) {
   const out = [];
   for (const l of lines) {
     const st = await one(
@@ -135,7 +135,11 @@ async function evaluate(conn, boq, lines) {
         `SELECT 1 AS ok FROM item_makes WHERE item_id = ? AND make_id = ?`, [st.item_id, l.makeId], conn);
       if (!okMake) throw badRequest(`That make is not approved for ${st.item_code}`);
     }
-    const free = Number(st.balance);              // drafts already excluded
+    // drafts already excluded. `own` is what this very PRN already holds on
+    // the line (a PRN changed by its approver is still holding it), so
+    // changing a quantity is not counted against itself
+    const mine = Number(own?.[l.boqLineId] || 0);
+    const free = Number(st.balance) + mine;
     // RA, rate only: no quantity was agreed, so nothing on it is past
     // an estimate — unless the BOQ is a hard stop, where the rule is
     // the same as on any other line
@@ -153,7 +157,7 @@ async function evaluate(conn, boq, lines) {
         );
       }
       if (st.ceiling_qty !== null) {
-        const room = round3(Number(st.ceiling_qty) - Number(st.committed_qty));
+        const room = round3(Number(st.ceiling_qty) - Number(st.committed_qty) + mine);
         if (l.qty > room) {
           throw conflict(
             `${st.item_code} — ${st.item_name}: ${boq.over_pct}% over the estimate is the ceiling, ` +
@@ -179,11 +183,11 @@ const severityOf = (boq, overCount) =>
 
 /** Dry run, so the screen can warn before anything is committed. */
 router.post('/evaluate',
-  validate(z.object({ boqId: z.coerce.number().int().positive(), lines: linesSchema })),
+  validate(z.object({ boqId: z.coerce.number().int().positive(), lines: linesSchema, indentId: z.coerce.number().int().positive().optional() })),
   wrap(async (req, res) => {
     const boq = await one(`SELECT * FROM boqs WHERE id = ? AND status = 'LOCKED'`, [req.body.boqId]);
     if (!boq) throw notFound('No such BOQ');
-    const priced = await evaluate(null, boq, req.body.lines);
+    const priced = await evaluate(null, boq, req.body.lines, req.body.indentId ? await holding(req.body.indentId) : null);
     const over = priced.filter((l) => l.overQty > 0);
     res.json({
       lines: priced,
@@ -253,19 +257,48 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
   })
 );
 
-/** Edit the cart. Only while it is still one. */
+/** What a PRN that is with its approvers already holds on each BOQ line. */
+async function holding(indentId, conn) {
+  const rows = await many(
+    `SELECT il.boq_line_id, il.qty FROM indent_lines il JOIN indents i ON i.id = il.indent_id
+      WHERE il.indent_id = ? AND i.status = 'SUBMITTED'`, [indentId], conn);
+  const own = {};
+  for (const x of rows) own[x.boq_line_id] = round3(Number(own[x.boq_line_id] || 0) + Number(x.qty));
+  return own;
+}
+
+/**
+ * Edit the cart, while it is still one — or, once it is sent, by the
+ * project manager it is waiting on, who may correct it and then approve
+ * it. That change is written into the PRN's history, line by line, so the
+ * site sees what was approved is not what it asked for.
+ */
 // every field optional: an edit may be only the lines, or only a date
 const indentPatch = indentBody.partial();
 router.put('/:id', validate(indentPatch), wrap(async (req, res) => {
   const ind = await one(`SELECT * FROM indents WHERE id = ?`, [req.params.id]);
   if (!ind) throw notFound('No such PRN');
-  if (!EDITABLE.includes(ind.status)) {
+  const byApprover = ind.status === 'SUBMITTED';
+  if (byApprover) {
+    const t = await chain.trail('PRN', ind.id, req.user?.id);
+    if (!(t.canApprove && t.waitingOn === 'PM')) {
+      throw conflict('This PRN is with its approvers — only the project manager it is waiting on can change it, or the site after it is sent back');
+    }
+  } else if (!EDITABLE.includes(ind.status)) {
     throw conflict('This PRN is with its approvers — it can be changed only after it is sent back');
   }
   const boq = await one(`SELECT * FROM boqs WHERE id = ?`, [ind.boq_id]);
   await tx(async (conn) => {
+    let changes = [];
     if (req.body.lines) {
-      const priced = await evaluate(conn, boq, req.body.lines);
+      const before = await many(
+        `SELECT il.boq_line_id, il.qty, it.code FROM indent_lines il JOIN items it ON it.id = il.item_id WHERE il.indent_id = ?`, [ind.id], conn);
+      const priced = await evaluate(conn, boq, req.body.lines, byApprover ? await holding(ind.id, conn) : null);
+      const was = Object.fromEntries(before.map((x) => [x.boq_line_id, x]));
+      const now = Object.fromEntries(priced.map((x) => [x.boqLineId, x]));
+      changes = priced.filter((x) => !was[x.boqLineId]).map((x) => `added ${x.itemCode} ${round3(x.qty)}`)
+        .concat(priced.filter((x) => was[x.boqLineId] && round3(Number(was[x.boqLineId].qty)) !== round3(x.qty)).map((x) => `${x.itemCode} ${round3(Number(was[x.boqLineId].qty))} → ${round3(x.qty)}`))
+        .concat(before.filter((x) => !now[x.boq_line_id]).map((x) => `removed ${x.code} ${round3(Number(x.qty))}`));
       await run(`DELETE FROM indent_lines WHERE indent_id = ?`, [ind.id], conn);
       for (const l of priced) {
         await run(
@@ -279,9 +312,15 @@ router.put('/:id', validate(indentPatch), wrap(async (req, res) => {
       `UPDATE indents SET indent_date = COALESCE(?, indent_date), needed_by = COALESCE(?, needed_by) WHERE id = ?`,
       [req.body.indentDate ?? null, req.body.neededBy ?? null, ind.id], conn
     );
-    await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Draft updated', user: req.user });
+    if (byApprover) {
+      const note = (changes.length ? changes.join('; ') : 'needed-by date changed').slice(0, 500);
+      await run(`INSERT INTO indent_events (indent_id, action, user_id, note) VALUES (?, 'EDITED', ?, ?)`, [ind.id, req.user?.id || null, note], conn);
+      await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Changed by the project manager before approval', detail: note, user: req.user });
+    } else {
+      await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Draft updated', user: req.user });
+    }
   });
-  res.json({ ok: true });
+  res.json({ ok: true, byApprover });
 }));
 
 /** Cart -> queue. This is the moment it starts holding quantity. */

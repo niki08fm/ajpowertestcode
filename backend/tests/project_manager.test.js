@@ -129,6 +129,26 @@ describe('the project manager', () => {
     assert.equal((await as(ANIL)(`/indents/${S.prn}`)).body.status, 'SUBMITTED', 'nothing moved');
   });
 
+  test('the project manager can correct it before approving; nobody else can', async (t) => {
+    if (!live) return t.skip('no database');
+    const cur = (await as(PM)(`/indents/${S.prn}`)).body;
+    const l0 = cur.lines[0]; const half = Math.max(1, Math.floor(Number(l0.qty) / 2));
+    const lines = [{ boqLineId: l0.boq_line_id, qty: half }];
+    for (const who of [RAVI, ANIL, DEEPAK]) {
+      const no = await as(who)(`/indents/${S.prn}`, { method: 'PUT', body: { lines } });
+      assert.ok([403, 409].includes(no.status), `user ${who} cannot change a PRN that is with the project manager (${no.status})`);
+    }
+    const ok = await as(PM)(`/indents/${S.prn}`, { method: 'PUT', body: { lines } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const after = (await as(PM)(`/indents/${S.prn}`)).body;
+    assert.equal(after.status, 'SUBMITTED', 'still waiting for the signature');
+    assert.equal(Number(after.lines.find((x) => x.boq_line_id === l0.boq_line_id).qty), half);
+    const ev = after.events.find((e) => e.action === 'EDITED');
+    assert.ok(ev && /→/.test(ev.note), 'the change is in its history, old and new');
+    // the same quantity again is not counted against itself
+    assert.equal((await as(PM)(`/indents/${S.prn}`, { method: 'PUT', body: { lines: [{ boqLineId: l0.boq_line_id, qty: Number(l0.qty) }] } })).status, 200);
+  });
+
   test('the project manager\'s approval is the only one it needs', async (t) => {
     if (!live) return t.skip('no database');
     const r = await as(PM)(`/indents/${S.prn}/decide`, { method: 'POST', body: { action: 'APPROVED' } });

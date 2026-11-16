@@ -105,7 +105,9 @@ export default function PrnForm() {
   const body = (x) => <>{head}<div className="page-body">{x}</div></>;
 
   if (ex.error) return body(<ErrorNote error={ex.error} onRetry={ex.reload} />);
-  if (id && ex.data && !['DRAFT', 'RETURNED'].includes(ex.data.status)) return body(<Banner tone="info">{`${ex.data.docNo} has been sent, so it cannot be changed here.`}</Banner>);
+  // the project manager a sent PRN is waiting on may correct it, then approve it
+  const byPm = !!(id && ex.data && ex.data.status === 'SUBMITTED' && ex.data.approval?.canApprove && ex.data.approval.waitingOn === 'PM');
+  if (id && ex.data && !byPm && !['DRAFT', 'RETURNED'].includes(ex.data.status)) return body(<Banner tone="info">{`${ex.data.docNo} has been sent, so it cannot be changed here.`}</Banner>);
   if (!id && !ready.length) return body(<Banner tone="warn">No site of yours has an approved, locked BOQ yet, and a PRN is always raised against one. Planning prepares it; the GM and Management approve it.</Banner>);
 
   // before a new PRN: finish a draft, or be sure another PRN is wanted
@@ -140,7 +142,13 @@ export default function PrnForm() {
   if (!f || sh.error) return body(sh.error ? <ErrorNote error={sh.error} onRetry={sh.reload} /> : <Loading what="the BOQ" />);
   if (!sh.data) return body(<Loading what="the BOQ" />);
 
-  const S = sh.data; const pol = S.policy; const stop = !pol.overAllow;
+  // a PRN that is with its approver already holds its quantities on the BOQ: take them off, so a line is not counted against itself
+  const held = {}; const heldItem = {};
+  if (byPm) (ex.data.lines || []).forEach((l) => { held[l.boq_line_id] = (held[l.boq_line_id] || 0) + Number(l.qty); heldItem[l.item_id] = (heldItem[l.item_id] || 0) + Number(l.qty); });
+  const S = !byPm ? sh.data : { ...sh.data, woLines: sh.data.woLines.map((w) => ({ ...w, items: w.items.map((c) => ({ ...c,
+    balance: Number(c.balance) + (held[c.boq_line_id] || 0), committed_qty: Number(c.committed_qty) - (held[c.boq_line_id] || 0),
+    item_indented_qty: Math.max(0, Number(c.item_indented_qty) - (heldItem[c.item_id] || 0)) })) })) };
+  const pol = S.policy; const stop = !pol.overAllow;
   const set = (o) => setF((x) => ({ ...x, ...o }));
   const items = S.woLines.flatMap((w) => w.items.map((c) => ({ w, c })));
   const rows = items.map(({ w, c }) => {
@@ -169,6 +177,14 @@ export default function PrnForm() {
     setBusy(true);
     try {
       let out;
+      if (byPm) {
+        // corrected by the project manager: saved on the PRN as it stands, and approved in the same go if asked
+        await api.put(`/indents/${id}`, { neededBy: f.need, lines });
+        if (send) await api.post(`/indents/${id}/decide`, { action: 'APPROVED' });
+        toast(`${ex.data.docNo} ${send ? 'changed and approved.' : 'changed. It is still waiting for your approval.'}`, 'ok');
+        nav(`/indents/${id}`);
+        return;
+      }
       if (id) {
         await api.put(`/indents/${id}`, { neededBy: f.need, lines });
         if (send) await api.post(`/indents/${id}/submit`, {});
@@ -210,6 +226,7 @@ export default function PrnForm() {
     <>
       {head}
       <div className="page-body">
+        {byPm ? <Banner tone="info"><b>{`${ex.data.docNo} is waiting for your approval.`}</b> Change a quantity, remove a line by clearing it, or add one. Then save, or save and approve in one go.</Banner> : null}
         {ex.data?.status === 'RETURNED' ? <Banner tone="bad"><b>Sent back:</b> {[...(ex.data.events || [])].reverse().find((e) => e.action === 'RETURNED')?.note || ''}</Banner> : null}
         <div className="form" style={{ maxWidth: '720px' }}>
           {id ? <Field label="Site"><div className="inp" style={{ display: 'flex', alignItems: 'center' }}>{S.site.name}</div></Field>
@@ -292,10 +309,10 @@ export default function PrnForm() {
           <span><b className="mono" style={{ fontSize: '18px' }}>{asked.length}</b> <span className="muted">{asked.length === 1 ? 'BOQ line asked for' : 'BOQ lines asked for'}</span></span>
           <span><b className="mono" style={{ fontSize: '18px' }}>{order.length}</b> <span className="muted">{order.length === 1 ? 'item' : 'items'}</span></span>
           <span><b className={`mono ${overRows.length ? (overRows.some((r) => r.bad) ? 'bad-t' : 'warn-t') : ''}`} style={{ fontSize: '18px' }}>{overRows.length}</b> <span className="muted">past the estimate</span></span>
-          <span className="muted" style={{ flex: 1, minWidth: '220px', fontSize: '12.5px' }}>{asked.length ? whoApproves : 'Type a quantity to continue.'}</span>
+          <span className="muted" style={{ flex: 1, minWidth: '220px', fontSize: '12.5px' }}>{byPm ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : asked.length ? whoApproves : 'Type a quantity to continue.'}</span>
           <Btn onClick={() => nav(-1)}>Cancel</Btn>
-          <Btn disabled={!asked.length || busy} onClick={() => save(false)}>Save as draft</Btn>
-          <Btn kind="pri" disabled={!asked.length || busy || overRows.some((r) => r.bad)} onClick={send}>{pm && Number(pm.id) === Number(user.id) ? 'Raise the PRN' : 'Send for approval'}</Btn>
+          <Btn disabled={!asked.length || busy || (byPm && overRows.some((r) => r.bad))} onClick={() => save(false)}>{byPm ? 'Save changes' : 'Save as draft'}</Btn>
+          <Btn kind="pri" disabled={!asked.length || busy || overRows.some((r) => r.bad)} onClick={byPm ? () => save(true) : send}>{byPm ? 'Save and approve' : pm && Number(pm.id) === Number(user.id) ? 'Raise the PRN' : 'Send for approval'}</Btn>
         </div>
       </div>
       {up ? (

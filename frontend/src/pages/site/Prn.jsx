@@ -122,6 +122,7 @@ export default function Prn() {
             {mine && p.status === 'DRAFT' ? <Btn kind="bad" onClick={discard}>Delete draft</Btn> : null}
             {mine ? <Btn icon="edit" onClick={() => nav(`/indents/${p.id}/edit`)}>Change</Btn> : null}
             {mine ? <Btn kind="pri" onClick={submit}>Send for approval</Btn> : null}
+            {ap?.canApprove && ap.waitingOn === 'PM' && p.status === 'SUBMITTED' ? <Btn icon="edit" onClick={() => nav(`/indents/${p.id}/edit`)}>Change quantities</Btn> : null}
             {ap?.canApprove ? <><Btn onClick={() => decide('RETURNED')}>Send back</Btn><Btn kind="pri" onClick={() => decide('APPROVED')}>Approve</Btn></> : null}
           </div>
         </div>
