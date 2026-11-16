@@ -278,20 +278,33 @@ export function Spine({ steps, fmt = (v) => String(Math.round(v)) }) {
 /* ------------------------------------------------------- report filters (design/prototype: DateRange, PersonPick) */
 const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };
-/** From–to dates with quick picks; used by every report that has a period. */
+/**
+ * The period of a report: everything (the default), a ready range, or your own
+ * dates. The two date boxes appear only for "Custom range", so a report that
+ * shows everything has one small control, not three.
+ */
 export function DateRange({ from = '', to = '', set }) {
-  const t0 = isoDay(new Date());
-  const quick = [['', '', 'Everything'], [`${t0.slice(0, 8)}01`, t0, 'This month'], [addDays(-6), t0, 'Last 7 days'], [addDays(-29), t0, 'Last 30 days']];
+  const now = new Date(); const t0 = isoDay(now);
+  const m0 = `${t0.slice(0, 8)}01`;
+  const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1); const lmEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+  const fy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  const quick = [['', '', 'All time'], [m0, t0, 'This month'], [isoDay(lm), isoDay(lmEnd), 'Last month'], [addDays(-29), t0, 'Last 30 days'], [`${fy}-04-01`, t0, 'This financial year']];
   const on = quick.find((q) => q[0] === from && q[1] === to);
+  const [custom, setCustom] = useState(!on);
+  const show = custom || !on;
   return (
     <span className="drange">
-      <select className={`inp tb-f ${from || to ? 'set' : ''}`} aria-label="Period" value={on ? on[2] : 'custom'}
-        onChange={(e) => { const q = quick.find((x) => x[2] === e.target.value); if (q) set(q[0], q[1]); }}>
+      <select className={`inp tb-f ${from || to ? 'set' : ''}`} aria-label="Period" value={show ? 'custom' : on[2]}
+        onChange={(e) => { const q = quick.find((x) => x[2] === e.target.value); if (q) { setCustom(false); set(q[0], q[1]); } else setCustom(true); }}>
         {quick.map((q) => <option key={q[2]} value={q[2]}>{`Period: ${q[2].toLowerCase()}`}</option>)}
-        {on ? null : <option value="custom">Period: dates below</option>}
+        <option value="custom">Period: custom range</option>
       </select>
-      <label className="dr-d"><span>From</span><input type="date" className="inp" aria-label="From" value={from} max={to || t0} onChange={(e) => set(e.target.value, to)} /></label>
-      <label className="dr-d"><span>To</span><input type="date" className="inp" aria-label="To" value={to} min={from || undefined} max={t0} onChange={(e) => set(from, e.target.value)} /></label>
+      {show ? (
+        <>
+          <label className="dr-d"><span>From</span><input type="date" className="inp" aria-label="From" value={from} max={to || t0} onChange={(e) => set(e.target.value, to)} /></label>
+          <label className="dr-d"><span>To</span><input type="date" className="inp" aria-label="To" value={to} min={from || undefined} max={t0} onChange={(e) => set(from, e.target.value)} /></label>
+        </>
+      ) : null}
     </span>
   );
 }

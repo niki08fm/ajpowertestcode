@@ -319,3 +319,26 @@ button.stat:active { transform: translateY(1px); }
 .rc-area-i { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: var(--soft); color: var(--ink-2); }
 .rc-area-t b { display: block; font-weight: 600; font-size: 15px; } .rc-area-t small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-area > .rgrid { padding: 4px 16px 16px; }
+
+/* ---------- a report's bar: site and period first, then every line or consolidated */
+.rp-cons { display: inline-flex; align-items: center; gap: 8px; }
+[data-shell="v2"] .fbar .drange { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+[data-shell="v2"] tr.grp > td { background: var(--sunk); font-weight: 600; }
+
+/* ---------- Report center: every report by name, under its subject */
+.rx { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+.rx-a { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 14px 8px 8px; }
+.rx-h { display: flex; align-items: center; gap: 10px; padding: 0 8px 8px; } .rx-h b { font-weight: 600; font-size: 15px; }
+.rx-i { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); }
+.rx-a ul { list-style: none; margin: 0; padding: 0; }
+.rx-a li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-radius: 8px; }
+.rx-a li:hover { background: var(--sunk); }
+.rx-l { border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); text-align: left; padding: 7px 8px; cursor: pointer; border-radius: 8px; }
+.rx-l:hover, .rx-l:focus-visible { color: var(--brand); outline: none; text-decoration: underline; }
+.rx-p { border: 0; background: none; padding: 6px 8px; color: var(--line); cursor: pointer; border-radius: 8px; opacity: 0; }
+.rx-a li:hover .rx-p, .rx-p:focus-visible, .rx-p.on { opacity: 1; } .rx-p:hover { color: var(--muted); } .rx-p.on { color: var(--st-attn, #b7791f); }
+@media (hover: none) { .rx-p { opacity: 1; } }
+.rp-cons .seg { flex: none; } .rp-cons .seg button { white-space: nowrap; } .rp-cons select.inp { width: auto; min-width: 150px; flex: none; }
+[data-shell="v2"] .fbar .drange { flex-wrap: nowrap; } [data-shell="v2"] .fbar .drange input[type="date"] { width: 150px; }
+[data-shell="v2"] tr.grp > td:first-child { min-width: 180px; }
+@media (max-width: 720px) { [data-shell="v2"] .fbar .drange { flex-wrap: wrap; } }

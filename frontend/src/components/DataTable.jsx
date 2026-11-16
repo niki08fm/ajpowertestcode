@@ -72,14 +72,16 @@ function Menu({ icon, label: text, on, open, toggle, children }) {
   );
 }
 
-export default function DataTable({ cols, rows: all0 = [], tools, filters, empty, minw, init = {}, visual, onState, pick }) {
+export default function DataTable({ cols, rows: all0 = [], tools, filters, empty, minw, init = {}, visual, onState, pick, groupBy, totalsOnly }) {
   const ro = useRo();
   const all = useMemo(() => (ro ? all0.map((r) => ({ ...r, onClick: undefined })) : all0), [ro, all0]);
   const [q, setQ] = useState(init.q || '');
   const [flt, setFlt] = useState(init.flt || {});
   const [sort, setSort] = useState(init.sort || null);
   const [hidden, setHidden] = useState(init.hidden || []);
-  const [group, setGroup] = useState(init.group || '');
+  const [group0, setGroup] = useState(init.group || '');
+  // a page may set the grouping itself (a report's Consolidated view); otherwise it is the table's own Group menu
+  const group = groupBy !== undefined ? groupBy : group0;
   const [menu, setMenu] = useState('');
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState('');
@@ -173,7 +175,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
           {anyGo && <td className="chev" />}
         </tr>,
       );
-      by[k].forEach((r, i) => out.push(tr(r, i, `:${k}`)));
+      if (!totalsOnly) by[k].forEach((r, i) => out.push(tr(r, i, `:${k}`)));
     });
     out.push(
       <tr key="g:total" className="grp tot">
@@ -245,7 +247,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
               {sort && <button type="button" onClick={() => { setSort(null); setMenu(''); }}>Back to the standard order</button>}
             </Menu>
           )}
-          {gcols.length > 0 && (
+          {gcols.length > 0 && groupBy === undefined && (
             <Menu icon="list" label={group ? `By ${cols.find((c) => c.k === group)?.label}` : 'Group'} on={!!group} open={menu === 'grp'} toggle={toggle('grp')}>
               <div className="who"><b>Group rows by</b>Each group shows its count and totals</div>
               {gcols.map((c) => <button key={c.k} type="button" className={group === c.k ? 'on' : ''} onClick={() => { setGroup(c.k); setMenu(''); }}>{c.label}</button>)}

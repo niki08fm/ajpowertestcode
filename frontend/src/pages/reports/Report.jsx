@@ -43,6 +43,8 @@ function Report({ id, v, given }) {
   const [f, setF0] = useState(() => ({ ...F0, ...(saved?.f || {}), ...given }));
   const setF = (o) => setF0({ ...f, ...o });
   const [pick, setPick] = useState(null);
+  // Every line, or consolidated: one line of totals for each site (or whatever it is consolidated by)
+  const [cons, setCons] = useState('');
   // a report with an overview opens on it; the table is its detail (?face=detail opens the table)
   const [face, setFace] = useState(() => (given.project || saved || new URLSearchParams(window.location.search).get('face') === 'detail' ? 'detail' : 'overview'));
   const q = [f.project !== 'ALL' ? `siteId=${f.project}` : '', f.place !== 'ALL' ? `place=${f.place}` : '', f.from ? `from=${f.from}` : '', f.to ? `to=${f.to}` : '',
@@ -107,6 +109,11 @@ function Report({ id, v, given }) {
     pref.set('mine', uid, list.concat([x]));
     toast(replace ? `“${x.name}” updated.` : `“${x.name}” saved to My reports in the Report center.`);
   };
+  // what the rows can be consolidated by: a column of words that repeats (site first, then place, supplier, state…)
+  const cell = (x) => (Array.isArray(x) ? x[0] : x);
+  const gcols = out.rows.length < 3 ? [] : out.cols.filter((c) => c.label && !c.render && c.kind !== 'bar' && c.kind !== 'code' && c.al !== 'r').filter((c) => {
+    const n = new Set(out.rows.map((x) => cell(x[c.k])).filter(Boolean)).size; return n >= 2 && n < out.rows.length;
+  }).sort((a, c) => { const w = (z) => (/site|project/i.test(`${z.k} ${z.label}`) ? 0 : /where|place|store|supplier|branch/i.test(`${z.k} ${z.label}`) ? 1 : 2); return w(a) - w(c); });
   // a row opens its document only for a login that may open it; otherwise it is not a link
   const rows = out.rows.map((x) => (x._go && canOpen(x._go) ? { ...x, onClick: () => nav(x._go) } : x));
 
@@ -139,9 +146,9 @@ function Report({ id, v, given }) {
             ? <span className="lbl">Show</span>
             : <span className="muted" style={{ fontSize: '13px' }}>Search, filter, sort or group the rows, then save it as your own report.</span>}
           {has('project') ? (
-            <select className={`inp tb-f ${f.project !== 'ALL' ? 'set' : ''}`} value={f.project} aria-label="project"
+            <select className={`inp tb-f ${f.project !== 'ALL' ? 'set' : ''}`} value={f.project} aria-label="Site"
               onChange={(e) => setF({ project: e.target.value })}>
-              <option value="ALL">Project: all yours</option>
+              <option value="ALL">Site: all</option>
               {out.sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           ) : null}
@@ -150,6 +157,7 @@ function Report({ id, v, given }) {
               {out.options.place.map((o) => <option key={o[0]} value={o[0]}>{o[1]}</option>)}
             </select>
           ) : null}
+          {has('dates') || has('period') ? <DateRange from={f.from} to={f.to} set={(a, b) => setF({ from: a, to: b })} /> : null}
           {has('kind') && out.kinds ? (
             <select className={`inp tb-f ${f.kind !== 'ALL' ? 'set' : ''}`} value={f.kind} aria-label="kind" onChange={(e) => setF({ kind: e.target.value })}>
               {out.kinds.map((k) => <option key={k[0]} value={k[0]}>{k[1]}</option>)}
@@ -162,8 +170,20 @@ function Report({ id, v, given }) {
               {(out.options?.item || []).map((o) => <option key={o[0]} value={o[0]}>{o[1]}</option>)}
             </select>
           ) : null}
-          {has('dates') || has('period') ? <DateRange from={f.from} to={f.to} set={(a, b) => setF({ from: a, to: b })} /> : null}
           {nf ? <button type="button" className="btn link" onClick={() => setF0({ ...F0 })}>Reset</button> : null}
+          {gcols.length ? (
+            <span className="rp-cons">
+              <span className="seg" role="group" aria-label="Every line or consolidated">
+                <button type="button" className={cons ? '' : 'on'} onClick={() => setCons('')}>Every line</button>
+                <button type="button" className={cons ? 'on' : ''} onClick={() => setCons(cons || gcols[0].k)}>Consolidated</button>
+              </span>
+              {cons ? (
+                <select className="inp tb-f set" aria-label="Consolidate by" value={cons} onChange={(e) => setCons(e.target.value)}>
+                  {gcols.map((c) => <option key={c.k} value={c.k}>{`By ${String(c.label).toLowerCase()}`}</option>)}
+                </select>
+              ) : null}
+            </span>
+          ) : null}
           <span className="sp" style={{ flex: 1 }} />
           <span className="dl-wrap">
             <Btn kind="sm" icon="down" onClick={() => setDl(!dl)}>Download</Btn>
@@ -205,7 +225,7 @@ function Report({ id, v, given }) {
           );
         })() : null}
         <Card flush foot={out.foot}>
-          <DataTable key={v || 'std'} cols={rows.some((x) => x._dc) ? out.cols.concat([{ k: 'x', label: '', render: (x) => (x._dc ? <DcPapers id={x._dc} /> : null) }]) : out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
+          <DataTable key={`${v || 'std'}:${cons}`} groupBy={cons || undefined} totalsOnly={!!cons} cols={rows.some((x) => x._dc) ? out.cols.concat([{ k: 'x', label: '', render: (x) => (x._dc ? <DcPapers id={x._dc} /> : null) }]) : out.cols} rows={rows} tools={out.rows.length > 1} visual={!out.plain && out.rows.length > 3} pick={pick}
             init={saved ? saved.table : undefined} onState={(st) => { tbl.current = st; }}
             minw={Math.max(560, out.cols.length * 110)} empty="Nothing to show for these filters." />
         </Card>
