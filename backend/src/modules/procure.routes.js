@@ -730,7 +730,17 @@ router.get('/orders/:key', wrap(async (req, res) => {
     `SELECT sp.name, sp.gstin, sp.address, cs.credit_days, cs.delivery_days, cs.discount_pct
        FROM suppliers sp LEFT JOIN comparisons c ON c.id = ? LEFT JOIN comparison_suppliers cs ON cs.comparison_id = c.id AND cs.supplier_id = sp.id
       WHERE sp.id = COALESCE(?, c.chosen_supplier_id)`, [o.cmp?.id || 0, o.supplierId || null]) : null;
-  res.json({ ...o, supplierInfo: sup, history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
+  // the PRNs this order supplies, with how much of each is on it and how far each PRN has got
+  const prns = o.pos.length ? await many(
+    `SELECT i.id, i.doc_no, s.name AS site, u.name AS by_name, i.indent_date, i.needed_by, SUM(pli.qty) AS on_order,
+            vp.indented_qty, vp.at_site_qty, vp.stage
+       FROM po_line_indents pli JOIN purchase_order_lines pl ON pl.id = pli.po_line_id
+       JOIN indents i ON i.id = pli.indent_id JOIN sites s ON s.id = i.site_id LEFT JOIN users u ON u.id = i.raised_by
+       LEFT JOIN v_indent_pipeline vp ON vp.indent_id = i.id
+      WHERE pl.po_id IN (?) GROUP BY i.id ORDER BY i.needed_by IS NULL, i.needed_by, i.doc_no`, [o.pos.map((p) => p.id)]) : [];
+  res.json({ ...o, supplierInfo: sup, prns: prns.map((x) => ({ id: x.id, docNo: x.doc_no, site: x.site, by: x.by_name, raised: iso(x.indent_date), need: iso(x.needed_by),
+    onOrder: Number(x.on_order), asked: Number(x.indented_qty) || 0, atSite: Number(x.at_site_qty) || 0, stage: x.stage })),
+    history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
 }));
 
 /* ============================================================ suppliers */

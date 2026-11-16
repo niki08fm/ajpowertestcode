@@ -365,3 +365,38 @@ table.prn-ed tr.gone td { background: var(--sunk); } table.prn-ed tr.gone td:nth
 .btn.bad-o { color: var(--red); } .btn.bad-o:hover:not(:disabled) { border-color: var(--red); background: color-mix(in srgb, var(--red) 6%, #fff); }
 .prn-ed-f { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--sunk); font-size: 13px; }
 .prn-ed-b { display: flex; gap: 8px; margin-left: auto; flex-wrap: nowrap; }
+
+/* ---------- a document page: facts in one ruled line, its steps, its lines, then Additional details in tabs */
+.dtop { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.dtop-f { display: flex; flex-wrap: wrap; }
+.dtop-f > div { padding: 12px 22px; border-right: 1px solid var(--line-2); min-width: 0; }
+.dtop-f > div:last-child { border-right: 0; }
+.dtop-f small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 1px; }
+.dtop-f b { font-weight: 600; font-size: 14px; }
+.dtop-f span.muted { font-size: 13px; }
+.dtop-s { list-style: none; margin: 0; padding: 12px 22px; display: flex; gap: 0; border-top: 1px solid var(--line-2); }
+.dtop-s li { flex: 1 1 0; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 13px; }
+.dtop-s li:not(:last-child)::after { content: ''; flex: 1 1 auto; min-width: 12px; height: 2px; background: var(--line); margin: 0 10px; }
+.dtop-s li.done:not(:last-child)::after { background: var(--brand); }
+.dtop-s li > i { flex: none; width: 22px; height: 22px; border-radius: 99px; border: 2px solid var(--line); display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; background: #fff; }
+.dtop-s li.done > i { background: var(--brand); border-color: var(--brand); color: #fff; }
+.dtop-s li.now > i { border-color: var(--brand); color: var(--brand); }
+.dtop-s li.bad > i { border-color: var(--red); color: var(--red); }
+.dtop-s li > span { min-width: 0; white-space: nowrap; }
+.dtop-s li b { font-weight: 500; color: var(--ink-2); } .dtop-s li.done b, .dtop-s li.now b { color: var(--ink); } .dtop-s li.now b { font-weight: 600; }
+.dtop-s li small { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.mtabs-h { padding: 14px 18px 0; font-weight: 600; font-size: 15px; }
+.mtabs-t { display: flex; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.mtabs-t button { display: inline-flex; align-items: center; gap: 7px; padding: 11px 10px; border: 0; border-bottom: 2px solid transparent; background: none; font: inherit; font-size: 14px; font-weight: 500; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.mtabs-t button:hover { color: var(--ink); }
+.mtabs-t button.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.mtabs-t .n { min-width: 20px; padding: 0 7px; border-radius: 99px; background: var(--soft); color: var(--ink-2); font-size: 11.5px; font-weight: 600; text-align: center; }
+.mtabs-t button.on .n { background: var(--brand-soft); color: var(--brand); }
+.mtabs-b .chain { margin: 0; }
+.mtabs-b > .pad { padding: 14px 18px; }
+.mt-sub { padding: 12px 18px 4px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.mt-empty { padding: 18px; color: var(--muted); font-size: 13.5px; }
+@media (max-width: 860px) {
+  .dtop-f > div { flex: 1 1 45%; border-bottom: 1px solid var(--line-2); }
+  .dtop-s { flex-direction: column; gap: 10px; } .dtop-s li:not(:last-child)::after { display: none; }
+}

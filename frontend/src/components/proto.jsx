@@ -127,6 +127,48 @@ export const KV = ({ items }) => (
   </div>
 );
 
+/**
+ * A document's head: its facts in one ruled line, and the steps it goes
+ * through. `items` are [label, value, sub]; `steps` are { label, sub, cls }
+ * with cls done | now | bad.
+ */
+export const DocTop = ({ items, steps }) => (
+  <section className="dtop">
+    <div className="dtop-f">{items.filter(Boolean).map((x, i) => (
+      <div key={i}><small>{x[0]}</small><b>{x[1]}</b>{x[2] ? <span className="muted">{` · ${x[2]}`}</span> : null}</div>
+    ))}</div>
+    {steps && steps.length ? (
+      <ol className="dtop-s">{steps.map((s, i) => (
+        <li key={s.label} className={s.cls || ''}><i aria-hidden="true">{s.cls === 'done' ? <Icon name="check" size={12} /> : s.cls === 'bad' ? '!' : i + 1}</i>
+          <span><b>{s.label}</b>{s.sub && s.sub !== '—' ? <small>{s.sub}</small> : null}</span></li>
+      ))}</ol>
+    ) : null}
+  </section>
+);
+
+/**
+ * Everything about a document that is not its lines, in one box: one tab
+ * at a time, each with its count. `tabs` are { k, label, n, body }; a
+ * falsy tab is left out.
+ */
+export function MoreTabs({ tabs, title = 'Additional details', start }) {
+  const list = tabs.filter(Boolean);
+  const [on, setOn] = useState(start && list.some((t) => t.k === start) ? start : list[0]?.k);
+  if (!list.length) return null;
+  const cur = list.find((t) => t.k === on) || list[0];
+  return (
+    <section className="card mtabs">
+      <div className="mtabs-h">{title}</div>
+      <div className="mtabs-t" role="tablist">{list.map((t) => (
+        <button key={t.k} type="button" role="tab" aria-selected={cur.k === t.k ? 'true' : 'false'} className={cur.k === t.k ? 'on' : ''} onClick={() => setOn(t.k)}>
+          {t.label}{t.n != null ? <span className="n">{t.n}</span> : null}
+        </button>
+      ))}</div>
+      <div className="mtabs-b" role="tabpanel">{cur.body}</div>
+    </section>
+  );
+}
+
 export const Legend = ({ items }) => (
   <div className="legend">{items.map((l, i) => <span key={i}><i className={l[0]} />{l[1]}</span>)}</div>
 );

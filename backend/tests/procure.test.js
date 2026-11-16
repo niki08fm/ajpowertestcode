@@ -210,6 +210,9 @@ describe('procurement', () => {
     assert.equal(o.stage, 'order');
     const d = await call(U.buyer)(`/procure/orders/C${S.cmp}`);
     assert.equal(d.status, 200);
+    // the PRNs it supplies, each with how much of it is on this order
+    assert.ok(Array.isArray(d.body.prns) && d.body.prns.length >= 1, 'the order lists its PRNs');
+    for (const x of d.body.prns) assert.ok(x.docNo && x.onOrder > 0, 'each PRN has its number and its quantity on this order');
     // its history: oldest first, and the last line says what it waits for
     const h = d.body.history;
     assert.ok(h.length >= 2, 'the order has a history');

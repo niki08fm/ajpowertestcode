@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast, useDialog } from '../../components/ui';
-import { Btn, Card, Chips, Empty, Tag, KV, Avatar, useFold } from '../../components/proto';
+import { Btn, Card, Chips, Empty, Tag, Avatar, useFold, DocTop, MoreTabs } from '../../components/proto';
+import { prnStage } from '../../vocab';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { D, M, inr, todayIso, num } from '../../lib/fmt';
@@ -180,9 +181,6 @@ export default function Orders() {
 }
 
 /** One order in full (design/prototype: SCR.Po): each location, every item and every delivery. */
-const TL_ICON = { sent: 'send', ok: 'check', back: 'undo', in: 'truck', next: 'clock', done: 'check' };
-const when = (at) => { const d = new Date(at); return String(at).length <= 10 ? D(at) : `${D(todayIsoOf(d))} · ${d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}`; };
-const todayIsoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function OrderDetail() {
   const { key } = useParams();
@@ -206,8 +204,9 @@ export function OrderDetail() {
       {head(o)}
       <div className="page-body">
         <div className="gap"><Tag tone={o.tag[1]}>{o.tag[0]}</Tag><span className="sp" style={{ flex: 1 }} /><Btn kind="sm" icon="eye" onClick={() => setPaper(true)}>Purchase order document</Btn><DocMenu label="Download status" items={docs(o)} /></div>
-        <KV items={[['Supplier', o.supplier], ['Placed', D(o.date, true), `by ${o.pos[0]?.by || '—'}`], ['Expected', D(o.expected, true), o.late ? `${o.late} days late` : ''],
-          ['Value incl. GST', inr(o.value), `basic ${inr(basic)}`], ['Received', `${o.pct}%`, plural(o.pos.length, 'location')]]} />
+        <DocTop items={[['Supplier', o.supplier], ['Delivers to', o.pos.map((p) => p.place).join(', ')], ['Placed', D(o.date), o.pos[0]?.by || ''],
+          ['Due', D(o.expected), o.late ? `${o.late} days late` : ''], ['Value incl. GST', inr(o.value), `basic ${inr(basic)}`]]}
+          steps={(o.steps || []).map((x) => ({ label: x.l, sub: x.st === 'done' ? D(x.at) : x.who || '', cls: x.st === 'done' ? 'done' : x.st === 'now' ? 'now' : x.st === 'back' ? 'bad' : '' }))} />
         {o.pos.length > 1 ? (
         <Card title="Received by location" sub="Click a location to see only its items. Click it again for all.">
           <div className="cards">{o.pos.map((p, i) => { const l = locOf(p); const on = sel === i; return (
@@ -221,25 +220,14 @@ export function OrderDetail() {
         <Card title={sel < 0 ? 'All items on this order' : `Items for ${o.pos[sel].place}`} flush>
           <DataTable minw={620} cols={[{ k: 'i', label: 'Item', sub: 'at' }, { k: 'o', label: 'Ordered', al: 'r' }, { k: 'r', label: 'Received', al: 'r' }, { k: 'd', label: 'To receive', al: 'r' }, { k: 'b', label: '', kind: 'bar' }]} rows={itemRows} />
         </Card>
-        <div className="row">
-          <Card fold="closed" count={o.grns.length} title="Deliveries received" sub={o.grns.length ? `Last: ${o.grns[o.grns.length - 1].docNo} · ${D(o.grns[o.grns.length - 1].date)}` : 'Nothing received yet'} flush>
-            <DataTable minw={560} empty="Nothing received yet." cols={[{ k: 'doc', label: 'GRN', kind: 'code' }, { k: 'date', label: 'Date' }, { k: 'at', label: 'Where' }, { k: 'what', label: 'What came' }, { k: 'by', label: 'By' }]}
-              rows={o.grns.slice().reverse().map((g) => ({ doc: g.docNo, date: D(g.date), at: g.place, what: g.what, by: g.by || '—', _key: g.id }))} />
-          </Card>
-          <Card fold="closed" count={(o.history || []).filter((h) => h.at).length} title="History" sub={`Now: ${o.who}`}>
-            <ol className="tl">{(o.history || []).map((h, i) => (
-              <li key={i} className={`tl-r k-${h.kind}`}>
-                <i aria-hidden="true"><Icon name={TL_ICON[h.kind] || 'clock'} size={14} /></i>
-                <div className="tl-b">
-                  <div className="tl-h"><b>{h.title}</b>{h.at ? <time>{when(h.at)}</time> : null}</div>
-                  {h.sub ? <small>{h.go ? <button type="button" className="tl-go" onClick={() => nav(h.go)}>{h.sub}</button> : h.sub}</small> : null}
-                  {h.by ? <small>{`by ${h.by}`}</small> : null}
-                  {h.note ? <p className="tl-n">{`“${h.note}”`}</p> : null}
-                </div>
-              </li>
-            ))}</ol>
-          </Card>
-        </div>
+        <MoreTabs key={o.key} tabs={[
+          { k: 'prn', label: 'PRNs', n: (o.prns || []).length, body: (
+            <DataTable tools={false} empty="This order is not for any PRN: it was bought for the store's own stock."
+              rows={(o.prns || []).map((x) => { const pc = x.asked ? Math.round((Math.min(x.atSite, x.asked) / x.asked) * 100) : 0; const st = prnStage(x.stage); return {
+                doc: x.docNo, site: x.site, by: x.by ? `${x.by} · ${D(x.raised)}` : D(x.raised), need: x.need ? D(x.need) : '—', on: num(x.onOrder), got: [pc, `${pc}% at site`], st: [st.label, st.tone], _key: x.id, onClick: () => nav(`/indents/${x.id}`) }; })}
+              cols={[{ k: 'doc', label: 'PRN', kind: 'code' }, { k: 'site', label: 'Site' }, { k: 'by', label: 'Raised by' }, { k: 'need', label: 'Needed by' }, { k: 'on', label: 'On this order', al: 'r' }, { k: 'got', label: 'Received at site', kind: 'bar' }, { k: 'st', label: 'PRN state', kind: 'tag' }]} />
+          ) },
+        ]} />
       </div>
       {paper ? <PoPaper o={o} onClose={() => setPaper(false)} /> : null}
     </>

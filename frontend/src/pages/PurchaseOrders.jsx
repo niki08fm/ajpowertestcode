@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, qty, money, dmy, canWrite, plural } from '../api';
 import {
-  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code,
+  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, useToast, Code,
   Status, DocHead, NextStep,
 } from '../components/ui';
 import { Icon } from '../components/icons';
-import { poStage, eventWord, eventTone, withWhom } from '../vocab';
+import { poStage, withWhom } from '../vocab';
 import { ReceiveGrn } from './Grns';
 import { DocMenu } from './store/common';
+import { DocTop, MoreTabs } from '../components/proto';
 import { useStatusDocs } from './procure/Orders';
 import { useApp } from '../App';
 
@@ -73,6 +74,8 @@ export function PurchaseOrderDetail() {
   const docs = useStatusDocs(toast);
   const role = useApp().access?.role;
   const seesMoney = ['Management', 'General Manager', 'Procurement'].includes(role);
+  // site screens show quantities only
+  const noMoney = ['Site', 'Project Manager'].includes(role);
 
   if (loading && !data) return <Loading what="the purchase order" />;
   if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
@@ -111,8 +114,6 @@ export function PurchaseOrderDetail() {
         back={<button type="button" className="btn sm ghost" style={{ marginLeft: -8 }} onClick={() => nav('/purchase-orders')}><Icon name="arrowLeft" size={14} />Purchase orders</button>}
         docNo={<Code>{data.doc_no}</Code>}
         status={<Status is={poStage(data.stage)} lg />}
-        meta={[<b>{data.supplier_name}</b>, `Delivered to ${data.deliver_to_name}`, `Ordered ${dmy(data.po_date)}`,
-          <>Value <b className="mono">{money(data.po_value)}</b> incl. GST</>]}
         actions={
           <>
             {seesMoney ? <DocMenu label="Download status" kind="" items={docs({ key: data.comparison_id ? `C${data.comparison_id}` : `P${data.po_id || id}`, pos: [{ docNo: data.doc_no }] })} /> : null}
@@ -136,151 +137,60 @@ export function PurchaseOrderDetail() {
         } />
 
       <div className="page-body">
+        <DocTop items={[['Supplier', data.supplier_name], ['Delivers to', data.deliver_to_name], ['Ordered', dmy(data.po_date), data.created_by_name || ''],
+          ['Due', data.expected_date ? dmy(data.expected_date) : '—'], noMoney ? null : ['Value incl. GST', money(data.po_value)]]}
+          steps={[
+            { label: 'Raised', sub: data.created_by_name || '', cls: 'done' },
+            { label: 'Approved', sub: data.decided_by_name ? `${data.decided_by_name} · ${dmy(data.decided_at)}` : '', cls: data.status === 'APPROVED' ? 'done' : data.status === 'RETURNED' ? 'bad' : 'now' },
+            { label: Number(data.received_qty) ? `Received ${Math.round((Number(data.received_qty) / Number(data.ordered_qty || 1)) * 100)}%` : 'Received', sub: `${qty(data.received_qty)} of ${qty(data.ordered_qty)}`, cls: data.status !== 'APPROVED' ? '' : Number(data.pending_qty) > 0 ? 'now' : 'done' },
+            { label: 'All received', sub: '', cls: data.status === 'APPROVED' && !(Number(data.pending_qty) > 0) ? 'done' : '' },
+          ]} />
         <NextStep {...next} />
-
-        <div className="grid2">
-          <div>
-            <Card title="Items ordered" sub="Ordered, received, and what is still to receive">
-              <div className="tw">
-                <table className="osheet">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 62 }}>Unit</th>
-                      <th className="rt">Ordered</th><th className="rt">Received</th>
-                      <th className="rt">Still to receive</th><th className="rt">Rate</th>
-                      <th className="rt">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.lines.map((l) => (
-                      <tr key={l.po_line_id}>
-                        <td><Code>{l.item_code}</Code></td>
-                        <td>{l.item_name}
-                          {l.against && <small>For <Code>{l.against}</Code></small>}</td>
-                        <td>{l.uom}</td>
-                        <td className="rt mono">{qty(l.ordered_qty)}</td>
-                        <td className="rt mono">{Number(l.received_qty) ? qty(l.received_qty) : '—'}</td>
-                        <td className="rt mono"><b>{Number(l.pending_qty) ? qty(l.pending_qty) : '—'}</b></td>
-                        <td className="rt mono">{money(l.rate)}<small>{l.gst_rate}% GST</small></td>
-                        <td className="rt mono">{money(l.total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th colSpan={7} className="rt">Order value incl. GST</th>
-                      <th className="rt mono">{money(data.po_value)}</th>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </Card>
-
-            <Card fold="closed" count={data.receipts.length} title="Deliveries received" sub="Each delivery against this order has its GRN">
-              {data.receipts.length ? (
-                <div className="tw">
-                  <table>
-                    <thead>
-                      <tr><th>GRN</th><th>Received on</th><th>Supplier's challan</th><th>Received at</th>
-                        <th className="rt">Units</th><th>Received by</th></tr>
-                    </thead>
-                    <tbody>
-                      {data.receipts.map((g) => (
-                        <tr key={g.id}>
-                          <td><Link className="linkish" to={`/grns/${g.id}`}><Code>{g.doc_no}</Code></Link>
-                            {g.status === 'DRAFT' && <small><Status tone="attention" label="Not in stock yet" /></small>}</td>
-                          <td className="mono">{dmy(g.receipt_date)}</td>
-                          <td>{g.supplier_dc ? <Code>{g.supplier_dc}</Code> : '—'}</td>
-                          <td>{g.received_at_name}</td>
-                          <td className="rt mono">{qty(g.qty)}</td>
-                          <td>{g.received_by_name || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <Empty title="Nothing has been received yet">
-                  {data.status === 'APPROVED'
-                    ? 'The order is with the supplier.'
-                    : 'The order has not gone to the supplier yet.'}
-                </Empty>
-              )}
-            </Card>
+        <Card title="Items ordered" sub="Ordered, received, and what is still to receive">
+          <div className="tw">
+            <table className="osheet">
+              <thead>
+                <tr>
+                  <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 62 }}>Unit</th>
+                  <th className="rt">Ordered</th><th className="rt">Received</th>
+                  <th className="rt">Still to receive</th>{noMoney ? null : <><th className="rt">Rate</th>
+                  <th className="rt">Amount</th></>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.lines.map((l) => (
+                  <tr key={l.po_line_id}>
+                    <td><Code>{l.item_code}</Code></td>
+                    <td>{l.item_name}
+                      {l.against && <small>For <Code>{l.against}</Code></small>}</td>
+                    <td>{l.uom}</td>
+                    <td className="rt mono">{qty(l.ordered_qty)}</td>
+                    <td className="rt mono">{Number(l.received_qty) ? qty(l.received_qty) : '—'}</td>
+                    <td className="rt mono"><b>{Number(l.pending_qty) ? qty(l.pending_qty) : '—'}</b></td>
+                    {noMoney ? null : <><td className="rt mono">{money(l.rate)}<small>{l.gst_rate}% GST</small></td>
+                    <td className="rt mono">{money(l.total)}</td></>}
+                  </tr>
+                ))}
+              </tbody>
+              {noMoney ? null : (<tfoot>
+                <tr>
+                  <th colSpan={7} className="rt">Order value incl. GST</th>
+                  <th className="rt mono">{money(data.po_value)}</th>
+                </tr>
+              </tfoot>)}
+            </table>
           </div>
-
-          <div>
-            <Card fold="closed" title="Details" sub="Supplier, payment terms, who raised and approved it">
-              <div className="pad">
-                {data.status === 'APPROVED' && (
-                  <div style={{ marginBottom: 12 }}>
-                    <Meter value={Number(data.received_qty)} max={Number(data.ordered_qty)} label="Received" />
-                    <small style={{ color: 'var(--muted)' }}>
-                      {qty(data.received_qty)} of {qty(data.ordered_qty)} received
-                    </small>
-                  </div>
-                )}
-                <table>
-                  <tbody>
-                    <tr><td style={{ color: 'var(--muted)', width: 120 }}>Supplier</td>
-                      <td><b>{data.supplier_name}</b>
-                        {data.supplier_gstin && <small><Code>{data.supplier_gstin}</Code></small>}</td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>Payment terms</td>
-                      <td>{plural(data.terms_days, 'day')}</td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>Delivered to</td>
-                      <td>{data.deliver_to_name}</td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>Expected</td>
-                      <td className="mono">{data.expected_date ? dmy(data.expected_date) : '—'}</td></tr>
-                    {data.decided_by_name && (
-                      <tr><td style={{ color: 'var(--muted)' }}>Final approval</td>
-                        <td>{data.decided_by_name}<small>{dmy(data.decided_at)}</small></td></tr>
-                    )}
-                    <tr><td style={{ color: 'var(--muted)' }}>Raised by</td>
-                      <td>{data.created_by_name || '—'}</td></tr>
-                  </tbody>
-                </table>
-                {data.notes && (
-                  <p style={{ marginTop: 12, color: 'var(--muted)', fontSize: 13 }}>Note to supplier: {data.notes}</p>
-                )}
-              </div>
-            </Card>
-
-            <Card fold="closed" count={(data.indents || []).length || undefined} title="PRNs this order supplies">
-              <div className="tw">
-                <table>
-                  <tbody>
-                    {data.indents.map((i) => (
-                      <tr key={i.id}>
-                        <td><Link className="linkish" to={`/indents/${i.id}`}><Code>{i.doc_no}</Code></Link></td>
-                        <td>{i.site_name}</td>
-                        <td className="rt mono">{i.needed_by ? <>needed by {dmy(i.needed_by)}</> : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-
-            <Card fold="closed" title="History" sub="Who sent, signed or sent it back, and when">
-              <div className="tw">
-                <table>
-                  <tbody>
-                    {data.events.map((e, n) => (
-                      <tr key={n}>
-                        <td><Status tone={eventTone(e.action)} label={eventWord(e.action)} /></td>
-                        <td>{e.user_name || '—'}<small>{dmy(e.created_at)}</small></td>
-                        <td>{e.note || ''}</td>
-                      </tr>
-                    ))}
-                    {!data.events.length && (
-                      <tr><td colSpan={3} style={{ color: 'var(--faint)' }}>Nothing yet.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          </div>
-        </div>
+        </Card>
+        <MoreTabs tabs={[
+          { k: 'prn', label: 'PRNs', n: (data.indents || []).length, body: (data.indents || []).length ? (
+            <div className="tw"><table>
+              <thead><tr><th>PRN</th><th>Site</th><th>Needed by</th></tr></thead>
+              <tbody>{data.indents.map((i) => (
+                <tr key={i.id}><td><Link className="linkish" to={`/indents/${i.id}`}><Code>{i.doc_no}</Code></Link></td><td>{i.site_name}</td><td className="mono">{i.needed_by ? dmy(i.needed_by) : '—'}</td></tr>
+              ))}</tbody>
+            </table></div>
+          ) : <div className="mt-empty">This order is not for any PRN: it was bought for the store's own stock.</div> },
+        ]} />
       </div>
 
       {sign && (

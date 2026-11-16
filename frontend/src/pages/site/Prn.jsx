@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast, useDialog } from '../../components/ui';
-import { Btn, Card, Banner, Chips, KV, Tag } from '../../components/proto';
+import { Btn, Card, Banner, Chips, Tag, DocTop, MoreTabs } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
 import { D, todayIso, days } from '../../lib/fmt';
@@ -16,7 +16,7 @@ const STAGE = {
   AT_SITE: 'At site', PART_AT_SITE: 'On the way', IN_TRANSIT: 'On the way', AT_STORE: 'At store · to dispatch', PART_RECEIVED: 'At store · to dispatch',
   ORDERED: 'Ordered', PART_ORDERED: 'Ordered', PO_WITH_GM: 'Being bought', AWAITING_PO: 'With procurement',
 };
-const FLOW = [['to_decide_qty', 'Waiting for Procurement'], ['being_bought_qty', 'Being bought'], ['at_store_qty', 'At the store'], ['in_transit_qty', 'On the road'], ['at_site_qty', 'Received']];
+const FLOW = [['to_decide_qty', 'To decide'], ['being_bought_qty', 'Being bought'], ['at_store_qty', 'At store'], ['in_transit_qty', 'On road'], ['at_site_qty', 'Received']];
 
 /**
  * One PRN (design/prototype: SCR.Prn): its approval and lateness, what
@@ -105,7 +105,7 @@ export default function Prn() {
     const lines = (p.lines || []).filter((l) => l.item_id === f.item_id);
     const over = lines.reduce((a, l) => a + (Number(l.over_qty) || 0), 0);
     const o = {
-      c: f.item_code, n: f.item_name, sub: [f.make_name, over > 0.0005 ? `${num(over)} past the estimate` : ''].filter(Boolean).join(' · '),
+      c: f.item_code, n: f.item_name, sub: [f.item_code, f.make_name, `BOQ ${lines.map((l) => l.sno).join(', ')}`, over > 0.0005 ? `${num(over)} past the estimate` : ''].filter(Boolean).join(' · '),
       u: f.uom, q: num(f.indented_qty), b: lines.map((l) => `${l.sno}-${num(l.qty)}`).join(', ') || '—',
       left: left > 0.0005 ? num(left) : '—', leftTone: left > 0.0005 ? 'warn' : '', _s_left: left, _key: i,
     };
@@ -150,8 +150,10 @@ export default function Prn() {
           </div>
         </div>
         <Banner tone={next.tone}><b>{next.now}.</b> {next.quote ? <>“{next.quote}” </> : null}{next.then}</Banner>
-        <KV items={[['Site', p.site.name], ['Against', p.boqDocNo || '—'], ['Raised by', p.raisedBy || '—', D(p.indentDate)],
-          ['Needed by', p.neededBy ? D(p.neededBy, true) : '—', late ? `${days(p.neededBy, today)} days late` : '']]} />
+        <DocTop items={[['Site', p.site.name], ['Against', p.boqDocNo || '—'], ['Raised by', p.raisedBy || '—', D(p.indentDate)],
+          ['Needed by', p.neededBy ? D(p.neededBy, true) : '—', late ? `${days(p.neededBy, today)} days late` : ''],
+          ap?.status === 'APPROVED' && ap.steps?.length ? ['Approved by', ap.steps[ap.steps.length - 1].by || '—', D(ap.steps[ap.steps.length - 1].at)] : null]}
+          steps={sent ? steps : null} />
         {over.length ? (
           <Banner tone={!p.policy?.overAllow ? 'bad' : 'warn'}>
             <b>{`${over.length} ${over.length === 1 ? 'line' : 'lines'} past the BOQ estimate — ${Math.round(p.worstOverPct * 10) / 10}% at the worst.`}</b>{' '}
@@ -164,13 +166,10 @@ export default function Prn() {
           sub={view === 'item' && p.status === 'APPROVED' ? `${itemRows.length} ${itemRows.length === 1 ? 'item' : 'items'} — the BOQ lines each was asked for on, and where it has got to`
             : `${rawRows.length} ${rawRows.length === 1 ? 'BOQ line' : 'BOQ lines'} — the PRN as the site raised it, against the estimate`}
           act={p.status === 'APPROVED' ? <Chips items={[{ label: 'By item', on: view === 'item', go: () => setView('item') }, { label: 'As raised', on: view === 'raised', go: () => setView('raised') }]} /> : null}>
-          {sent && view === 'item' ? (
-            <div className="pad"><div className="journey">{steps.map((s) => <div key={s.label} className={`jstep ${s.cls || ''}`}><b>{s.label}</b><small>{s.sub}</small></div>)}</div></div>
-          ) : null}
           {view === 'item' && p.status === 'APPROVED' ? (
-            <DataTable tools={false} minw={1100} rows={itemRows}
-              cols={[{ k: 'c', label: 'Item code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'sub' }, { k: 'u', label: 'Unit' }, { k: 'q', label: 'Asked for', al: 'r' }, { k: 'b', label: 'BOQ lines' },
-                { k: 'left', label: 'Pending', al: 'r' }].concat(flow.map(([k, l]) => ({ k, label: l, al: 'r' })))} />
+            <DataTable tools={false} rows={itemRows}
+              cols={[{ k: 'n', label: 'Item', sub: 'sub', w: 260 }, { k: 'u', label: 'Unit' }, { k: 'q', label: 'Asked', al: 'r' }]
+                .concat(flow.map(([k, l]) => ({ k, label: l, al: 'r' }))).concat([{ k: 'left', label: 'Pending', al: 'r' }])} />
           ) : ed ? (
             <>
               <div className="tw"><table className="t prn-ed">
@@ -211,9 +210,10 @@ export default function Prn() {
               cols={[{ k: 'sn', label: 'Sl no' }, { k: 'n', label: 'Item', sub: 'c' }, { k: 'u', label: 'Unit' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'q', label: 'This PRN', al: 'r' }, { k: 'f', label: 'Against estimate', kind: 'tag' }]} />
           )}
         </Card>
-        {ap ? (
-          <Card fold={ap.status === 'APPROVED' || !ap.levels ? 'closed' : 'open'} title={ap.levels ? `Approval — ${chainDone} of ${ap.levels} approved` : 'Approval'}
-            sub={ap.status === 'APPROVED' ? 'Fully approved' : ap.status === 'RETURNED' ? 'Sent back to the site — it starts again from level 1 when resent' : `${ap.levels - chainDone} left`}>
+        <MoreTabs key={p.id} start={p.status === 'SUBMITTED' ? 'ap' : undefined} tabs={[
+          { k: 'ap', label: 'Approval', n: ap?.status === 'APPROVED' ? '✓' : ap?.levels ? `${chainDone} of ${ap.levels}` : null, body: (
+            <>
+              <div className="pad">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {ap.levels ? ap.steps.map((s) => {
                 const state = s.state === 'APPROVED' ? `Signed ${D(s.at)}` : s.state === 'RETURNED' ? 'Sent back' : s.state === 'WAITING' ? 'Waiting' : 'After that';
@@ -227,32 +227,29 @@ export default function Prn() {
                 <div className="chain"><span className="lvn">✓</span><span><b>No approval needed</b><small className="muted" style={{ display: 'block' }}>Raised by the project manager, who approves the site’s PRNs himself</small></span><Tag tone="done">Approved on raising</Tag></div>
               )}
             </div>
-          </Card>
-        ) : null}
-        {(p.orders || []).length ? (
-          <Card fold="closed" count={p.orders.length} title="Purchase orders for this PRN" sub={p.orders.map((o) => o.doc_no).slice(0, 3).join(' · ') + (p.orders.length > 3 ? ` + ${p.orders.length - 3} more` : '')} flush>
+              </div>
+              {(p.events || []).length ? <><div className="mt-sub">History</div>
+          <DataTable tools={false} empty="Not sent for approval yet." rows={(p.events || []).map((e, i) => ({
+            a: [e.action.charAt(0) + e.action.slice(1).toLowerCase().replace(/_/g, ' '), /RETURN/.test(e.action) ? 'stopped' : /APPROV/.test(e.action) ? 'done' : 'info'],
+            b: e.user_name || '—', w: D(e.created_at), n: e.note || '—', _key: i,
+          }))} cols={[{ k: 'a', label: 'What happened', kind: 'tag' }, { k: 'b', label: 'By' }, { k: 'w', label: 'When' }, { k: 'n', label: 'Note' }]} /></> : null}
+            </>
+          ) },
+          sent || (p.orders || []).length ? { k: 'po', label: 'Purchase orders', n: (p.orders || []).length, body: (p.orders || []).length ? (
             <DataTable tools={false} rows={p.orders.map((o) => ({
               id: o.doc_no, date: D(o.po_date), sup: o.supplier_name, to: o.deliver_to_name, how: o.deliver_to_type === 'STORE' ? 'Central store' : 'Straight to site',
               exp: D(o.expected_date), st: [o.status === 'APPROVED' ? (o.overdue ? 'Late from the supplier' : o.receipt_state === 'RECEIVED' ? 'Received' : 'Due from the supplier') : 'Waiting for approval', o.overdue ? 'stopped' : o.status === 'APPROVED' ? 'info' : 'neutral'],
               _key: o.id, onClick: () => nav(`/purchase-orders/${o.id}`),
             }))} cols={[{ k: 'id', label: 'PO', kind: 'code', sub: 'date' }, { k: 'sup', label: 'Supplier' }, { k: 'to', label: 'Delivered to', sub: 'how' }, { k: 'exp', label: 'Expected' }, { k: 'st', label: 'Status', kind: 'tag' }]} />
-          </Card>
-        ) : null}
-        {(p.challans || []).length ? (
-          <Card fold="closed" count={p.challans.length} title="Delivery challans for this PRN" sub={p.challans.map((c) => c.doc_no).slice(0, 3).join(' · ') + (p.challans.length > 3 ? ` + ${p.challans.length - 3} more` : '')} flush>
+          ) : <div className="mt-empty">No purchase order yet. Procurement orders what the store cannot send from stock.</div> } : null,
+          sent || (p.challans || []).length ? { k: 'dc', label: 'Challans', n: (p.challans || []).length, body: (p.challans || []).length ? (
             <DataTable tools={false} minw={700} rows={p.challans.map((c) => {
               const [by, on] = String(c.last_ack || '').split('|');
               const st = c.status === 'ACKNOWLEDGED' ? ['Received in full', 'done'] : c.status === 'PART_ACK' ? ['Part received', 'attention'] : ['On the road', 'info'];
               return { id: c.doc_no, lines: `${c.line_count} ${Number(c.line_count) === 1 ? 'line' : 'lines'}`, from: c.from_name, to: c.to_name, date: D(c.dispatched_at || c.dc_date), st, sign: by ? `${by} · ${D(on)}` : '—', _key: c.id, onClick: () => nav(`/challans/${c.id}`) };
             })} cols={[{ k: 'id', label: 'Challan', kind: 'code', sub: 'lines' }, { k: 'from', label: 'From' }, { k: 'to', label: 'To' }, { k: 'date', label: 'Sent' }, { k: 'st', label: 'State', kind: 'tag' }, { k: 'sign', label: 'Last received by' }]} />
-          </Card>
-        ) : null}
-        <Card fold="closed" count={(p.events || []).length} title="History" sub="Who raised, signed or sent it back, and when" flush>
-          <DataTable tools={false} empty="Not sent for approval yet." rows={(p.events || []).map((e, i) => ({
-            a: [e.action.charAt(0) + e.action.slice(1).toLowerCase().replace(/_/g, ' '), /RETURN/.test(e.action) ? 'stopped' : /APPROV/.test(e.action) ? 'done' : 'info'],
-            b: e.user_name || '—', w: D(e.created_at), n: e.note || '—', _key: i,
-          }))} cols={[{ k: 'a', label: 'What happened', kind: 'tag' }, { k: 'b', label: 'By' }, { k: 'w', label: 'When' }, { k: 'n', label: 'Note' }]} />
-        </Card>
+          ) : <div className="mt-empty">No challan yet. The store sends a challan with each delivery to the site.</div> } : null,
+        ]} />
       </div>
     </>
   );

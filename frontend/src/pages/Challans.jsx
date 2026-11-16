@@ -10,6 +10,7 @@ import {
 import { PrnLink } from '../components/StorePrn';
 import { DcPapers } from './store/common';
 import { Icon } from '../components/icons';
+import { DocTop, MoreTabs } from '../components/proto';
 import { dcState, prnStage } from '../vocab';
 
 /**
@@ -35,41 +36,19 @@ const EVENT_WORD = {
  * A lorry goes through four states and it should be readable at a
  * glance which one it is in.
  */
-function DcSteps({ dc }) {
-  const acked = Number(dc.acked_qty);
-  const sent = Number(dc.sent_qty);
-  const left = Number(dc.in_transit_qty);
+/** The challan's steps for the head of its page. */
+function dcSteps(dc) {
+  const acked = Number(dc.acked_qty); const sent = Number(dc.sent_qty); const left = Number(dc.in_transit_qty);
   const gone = dc.status !== 'DRAFT' && dc.status !== 'CANCELLED';
-  const done = gone && left <= 0.0005 && acked > 0;
-
-  const steps = [
-    { label: 'Raised', at: dc.created_by_name, done: true },
-    { label: 'Dispatched', at: dc.dispatched_at ? dmy(dc.dispatched_at) : null, done: gone },
-    {
-      label: done ? 'Received' : 'Being received',
-      at: gone ? `${qty(acked)} of ${qty(sent)}` : null,
-      done: acked > 0,
-    },
-    {
-      label: 'Completed',
-      at: done ? 'Nothing left on the road' : gone ? `${qty(left)} not yet received` : null,
-      done,
-    },
+  const shortNow = gone && acked > 0 && left > 0.0005;
+  return [
+    { label: 'Packed', sub: dc.created_by_name || '', cls: 'done' },
+    { label: 'Dispatched', sub: dc.dispatched_at ? dmy(dc.dispatched_at) : '', cls: gone ? 'done' : 'now' },
+    { label: 'Received at site', sub: gone ? `${qty(acked)} of ${qty(sent)}` : '', cls: acked > 0 ? 'done' : gone ? 'now' : '' },
+    { label: shortNow ? `${qty(left)} not received` : 'Complete', sub: shortNow ? 'short or still on the road' : '', cls: shortNow ? 'bad' : gone && left <= 0.0005 && acked > 0 ? 'done' : '' },
   ];
-  const now = steps.filter((x) => x.done).length - 1;
-
-  return (
-    <div className="steps">
-      {steps.map((x, i) => (
-        <div key={x.label}
-          className={`step ${x.done ? 'done' : ''} ${i === now && !done ? 'now' : ''}`}>
-          <b>{x.label}</b>
-          <small>{x.at || '—'}</small>
-        </div>
-      ))}
-    </div>
-  );
 }
+
 
 /* ===================================================================
    One challan: what went, and what the site has received.
@@ -93,32 +72,6 @@ export function ChallanDetail() {
   };
 
   /** What this site counted off the lorry, on paper, for whoever asks. */
-  const ackSlip = (a) => printDoc({
-    title: 'Material Receipt',
-    docNo: `${data.doc_no} — received ${dmy(a.ack_date)}`,
-    sub: `Received at ${data.to_name}`,
-    meta: [
-      ['Challan', `${data.doc_no} dated ${dmy(data.dc_date)}`],
-      ['Sent from', data.from_name],
-      ['Vehicle', data.vehicle_no || '—'],
-      ['Received on', dmy(a.ack_date)],
-      ['Received by', a.acked_by_name || '—'],
-      data.prns?.length
-        ? ['Against PRN', data.prns.map((p) => p.doc_no).join(', ')] : null,
-      a.note ? ['Remark', a.note] : null,
-    ],
-    columns: [
-      { label: 'Item code' }, { label: 'Item' }, { label: 'Unit' },
-      { label: 'On the challan', rt: true }, { label: 'Received', rt: true },
-    ],
-    rows: (a.lines || []).map((l) => [l.item_code, l.item_name, l.uom,
-      qty(l.sent_qty), qty(l.qty)]),
-    totals: ['', '', 'Total received', '', qty(a.qty)],
-    note: Number(data.in_transit_qty) > 0
-      ? `${qty(data.in_transit_qty)} of this challan is not yet received.`
-      : 'This challan is received in full.',
-    footer: 'The signature below confirms the quantities received only.',
-  });
 
 
   return (
@@ -127,8 +80,6 @@ export function ChallanDetail() {
         back={<button type="button" className="btn sm ghost" style={{ marginLeft: -8 }} onClick={() => nav('/challans')}><Icon name="arrowLeft" size={14} />Delivery challans</button>}
         docNo={<Code>{data.doc_no}</Code>}
         status={<DcTag state={data.state} />}
-        meta={[<><b>{data.from_name}</b> → <b>{data.to_name}</b></>, `Dated ${dmy(data.dc_date)}`,
-          data.vehicle_no && <>Vehicle <Code>{data.vehicle_no}</Code></>]}
         actions={
           <>
             <DcPapers id={id} label="Download" kind="" />
@@ -139,9 +90,11 @@ export function ChallanDetail() {
           </>
         } />
       <div className="page-body">
-        <Card>
-          <div className="pad"><DcSteps dc={data} /></div>
-        </Card>
+        <DocTop items={[['From', data.from_name], ['To', data.to_name],
+          ['Sent', data.dispatched_at ? dmy(data.dispatched_at) : 'Not yet', data.dispatched_by_name || ''],
+          ['Vehicle', data.vehicle_no || '—', data.driver || ''],
+          data.acks.length ? ['Signed by site', data.acks[data.acks.length - 1].acked_by_name || '—', dmy(data.acks[data.acks.length - 1].ack_date)] : ['Raised by', data.created_by_name || '—']]}
+          steps={dcSteps(data)} />
 
         {Number(data.in_transit_qty) > 0 && data.status !== 'DRAFT' && (
           <NextStep tone={Number(data.days_out) > 3 ? 'attention' : 'info'} icon="truck"
@@ -158,47 +111,44 @@ export function ChallanDetail() {
             then="Nothing has left the store. Dispatch it when the lorry leaves." />
         )}
 
-        <div className="grid2">
-          <div>
-            <Card title="Items on this challan" sub="Dispatched, received at site, and what is still on the road">
-              <div className="tw">
-                <table className="osheet">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
-                      <th className="rt">Dispatched</th><th className="rt">Received at site</th>
-                      <th className="rt">Not yet received</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.lines.map((l) => (
-                      <tr key={l.dc_line_id}>
-                        <td><Code>{l.item_code}</Code></td>
-                        <td>{l.item_name}
-                          {l.against && <small>For <Code>{l.against}</Code></small>}</td>
-                        <td>{l.uom}</td>
-                        <td className="rt mono">{qty(l.sent_qty)}</td>
-                        <td className="rt mono">{Number(l.acked_qty) ? qty(l.acked_qty) : '—'}</td>
-                        <td className="rt mono">
-                          <b>{Number(l.in_transit_qty) ? qty(l.in_transit_qty) : '—'}</b>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th colSpan={3} className="rt">Total</th>
-                      <th className="rt mono">{qty(data.sent_qty)}</th>
-                      <th className="rt mono">{qty(data.acked_qty)}</th>
-                      <th className="rt mono">{qty(data.in_transit_qty)}</th>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </Card>
-
-            <Card fold="closed" count={(data.indents || []).length || undefined} title="PRNs on this challan"
-              sub="How much of each PRN this lorry carried, and where each PRN now stands">
+                <Card title="Items on this challan" sub="Dispatched, received at site, and what is still on the road">
+          <div className="tw">
+            <table className="osheet">
+              <thead>
+                <tr>
+                  <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
+                  <th className="rt">Dispatched</th><th className="rt">Received at site</th>
+                  <th className="rt">Not yet received</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.lines.map((l) => (
+                  <tr key={l.dc_line_id}>
+                    <td><Code>{l.item_code}</Code></td>
+                    <td>{l.item_name}
+                      {l.against && <small>For <Code>{l.against}</Code></small>}</td>
+                    <td>{l.uom}</td>
+                    <td className="rt mono">{qty(l.sent_qty)}</td>
+                    <td className="rt mono">{Number(l.acked_qty) ? qty(l.acked_qty) : '—'}</td>
+                    <td className="rt mono">
+                      <b>{Number(l.in_transit_qty) ? qty(l.in_transit_qty) : '—'}</b>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <th colSpan={3} className="rt">Total</th>
+                  <th className="rt mono">{qty(data.sent_qty)}</th>
+                  <th className="rt mono">{qty(data.acked_qty)}</th>
+                  <th className="rt mono">{qty(data.in_transit_qty)}</th>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </Card>
+        <MoreTabs tabs={[
+          { k: 'prn', label: 'PRNs', n: data.prns.length, body: (
               <div className="tw">
                 <table>
                   <thead>
@@ -232,100 +182,8 @@ export function ChallanDetail() {
                   </tbody>
                 </table>
               </div>
-            </Card>
-
-            <Card fold="closed" count={data.acks.length} title="Receipts at site" sub={data.acks.length ? 'What the site signed for, each time' : 'The site has not signed for anything yet'}>
-              {data.acks.length ? (
-                <div className="tw">
-                  <table>
-                    <thead><tr><th>Received on</th><th className="rt">Units</th><th>Received by</th>
-                      <th>Note</th><th /></tr></thead>
-                    <tbody>
-                      {data.acks.map((a) => (
-                        <tr key={a.id}>
-                          <td className="mono">{dmy(a.ack_date)}</td>
-                          <td className="rt mono">{qty(a.qty)}
-                            <small>{plural((a.lines || []).length, 'item')}</small></td>
-                          <td>{a.acked_by_name || '—'}</td>
-                          <td>{a.note || '—'}</td>
-                          <td className="rt">
-                            <button className="btn sm" onClick={() => ackSlip(a)}><Icon name="print" size={14} />Receipt slip</button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <Empty title="Nothing received yet">
-                  {data.status === 'DRAFT'
-                    ? 'It has not left the store.'
-                    : `${data.to_name} has not confirmed receipt of any of it yet.`}
-                </Empty>
-              )}
-            </Card>
-          </div>
-
-          <div>
-            <Card fold="closed" title="History" sub="Who packed, dispatched and received it">
-              <div className="tw">
-                <table>
-                  <tbody>
-                    {data.events.map((e, n) => (
-                      <tr key={n}>
-                        <td><Status tone={/full/i.test(e.action) ? 'done'
-                          : /cancel/i.test(e.action) ? 'stopped' : 'neutral'}
-                          label={EVENT_WORD[e.action] || e.action} /></td>
-                        <td>{e.user_name || '—'}<small>{dmy(e.created_at)}</small></td>
-                        <td>{e.detail || ''}</td>
-                      </tr>
-                    ))}
-                    {!data.events.length && (
-                      <tr><td colSpan={3} style={{ color: 'var(--faint)' }}>Nothing yet.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-
-            <Card fold="closed" title="Details" sub="Vehicle, driver, who raised and dispatched it">
-              <div className="pad">
-                <Meter value={Number(data.acked_qty)} max={Number(data.sent_qty)} label="Received at site" />
-                <small style={{ color: 'var(--muted)' }}>
-                  {qty(data.acked_qty)} of {qty(data.sent_qty)} received at site
-                </small>
-                <table style={{ marginTop: 12 }}>
-                  <tbody>
-                    <tr><td style={{ color: 'var(--muted)' }}>From</td><td><b>{data.from_name}</b></td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>To</td><td><b>{data.to_name}</b></td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>Vehicle</td>
-                      <td><Code>{data.vehicle_no || '—'}</Code></td></tr>
-                    <tr><td style={{ color: 'var(--muted)' }}>Driver</td><td>{data.driver || '—'}</td></tr>
-                    {data.driver_phone && (
-                      <tr><td style={{ color: 'var(--muted)' }}>Driver's phone</td><td className="mono">{data.driver_phone}</td></tr>
-                    )}
-                    {data.transport_mode && (
-                      <tr><td style={{ color: 'var(--muted)' }}>Transport</td>
-                        <td>{data.transport_mode === 'HIRED' ? `Hired${data.transporter ? ` · ${data.transporter}` : ''}` : 'Own vehicle'}</td></tr>
-                    )}
-                    {data.lr_no && (
-                      <tr><td style={{ color: 'var(--muted)' }}>LR / e-way bill</td><td><Code>{data.lr_no}</Code></td></tr>
-                    )}
-                    {data.dispatched_at && (
-                      <tr><td style={{ color: 'var(--muted)' }}>Dispatched</td>
-                        <td className="mono">{dmy(data.dispatched_at)}<small>{data.dispatched_by_name}</small></td></tr>
-                    )}
-                    <tr><td style={{ color: 'var(--muted)' }}>Raised by</td>
-                      <td>{data.created_by_name || '—'}</td></tr>
-                  </tbody>
-                </table>
-                {data.note && (
-                  <p style={{ marginTop: 12, color: 'var(--muted)', fontSize: 12.5 }}>{data.note}</p>
-                )}
-              </div>
-            </Card>
-          </div>
-        </div>
+          ) },
+        ]} />
       </div>
 
       {acking && (
