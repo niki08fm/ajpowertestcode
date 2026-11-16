@@ -199,10 +199,11 @@ export default function Prn() {
               <div className="prn-ed-f">
                 <span className="muted">{changed ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : 'Change a quantity or delete a line.'}</span>
                 <button type="button" className="btn link" onClick={() => nav(`/indents/${p.id}/edit`)}>Add a line from the BOQ</button>
-                <span className="sp" style={{ flex: 1 }} />
-                <Btn disabled={busy} onClick={() => setEd(null)}>Cancel</Btn>
-                <Btn disabled={busy || badQty || !changed} onClick={() => saveEdit(false)}>Save changes</Btn>
-                <Btn kind="pri" disabled={busy || badQty} onClick={() => saveEdit(true)}>{changed ? 'Save and approve' : 'Approve'}</Btn>
+                <span className="prn-ed-b">
+                  <Btn disabled={busy} onClick={() => setEd(null)}>Cancel</Btn>
+                  <Btn disabled={busy || badQty || !changed} onClick={() => saveEdit(false)}>Save changes</Btn>
+                  <Btn kind="pri" disabled={busy || badQty} onClick={() => saveEdit(true)}>{changed ? 'Save and approve' : 'Approve'}</Btn>
+                </span>
               </div>
             </>
           ) : (

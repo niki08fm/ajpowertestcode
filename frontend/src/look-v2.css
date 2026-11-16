@@ -364,3 +364,4 @@ table.prn-ed input.inp.err { border-color: var(--red); }
 table.prn-ed tr.gone td { background: var(--sunk); } table.prn-ed tr.gone td:nth-child(-n+5) { text-decoration: line-through; color: var(--muted); }
 .btn.bad-o { color: var(--red); } .btn.bad-o:hover:not(:disabled) { border-color: var(--red); background: color-mix(in srgb, var(--red) 6%, #fff); }
 .prn-ed-f { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--sunk); font-size: 13px; }
+.prn-ed-b { display: flex; gap: 8px; margin-left: auto; flex-wrap: nowrap; }
