@@ -400,3 +400,17 @@ table.prn-ed tr.gone td { background: var(--sunk); } table.prn-ed tr.gone td:nth
   .dtop-f > div { flex: 1 1 45%; border-bottom: 1px solid var(--line-2); }
   .dtop-s { flex-direction: column; gap: 10px; } .dtop-s li:not(:last-child)::after { display: none; }
 }
+/* Search select: a dropdown you can type into */
+.opick.sselect { display: inline-block; vertical-align: middle; max-width: 100%; }
+.opick.sselect > .inp { width: 100%; padding-right: 28px; cursor: text; }
+.opick.sselect .ss-caret { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 11px; pointer-events: none; }
+.opick.sselect .res { min-width: 100%; }
+.opick.sselect .res button { display: block; padding: 8px 12px; }
+.opick.sselect .res button small { margin-top: 1px; }
+.opick.sselect .res button.on { font-weight: 600; color: var(--brand-ink, var(--brand)); }
+.opick.sselect .res button.ss-extra { border-top: 1px solid var(--line-2); color: var(--brand-ink, var(--brand)); font-weight: 600; }
+/* Comparison: a supplier column comes out with one plain click */
+.ck-mx th.sup .ck-rm { display: inline-block; margin-top: 4px; border: 0; background: none; padding: 1px 0; font: inherit; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ck-mx th.sup .ck-rm:hover { color: var(--red, #c0392b); }
+.ck-none { padding: 18px 16px; color: var(--muted); border-top: 1px solid var(--line-2); text-align: center; }
+.ck-mx th.sup .ck-rm { align-self: flex-end; } .ck-mx th.sup { padding-right: 12px; }

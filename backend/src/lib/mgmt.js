@@ -182,7 +182,7 @@ async function tracker(user, { branchId, siteId } = {}) {
           : N(x.in_transit_qty) > 0.0005 ? ['On the way', 'info', `${s?.name}, to receive`]
             : N(x.at_store_qty) > 0.0005 ? ['At the store', 'info', 'Central store']
               : ['Being bought', 'info', 'Supplier'];
-    push({ ...base, open: true, stage: st[0], tone: late && x.status === 'APPROVED' ? 'stopped' : st[1], who: st[2], late: late && x.status === 'APPROVED',
+    push({ ...base, open: true, stage: late && x.status === 'APPROVED' ? `${st[0]} · late` : st[0], tone: late && x.status === 'APPROVED' ? 'stopped' : st[1], who: st[2], late: late && x.status === 'APPROVED',
       since: x.status === 'SUBMITTED' && c ? c.waiting_since : x.indent_date });
   }
   for (const x of cmps) {

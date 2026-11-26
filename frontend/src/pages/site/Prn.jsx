@@ -220,7 +220,7 @@ export default function Prn() {
                 return (
                   <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
                     <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || s.who.join(' or ') || 'Nobody active can sign'}</small></span>
-                    <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'attention' : 'neutral'}>{state}</Tag>
+                    <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'info' : 'neutral'}>{state}</Tag>
                   </div>
                 );
               }) : (

@@ -4,6 +4,7 @@
 /* Ported from design/prototype/pdf.js. Table cells wrap onto more lines rather than being cut
    short with dots, so nothing on a paper has to be guessed. */
 /* eslint-disable */
+import { statusTone } from '../vocab';
 const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
 
   var PDF = G.PDF = {};
@@ -122,7 +123,9 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
   };
   /* status colours shared by the PDFs and the Excel files */
   PDF.TONE = { good: ['#e3f4ea', '#1e7b3a'], warn: ['#fff2d4', '#8a5a00'], bad: ['#fde6e4', '#b42318'], info: ['#e6effb', '#1f4e9c'], none: ['#eef1f4', '#47525e'] };
-  PDF.chip = function (t, tone) { var c = PDF.TONE[tone] || PDF.TONE.none; return { t: t, chip: c[0], c: c[1] }; };
+  // the papers keep the screens' colour rule: red late, yellow partly received, blue under approval, green complete
+  var PAPER = { done: 'good', attention: 'warn', stopped: 'bad', info: 'info', neutral: 'none' };
+  PDF.chip = function (t, tone) { var c = PDF.TONE[PAPER[statusTone(t, tone)] || tone] || PDF.TONE.none; return { t: t, chip: c[0], c: c[1] }; };
   /* a row of summary boxes */
   PDF.tiles = function (d, y, tiles, W) {
     var n = Math.min(tiles.length, 5), gap = 10, w = ((W || d.W - 72) - gap * (n - 1)) / n;

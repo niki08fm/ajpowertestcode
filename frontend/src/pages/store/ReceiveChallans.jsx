@@ -138,8 +138,8 @@ export function StoreChallans() {
             const at = d.state === 'ACKNOWLEDGED' ? 3 : d.state === 'PART_ACK' ? 2 : 1;
             const sent = Number(d.sent_qty) || 0; const got = Number(d.acked_qty) || 0;
             const tag = d.state === 'ACKNOWLEDGED' ? <span className="tag done">Received</span>
-              : d.state === 'PART_ACK' ? <span className="tag bad">{`Part received, ${Number(d.in_transit_qty)} not yet`}</span>
-                : <span className={`tag ${n > 3 ? 'warn' : 'info'}`}>{n ? `On the road, ${n} ${n === 1 ? 'day' : 'days'}` : 'On the road, sent today'}</span>;
+              : d.state === 'PART_ACK' ? <span className="tag attention">{`Part received, ${Number(d.in_transit_qty)} not yet`}</span>
+                : <span className={`tag ${n > 3 ? 'warn' : ''}`}>{n ? `On the road, ${n} ${n === 1 ? 'day' : 'days'}` : 'On the road, sent today'}</span>;
             return (
               <article key={d.dc_id} className="wcard" style={{ '--i': Math.min(i, 10) }}>
                 <div className="wcard-h">

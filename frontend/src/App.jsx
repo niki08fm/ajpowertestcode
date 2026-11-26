@@ -27,6 +27,7 @@ import Login from './pages/Login';
 const Alerts = lazy(() => import('./pages/Alerts'));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
+const ApprovalPage = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.ApprovalPage })));
 const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
 const MgmtHome = lazy(() => import('./pages/mgmt/MgmtHome'));
 const MgmtFin = lazy(() => import('./pages/mgmt/Fin'));
@@ -930,6 +931,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/approvals" element={<Approvals />} />
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/approvals/decided" element={<Decided />} />
+                <Route path="/approvals/:type/:id" element={<ApprovalPage />} />
                 <Route path="/sites" element={<Sites />} />
                 <Route path="/sites/new" element={<NewSite />} />
                 <Route path="/sites/:id" element={<SiteDetail />} />

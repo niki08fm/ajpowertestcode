@@ -9,6 +9,7 @@ import Success from '../../components/Success';
 import { Icon } from '../../components/icons';
 import { D, num, todayIso } from '../../lib/fmt';
 import { useStoreQs, plural, clean } from './common';
+import { statusTone } from '../../vocab';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const z = (v) => (v > 0.0005 ? num(v) : '—');
@@ -303,7 +304,7 @@ function IndentCard({ x, i, onItems, onWithdraw }) {
       <div className="wcard-h">
         <div className={`sq ${tone}`}><Icon name="clipboard" size={20} /></div>
         <div className="who"><b>{x.forWhom}</b><small><span className="code">{x.docNo}</span>{`, placed ${D(x.date)}`}</small></div>
-        <span className={`tag ${tag}`}>{st.label}</span>
+        <span className={`tag ${statusTone(st.label, tag)}`}>{st.label}</span>
       </div>
       {at >= 0 ? (
         <div className={`wsteps ${st.k === 'part' ? 'part' : ''}`}>

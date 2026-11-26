@@ -64,7 +64,7 @@ async function prnRows(req, today) {
       : r.status === 'RETURNED' ? ['Sent back', 'stopped']
         : r.status === 'SUBMITTED' ? ['Waiting for approval', 'info']
           : full ? ['Fully received', 'done']
-            : [`${(STAGE[r.stage] || ['With procurement'])[0]}${pct && pct < 100 ? ` · ${pct}% at site` : ''}`, late ? 'attention' : (STAGE[r.stage] || [0, 'info'])[1]];
+            : [`${(STAGE[r.stage] || ['With procurement'])[0]}${pct && pct < 100 ? ` · ${pct}% at site` : ''}`, late ? 'stopped' : pct > 0 && pct < 100 ? 'attention' : (STAGE[r.stage] || [0, 'info'])[1]];
     const still = left.filter((x) => x.indent_id === r.id && N(x.qty) > 0.0005);
     return {
       id: r.id, docNo: r.doc_no, status: r.status, siteId: r.site_id, site: r.site_name,

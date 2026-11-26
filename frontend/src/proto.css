@@ -8,7 +8,7 @@
   --navy: oklch(0.22 0.04 240); --navy-2: oklch(0.28 0.06 240); --navy-line: oklch(0.30 0.04 240); --navy-ink: oklch(0.95 0.01 240); --navy-muted: oklch(0.72 0.03 240);
   --g: oklch(0.55 0.14 155); --red: oklch(0.58 0.18 25); --y: oklch(0.62 0.13 80);
   --gbg: oklch(0.65 0.15 155 / 0.12); --rbg: oklch(0.60 0.18 25 / 0.10); --ybg: oklch(0.82 0.18 100 / 0.18);
-  --st-info: var(--brand-ink); --st-info-bg: var(--brand-soft); --st-attn: oklch(0.52 0.12 75); --st-attn-bg: var(--ybg);
+  --st-info: oklch(0.50 0.15 255); --st-info-bg: oklch(0.62 0.15 255 / 0.12); --st-attn: oklch(0.52 0.12 75); --st-attn-bg: var(--ybg);
   --st-done: oklch(0.50 0.13 155); --st-done-bg: var(--gbg); --st-stop: var(--red); --st-stop-bg: var(--rbg); --st-neutral: var(--muted); --st-neutral-bg: var(--soft);
   --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #eda100;
   --scrim: rgb(20 18 15 / .45);
@@ -24,7 +24,7 @@
   --navy: oklch(0.12 0.03 240); --navy-2: oklch(0.20 0.05 240); --navy-line: oklch(0.25 0.04 240); --navy-ink: oklch(0.90 0.01 240); --navy-muted: oklch(0.68 0.03 240);
   --g: oklch(0.75 0.15 155); --red: oklch(0.66 0.16 25); --y: oklch(0.85 0.15 110);
   --gbg: oklch(0.75 0.15 155 / 0.16); --rbg: oklch(0.50 0.15 25 / 0.25); --ybg: oklch(0.85 0.15 110 / 0.16);
-  --st-attn: var(--y); --st-done: var(--g);
+  --st-attn: var(--y); --st-done: var(--g); --st-info: oklch(0.74 0.12 255); --st-info-bg: oklch(0.55 0.15 255 / 0.22);
   --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --scrim: rgb(0 0 0 / .6);
   --sh: 0 4px 12px 0 hsl(0 0% 0% / .40), 0 1px 2px -1px hsl(0 0% 0% / .40); --sh-float: 0 16px 40px rgb(0 0 0 / .5);
   color-scheme: dark; } }
@@ -36,7 +36,7 @@
   --navy: oklch(0.12 0.03 240); --navy-2: oklch(0.20 0.05 240); --navy-line: oklch(0.25 0.04 240); --navy-ink: oklch(0.90 0.01 240); --navy-muted: oklch(0.68 0.03 240);
   --g: oklch(0.75 0.15 155); --red: oklch(0.66 0.16 25); --y: oklch(0.85 0.15 110);
   --gbg: oklch(0.75 0.15 155 / 0.16); --rbg: oklch(0.50 0.15 25 / 0.25); --ybg: oklch(0.85 0.15 110 / 0.16);
-  --st-attn: var(--y); --st-done: var(--g);
+  --st-attn: var(--y); --st-done: var(--g); --st-info: oklch(0.74 0.12 255); --st-info-bg: oklch(0.55 0.15 255 / 0.22);
   --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #c98500; --scrim: rgb(0 0 0 / .6);
   --sh: 0 4px 12px 0 hsl(0 0% 0% / .40), 0 1px 2px -1px hsl(0 0% 0% / .40); --sh-float: 0 16px 40px rgb(0 0 0 / .5);
   color-scheme: dark; }

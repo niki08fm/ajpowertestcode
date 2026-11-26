@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { api, money, isRaText, today, ApiError, withBranch, plural, dmy, canWrite } from '../../api';
-import { useApi, Empty, useToast, Loading, Modal } from '../../components/ui';
+import { useApi, Empty, useToast, Loading, Modal, SearchSelect } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import { ClientModal } from './Clients';
 import { Icon } from '../../components/icons';
@@ -280,8 +280,10 @@ function NewSite() {
                 </Field>
                 <label className="field"><span>Client</span>
                   <span className="gap" style={{ flexWrap: 'nowrap' }}>
-                    <Sel label="Client" blank={(clients || []).length ? 'Choose the client' : branchId ? 'No client in this branch yet' : 'Choose the branch first'}
-                      value={p.clientId} onChange={(v) => setP((x) => ({ ...x, clientId: v }))} options={opts(clients || [])} />
+                    <SearchSelect ariaLabel="Client" width="100%" empty="No client by that name"
+                      placeholder={(clients || []).length ? 'Choose the client — type to search' : branchId ? 'No client in this branch yet' : 'Choose the branch first'}
+                      value={p.clientId} onChange={(v) => setP((x) => ({ ...x, clientId: String(v) }))}
+                      options={(clients || []).map((c) => ({ value: String(c.id), label: c.name, sub: c.gstin || undefined }))} />
                     <Btn kind="sm" icon="plus" title="Add a client" disabled={!branchId}
                       onClick={() => setNewClient({ name: '', branch: String(branchId), gstin: '', contact: '', phone: '', address: '' })}>New</Btn>
                   </span>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../../App';
 import { withBranch } from '../../api';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
@@ -9,7 +9,7 @@ import { M, pct } from '../../lib/fmt';
 import { MonthCard, PendingCard, MonthChart, dW } from './common';
 import { PortfolioTiles } from './Projects';
 import { DeptCards } from './Depts';
-import { ApprovalSheet, apMoney } from '../Approvals';
+import { apMoney } from '../Approvals';
 
 const SEV = { stopped: 0, attention: 1, info: 2, neutral: 3, done: 4 };
 const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late', SUPPLIER_SHORT: 'Supplier delivered short' };
@@ -25,9 +25,9 @@ const since = (d) => (d ? Math.max(0, Math.round((Date.now() - new Date(String(d
  */
 export default function MgmtHome() {
   const nav = useNavigate();
-  const { user, access, branchId, branchName, refreshApprovals } = useApp();
+  const { user, access, branchId, branchName } = useApp();
+  const loc = useLocation();
   const [customizing, setCustomizing] = useState(false);
-  const [openAp, setOpenAp] = useState(null);
   const gm = access.role === 'General Manager';
   const b = branchId ? `?branchId=${branchId}` : '';
   const mine = useApi(withBranch('/approvals', branchId), [branchId]);
@@ -62,7 +62,7 @@ export default function MgmtHome() {
   );
   const mineMini = () => (
     <MiniList title="Waiting on you" sub="Oldest first · opens to read and sign" all={() => nav('/approvals')} empty="Nothing needs your signature"
-      rows={list.map((a) => ({ k: `${a.type}:${a.id}`, t: `${a.docNo} · ${a.site?.name || a.branch?.name}`, s: `${money(a) && a.amount != null ? `${M(a.amount)} · ` : ''}${a.summary}`, r: dW(a.daysWaiting), tone: a.daysWaiting > 2 ? 'bad' : '', go: () => setOpenAp(`${a.type}:${a.id}`) }))} />
+      rows={list.map((a) => ({ k: `${a.type}:${a.id}`, t: `${a.docNo} · ${a.site?.name || a.branch?.name}`, s: `${money(a) && a.amount != null ? `${M(a.amount)} · ` : ''}${a.summary}`, r: dW(a.daysWaiting), tone: a.daysWaiting > 2 ? 'bad' : '', go: () => nav(`/approvals/${a.type}/${a.id}`, { state: { from: loc.pathname } }) }))} />
   );
   const projMini = () => (
     <MiniList title={gm ? 'My projects' : 'Projects'} sub="Worst first · opens the project" all={() => nav('/mgmt/projects')}
@@ -104,7 +104,6 @@ export default function MgmtHome() {
           { key: 'money', title: 'Billed and cost by month', extra: true, render: moneyCard },
         ]} />
       </div>
-      {openAp ? <ApprovalSheet k={openAp} onClose={() => setOpenAp(null)} onDone={() => { setOpenAp(null); mine.reload(); every.reload(); refreshApprovals?.(); }} onOpen={(to) => { setOpenAp(null); nav(to); }} /> : null}
     </>
   );
 }

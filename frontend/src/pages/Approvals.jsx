@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
 import { api, withBranch } from '../api';
 import { useApi, Loading, ErrorNote, useToast } from '../components/ui';
-import { Card, Chips, Tag, Btn, KV, Banner, Field, Inp, Area, Sheet, ChainView } from '../components/proto';
+import { Card, Chips, Tag, Btn, KV, Banner, Field, Inp, Area, Sheet, ChainView, DocTop } from '../components/proto';
 import DataTable from '../components/DataTable';
 import { PhotoStrip } from '../components/Photos';
 import { M, D, inr } from '../lib/fmt';
@@ -46,8 +46,9 @@ export const apRows = (list, money, open) => list.map((a) => ({
 }));
 
 export function Approvals() {
-  const { access, branchId, refreshApprovals } = useApp();
+  const { access, branchId } = useApp();
   const nav = useNavigate();
+  const loc = useLocation();
   const [sp, setSp] = useSearchParams();
   const over = !!access?.overseer;
   const tab = ['all', 'decided'].includes(sp.get('tab')) && (sp.get('tab') !== 'all' || over) ? sp.get('tab') : 'mine';
@@ -58,8 +59,11 @@ export function Approvals() {
   const all = useApi(over ? withBranch('/approvals?all=1', bId) : null, [bId, over]);
   const dec = useApi(withBranch('/approvals/decided?days=60', bId), [bId]);
   const set = (o) => { const n = { tab, open: openKey, ...o }; setSp(Object.fromEntries(Object.entries(n).filter(([k, v]) => v && !(k === 'tab' && v === 'mine'))), { replace: true }); };
-  const open = (k) => set({ open: k });
+  // a document opens as its own page, with a way back to this list
+  const open = (k) => nav(`/approvals/${k.replace(':', '/')}`, { state: { from: `${loc.pathname}${loc.search}` } });
   const head = <PageHead title="Approvals" sub="What is waiting for your signature, oldest first. Management and GMs also see where everything else is waiting." />;
+  // the old address of an open document (?open=TYPE:id) lands on its page
+  if (openKey && openKey.includes(':')) return <Navigate to={`/approvals/${openKey.replace(':', '/')}`} replace />;
   const err = mine.error || all.error || dec.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { mine.reload(); all.reload(); dec.reload(); }} /></div></>;
   if (!mine.data || (over && !all.data) || !dec.data) return <>{head}<div className="page-body"><Loading what="what is waiting" /></div></>;
@@ -72,7 +76,7 @@ export function Approvals() {
   const types = {}; for (const a of list) types[a.type] = (types[a.type] || 0) + 1;
   const shown = list.filter((a) => type === 'ALL' || a.type === type);
   const WORD = { APPROVED: 'Approved', ACCEPTED: 'Accepted', RETURNED: 'Sent back', REJECTED: 'Refused', PARTIAL: 'Part approved' };
-  const done = () => { set({ open: null }); mine.reload(); all.reload(); dec.reload(); refreshApprovals?.(); };
+
   return (
     <>
       {head}
@@ -93,7 +97,6 @@ export function Approvals() {
           </Card>
         )}
       </div>
-      {openKey ? <ApprovalSheet k={openKey} onClose={() => set({ open: null })} onDone={done} onOpen={(to) => { set({ open: null }); nav(to); }} /> : null}
     </>
   );
 }
@@ -102,10 +105,27 @@ export function Approvals() {
 export const Decided = () => <Navigate to="/approvals?tab=decided" replace />;
 
 /**
+ * One document to read and sign, as a page of its own: the back button
+ * returns to wherever it was opened from (the Approvals list, a Home).
+ */
+export function ApprovalPage() {
+  const { type, id } = useParams();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const { refreshApprovals } = useApp();
+  const from = loc.state?.from || '/approvals';
+  const back = { to: from, label: from.startsWith('/approvals') ? 'Approvals' : 'Back' };
+  return (
+    <ApprovalSheet page back={back} k={`${type}:${id}`} onClose={() => nav(from)}
+      onDone={() => { refreshApprovals?.(); nav(from); }} onOpen={(to) => nav(to)} />
+  );
+}
+
+/**
  * One document to read and sign (design/prototype: SCR.ApprovalSheet).
  * k is "TYPE:id". onOpen(path) leaves for the full document.
  */
-export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
+export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
   const toast = useToast();
   const { access } = useApp();
   const [type, id] = k.split(':');
@@ -113,8 +133,11 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
   const [note, setNote] = useState('');
   const [amt, setAmt] = useState('');
   const [busy, setBusy] = useState(false);
-  if (r.error) return <Sheet title={id} onClose={onClose}><ErrorNote error={r.error} onRetry={r.reload} /></Sheet>;
-  if (!r.data) return <Sheet title="…" onClose={onClose}><Loading what="the document" /></Sheet>;
+  const shell = (title, body) => (page
+    ? <><PageHead back={back} title={title} /><div className="page-body">{body}</div></>
+    : <Sheet title={title} onClose={onClose}>{body}</Sheet>);
+  if (r.error) return shell(id, <ErrorNote error={r.error} onRetry={r.reload} />);
+  if (!r.data) return shell('…', <Loading what="the document" />);
   const d = r.data;
   const run = async (body, word) => {
     setBusy(true);
@@ -153,9 +176,10 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
     }
   }
   const who = (d.waiting || []).join(' or ') || 'the approver';
-  return (
-    <Sheet title={d.docNo} pre={<Tag tone="info">{d.typeName}</Tag>} sub={d.sub} onClose={onClose} foot={foot}>
-      <KV items={d.kv} />
+  const canFull = d.open && !(type === 'EXPENSE' && !['Site', 'Project Manager', 'General Manager', 'Management'].includes(access.role));
+  const body = (
+    <>
+      {page ? <DocTop items={d.kv} /> : <KV items={d.kv} />}
       {d.text ? <p style={{ margin: 0 }}>{d.text}</p> : null}
       {d.photos ? <div className="ph-field"><span className="lbl">Bill · check the amount against it</span><PhotoStrip list={d.photos} title={d.docNo} empty="No photo — this claim was sent before bill photos were required." /></div> : null}
       {d.banners.map((b, i) => <Banner key={i} tone={b.tone}>{b.text}</Banner>)}
@@ -177,9 +201,20 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen }) {
       ) : (
         <Banner tone="info">{!d.pending ? (d.oneSigner ? 'Approved at both levels by one Management person.' : 'This has been decided.') : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>
       )}
-      {d.open && !(type === 'EXPENSE' && !['Site', 'Project Manager', 'General Manager', 'Management'].includes(access.role)) ? (
+      {!page && canFull ? (
         <div><button type="button" className="btn link" onClick={() => (onOpen ? onOpen(d.open) : null)}>{`Open the full ${d.typeName} →`}</button></div>
       ) : null}
-    </Sheet>
+    </>
+  );
+  if (!page) return <Sheet title={d.docNo} pre={<Tag tone="info">{d.typeName}</Tag>} sub={d.sub} onClose={onClose} foot={foot}>{body}</Sheet>;
+  return (
+    <>
+      <PageHead back={back} pre={<Tag>{d.typeName}</Tag>} title={d.docNo} sub={d.sub}
+        actions={canFull ? <Btn icon="eye" onClick={() => onOpen?.(d.open)}>{`Open the full ${d.typeName}`}</Btn> : null} />
+      <div className="page-body ap-page">
+        {body}
+        {foot ? <div className="pk-bar ap-foot">{foot}</div> : null}
+      </div>
+    </>
   );
 }

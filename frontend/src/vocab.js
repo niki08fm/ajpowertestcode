@@ -112,6 +112,34 @@ const ICON_FOR = {
 };
 export const iconForTone = (tone) => ICON_FOR[tone] || 'draft';
 
+/**
+ * One rule for status colours, everywhere (26 Nov 2026):
+ *   red     late / delayed
+ *   yellow  partly received (or partly sent, partly ordered)
+ *   blue    under approval — waiting for a signature
+ *   green   complete, received in full
+ * Problems (sent back, refused, short, damaged) keep their own colour;
+ * anything else in progress (ordered, on the road, with Procurement) is
+ * plain grey, so blue and yellow only ever mean those two things.
+ * Every badge passes its words and tone through here, which is how the
+ * rule holds for badges whose words come from the server too.
+ */
+const SYN = { ok: 'done', good: 'done', warn: 'attention', bad: 'stopped', none: 'neutral', '': 'neutral' };
+export function statusTone(label, tone) {
+  const base = SYN[tone ?? ''] ?? tone ?? 'neutral';
+  const t = String(label ?? '').toLowerCase().trim();
+  if (!t) return base;
+  if (/\blate\b|overdue|delay/.test(t)) return 'stopped';
+  if (/sent back|refused|rejected|cancelled|nothing allowed|\bshort\b|damaged|missing|held for review|past the limit|amend/.test(t)) return base === 'attention' ? 'stopped' : base;
+  if (/\bpart(ly|ial|ially)?\b/.test(t) && !/approv/.test(t)) return 'attention';
+  if (/(with|awaiting|waiting( for)?|under)\s+(approval|signature|a decision)|for (approval|signature)|\bto (sign|approve|check)\b|with (the )?(gm|management|project manager)\b|level \d (of \d)?|rates with management|^waiting$|being approved/.test(t)) return 'info';
+  if (/received in full|fully received|^received\b|^delivered|\bdelivered$|^complete|^done$|received there|^in stock/.test(t)) return 'done';
+  // blue and yellow mean only "under approval" and "partly received"
+  return base === 'info' || base === 'attention' ? 'neutral' : base;
+}
+const textOf = (c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : Array.isArray(c) ? c.map(textOf).join('') : '');
+export const toneOfChildren = (children, tone) => statusTone(textOf(children), tone);
+
 /** A status: tone, the word on the badge, and a sentence behind it. */
 const s = (tone, label, hint, icon) => ({ tone, label, hint, icon: icon || ICON_FOR[tone] });
 
@@ -158,14 +186,14 @@ export function prnApproval(r) {
 /** Where the material is — separate from the paperwork on purpose. */
 export const PRN_STAGE = {
   NOT_APPROVED: s('neutral', 'Not started', 'Nothing moves until the PRN is approved.', 'draft'),
-  AWAITING_PO: s('info', 'Nothing sent yet', 'Approved. The store sends it from stock, or Procurement orders it.', 'clock'),
+  AWAITING_PO: s('neutral', 'Nothing sent yet', 'Approved. The store sends it from stock, or Procurement orders it.', 'clock'),
   PO_WITH_GM: s('info', 'Order awaiting approval', 'A purchase order is raised and waiting for its approvals.', 'clock'),
-  PART_ORDERED: s('info', 'Partly ordered', 'Some of it is on a purchase order; the rest is still to buy.', 'cart'),
-  ORDERED: s('info', 'Ordered', 'On a purchase order with the supplier. Not yet at the store.', 'cart'),
-  PART_RECEIVED: s('info', 'Partly at central store', 'Some has reached the central store; the rest is still with the supplier.', 'store'),
-  AT_STORE: s('info', 'At central store', 'Received at the central store. Not yet dispatched to the site.', 'store'),
-  IN_TRANSIT: s('info', 'On the road', 'Dispatched on a delivery challan. The site has not confirmed receipt yet.', 'truck'),
-  PART_AT_SITE: s('info', 'Partly at site', 'Some of it has been received at site; the rest is still to come.', 'pin'),
+  PART_ORDERED: s('attention', 'Partly ordered', 'Some of it is on a purchase order; the rest is still to buy.', 'cart'),
+  ORDERED: s('neutral', 'Ordered', 'On a purchase order with the supplier. Not yet at the store.', 'cart'),
+  PART_RECEIVED: s('attention', 'Partly at central store', 'Some has reached the central store; the rest is still with the supplier.', 'store'),
+  AT_STORE: s('neutral', 'At central store', 'Received at the central store. Not yet dispatched to the site.', 'store'),
+  IN_TRANSIT: s('neutral', 'On the road', 'Dispatched on a delivery challan. The site has not confirmed receipt yet.', 'truck'),
+  PART_AT_SITE: s('attention', 'Partly at site', 'Some of it has been received at site; the rest is still to come.', 'pin'),
   AT_SITE: s('done', 'Received at site', 'Everything asked for is in the site\'s store.', 'check'),
 };
 export const prnStage = (stage) => PRN_STAGE[stage] || s('neutral', stage || '—');
@@ -190,8 +218,8 @@ export const PO_STAGE = {
   DRAFT: s('neutral', 'Draft', 'Not sent for approval.'),
   AWAITING_GM: s('info', 'Awaiting approval', 'Waiting for its two approvals. It goes to the supplier after both.'),
   RETURNED: s('attention', 'Sent back', 'Sent back to Procurement. Change it and send it again.'),
-  AWAITING: s('info', 'Awaiting delivery', 'Approved and with the supplier. Nothing received yet.', 'truck'),
-  PARTIAL: s('info', 'Partly received', 'Some of the order has been received; the rest is still owed.', 'truck'),
+  AWAITING: s('neutral', 'Awaiting delivery', 'Approved and with the supplier. Nothing received yet.', 'truck'),
+  PARTIAL: s('attention', 'Partly received', 'Some of the order has been received; the rest is still owed.', 'truck'),
   RECEIVED: s('done', 'Received in full', 'Everything ordered has been received.'),
   CANCELLED: s('stopped', 'Cancelled', 'It will not go any further.'),
 };
@@ -200,7 +228,7 @@ export const poStage = (k) => PO_STAGE[k] || s('neutral', k || '—');
 /* -------------------------------------------------- delivery challan */
 export const DC_STATE = {
   DRAFT: s('neutral', 'Draft', 'Not dispatched yet.'),
-  IN_TRANSIT: s('info', 'On the road', 'Dispatched. Waiting for the site to confirm receipt.', 'truck'),
+  IN_TRANSIT: s('neutral', 'On the road', 'Dispatched. Waiting for the site to confirm receipt.', 'truck'),
   PART_ACK: s('attention', 'Partly received', 'The site received part of it. The rest is unaccounted for.'),
   ACKNOWLEDGED: s('done', 'Received in full', 'The site confirmed receipt of everything on it.'),
   CANCELLED: s('stopped', 'Cancelled', 'It will not go any further.'),
@@ -233,8 +261,8 @@ export const billStatus = (k) => BILL_STATUS[k] || s('neutral', k || '—');
 export const TRANSFER_STATE = {
   AWAITING: s('info', 'Waiting for the other site', 'The site asked to send has not answered yet.'),
   TO_SEND: s('attention', 'Accepted — to send', 'The other site agreed. It still has to dispatch it.'),
-  PART_SENT: s('info', 'Partly sent', 'Some of it is on a challan; the rest is still to send.', 'truck'),
-  IN_TRANSIT: s('info', 'On the road', 'Dispatched. Waiting for the receiving site to confirm receipt.', 'truck'),
+  PART_SENT: s('attention', 'Partly sent', 'Some of it is on a challan; the rest is still to send.', 'truck'),
+  IN_TRANSIT: s('neutral', 'On the road', 'Dispatched. Waiting for the receiving site to confirm receipt.', 'truck'),
   COMPLETE: s('done', 'Done', 'Sent and received in full.'),
   REJECTED: s('stopped', 'Rejected', 'The other site will not send it.'),
   CANCELLED: s('stopped', 'Cancelled', 'It will not go any further.'),

@@ -14,6 +14,7 @@ import { prepareBoq } from './board';
 import { DocMenu } from '../store/common';
 import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
+import { statusTone } from '../../vocab';
 
 const STAGE = {
   NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
@@ -126,7 +127,7 @@ export default function SiteDetail() {
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
-          <span className={`tag ${STAGE[o.stage][1]}`}>{STAGE[o.stage][0]}</span>
+          <span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])}`}>{STAGE[o.stage][0]}</span>
           {wo ? <Btn icon="list" onClick={() => open('wo')}>Work order</Btn> : null}
           {wo && b ? <Btn icon="grid" onClick={() => open('boq')}>BOQ</Btn> : null}
           {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
@@ -250,10 +251,11 @@ function PrnsSheet({ site, plan, onClose }) {
   const pick = kinds.find((k) => k[0] === f)[2];
   const today = todayIso();
   const st = (p) => {
-    if (p.status === 'SUBMITTED') return [`With ${p.waiting_on === 'PM' ? p.pm_name || 'the PM' : p.waiting_on === 'GM' ? p.gm_name || 'the GM' : 'Management'}`, 'neutral'];
+    if (p.status === 'SUBMITTED') return [`With ${p.waiting_on === 'PM' ? p.pm_name || 'the PM' : p.waiting_on === 'GM' ? p.gm_name || 'the GM' : 'Management'}`, 'info'];
     if (p.status === 'RETURNED') return ['Sent back', 'stopped'];
     const n = got(p);
-    return n >= 100 ? ['Fully received', 'done'] : [n ? 'Part received' : 'Approved · nothing yet', String(p.needed_by).slice(0, 10) < today ? 'attention' : 'info'];
+    const late = p.needed_by && String(p.needed_by).slice(0, 10) < today;
+    return n >= 100 ? ['Fully received', 'done'] : [`${n ? 'Part received' : 'Approved · nothing yet'}${late ? ' · late' : ''}`, late ? 'stopped' : n ? 'attention' : 'neutral'];
   };
   const rows = all.filter(pick).map((p) => ({
     id: p.doc_no, by: p.raised_by_name, raised: D(p.indent_date || p.created_at), _s_raised: String(p.indent_date || p.created_at).slice(0, 10),

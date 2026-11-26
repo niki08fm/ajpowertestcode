@@ -7,7 +7,7 @@ import { useApi, Loading, Banner, Field, Modal, useToast } from '../components/u
  * master — one company with two ledgers is how you stop knowing what you
  * owe whom. Opened from Procurement's Suppliers.
  */
-export function SupplierForm({ id, makes, onClose, onDone }) {
+export function SupplierForm({ id, onClose, onDone }) {
   const toast = useToast();
   const { data, loading } = useApi(id ? `/suppliers/${id}` : null, [id]);
   const [f, setF] = useState(null);
@@ -17,10 +17,9 @@ export function SupplierForm({ id, makes, onClose, onDone }) {
     name: data.name, gstin: data.gstin || '', address: data.address || '',
     contactName: data.contact_name || '', contactPhone: data.contact_phone || '',
     email: data.email || '', termsDays: String(data.terms_days),
-    makes: (data.makeList || []).map((m) => m.id),
   } : {
     name: '', gstin: '', address: '', contactName: '', contactPhone: '',
-    email: '', termsDays: '30', makes: [],
+    email: '', termsDays: '30',
   });
 
   const set = (k) => (e) => setF({ ...form, [k]: e.target.value });
@@ -38,7 +37,6 @@ export function SupplierForm({ id, makes, onClose, onDone }) {
         contactPhone: form.contactPhone || undefined,
         email: form.email || undefined,
         termsDays: Number(form.termsDays) || 30,
-        makes: form.makes,
       };
       if (id) await api.patch(`/suppliers/${id}`, body);
       else await api.post('/suppliers', body);
@@ -85,23 +83,6 @@ export function SupplierForm({ id, makes, onClose, onDone }) {
       <Field label="Email"><input className="inp" value={form.email} onChange={set('email')} /></Field>
       <Field label="Address">
         <textarea className="inp" rows={2} value={form.address} onChange={set('address')} />
-      </Field>
-      <Field label="Makes they carry"
-        hint="So a comparison offers the right people rather than the whole list.">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {makes.map((m) => {
-            const on = form.makes.includes(m.id);
-            return (
-              <button key={m.id} type="button" className={`btn sm ${on ? 'pri' : ''}`}
-                onClick={() => setF({
-                  ...form,
-                  makes: on ? form.makes.filter((x) => x !== m.id) : [...form.makes, m.id],
-                })}>
-                {m.name}
-              </button>
-            );
-          })}
-        </div>
       </Field>
     </Modal>
   );

@@ -62,7 +62,7 @@ export default function ProcHome() {
       { label: 'In the cart', value: d.cart, sub: 'items to order', go: () => nav('/procure/cart') },
       { label: 'Items short', value: d.short.length, sub: 'not covered by stock or orders', tone: d.short.length ? 'stopped' : '', go: () => nav('/procure/stock?flt=short') },
       { label: 'Waiting approval', value: d.wait, sub: 'comparisons and orders', go: () => nav('/procure/orders') },
-      { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: d.late ? 'attention' : '', go: () => nav('/procure/orders') },
+      { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: d.late ? 'stopped' : '', go: () => nav('/procure/orders') },
       { label: 'Ordered this month', value: M(d.month), sub: 'approved orders, incl. GST', go: () => nav('/report-center') }]} />
   );
   const shortMini = () => (

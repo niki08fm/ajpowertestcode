@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, longDate, relDays } from '../api';
 import { Icon } from './icons';
 import { CardFold } from './proto';
-import { iconForTone } from '../vocab';
+import { iconForTone, statusTone, toneOfChildren } from '../vocab';
 
 /* --------------------------------------------------------- toasts */
 const ToastCtx = createContext(() => {});
@@ -111,7 +111,7 @@ export function DateField({ label, value, onChange, hint, min, max, disabled, id
 
 /** A small label on a row. New screens use <Status>; this keeps the old ones working. */
 export const Tag = ({ kind = '', children, title }) => (
-  <span className={`tag ${kind}`} title={title}>{children}</span>
+  <span className={`tag ${toneOfChildren(children, kind)}`} title={title}>{children}</span>
 );
 
 /**
@@ -120,8 +120,8 @@ export const Tag = ({ kind = '', children, title }) => (
  * label directly. The hint becomes the tooltip and the accessible name.
  */
 export function Status({ is, tone, label, icon, hint, lg, sub }) {
-  const t = is?.tone || tone || 'neutral';
   const word = is?.label || label;
+  const t = statusTone(typeof word === 'string' ? word : '', is?.tone || tone || 'neutral');
   const why = is?.hint || hint;
   return (
     <span className={`status ${t} ${lg ? 'lg' : ''}`} title={why || undefined}>
@@ -382,6 +382,66 @@ export function ItemPicker({ value, onPick, placeholder = 'Search items by name 
   );
 }
 
+/* ------------------------------------------------------ search select
+   A dropdown you can type into: the list filters as you type, arrows and
+   Enter pick, Escape closes. For lists too long to read down — suppliers,
+   clients. With `value` it shows what is chosen; without one (clear) it
+   is an "add" box that empties itself after each pick.
+   options: [{ value, label, sub }]; extra: rows pinned under the list
+   (like "+ Add a client"), picked through onExtra. */
+export function SearchSelect({ value, options, onChange, placeholder = 'Type to search…', clear, extra, onExtra, width, ariaLabel, autoFocus, empty = 'No match' }) {
+  const chosen = options.find((o) => String(o.value) === String(value ?? ''));
+  const [q, setQ] = useState(chosen?.label || '');
+  const [open, setOpen] = useState(false);
+  const [cur, setCur] = useState(0);
+  const box = useRef(null);
+  useEffect(() => { if (!clear) setQ(chosen?.label || ''); }, [chosen?.label, clear]);
+  useEffect(() => {
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) { setOpen(false); if (!clear) setQ(chosen?.label || ''); } };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [chosen?.label, clear]);
+  const w = q.trim().toLowerCase();
+  const typing = w && w !== (chosen?.label || '').toLowerCase();
+  const hits = (typing ? options.filter((o) => `${o.label} ${o.sub || ''}`.toLowerCase().includes(w)) : options).slice(0, 50);
+  const rows = hits.concat((extra || []).map((x) => ({ ...x, extra: true })));
+  const choose = (o) => {
+    setOpen(false);
+    if (o.extra) { onExtra?.(o.value); if (!clear) setQ(chosen?.label || ''); return; }
+    onChange(o.value, o);
+    setQ(clear ? '' : o.label);
+  };
+  return (
+    <div className="opick sselect" ref={box} style={width ? { width } : undefined}>
+      <input
+        className="inp" value={q} placeholder={placeholder} autoFocus={autoFocus} aria-label={ariaLabel || placeholder}
+        role="combobox" aria-expanded={open} aria-autocomplete="list" autoComplete="off" spellCheck={false}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); setCur(0); }}
+        onFocus={(e) => { e.target.select(); setOpen(true); }}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setCur((c) => Math.min(c + 1, rows.length - 1)); }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setCur((c) => Math.max(c - 1, 0)); }
+          if (e.key === 'Enter' && open && rows[cur]) { e.preventDefault(); choose(rows[cur]); }
+          if (e.key === 'Escape') { setOpen(false); if (!clear) setQ(chosen?.label || ''); }
+        }}
+      />
+      <span className="ss-caret" aria-hidden="true">▾</span>
+      {open && (
+        <div className="res" role="listbox">
+          {hits.length ? null : <button type="button" disabled style={{ color: 'var(--muted)' }}><b>{empty}</b></button>}
+          {rows.map((o, i) => (
+            <button key={`${o.extra ? 'x' : 'o'}${o.value}`} type="button" role="option" aria-selected={i === cur}
+              className={`${i === cur ? 'cur' : ''}${o.extra ? ' ss-extra' : ''}${String(o.value) === String(value ?? '') && !o.extra ? ' on' : ''}`}
+              onMouseEnter={() => setCur(i)} onClick={() => choose(o)}>
+              {o.label}{o.sub ? <small>{o.sub}</small> : null}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------ client picker
    A client has to exist before a site can belong to one, and the only
    moment anybody discovers a client is missing is the moment they are
@@ -409,20 +469,11 @@ export function ClientPicker({
   return (
     <>
       <div style={{ display: 'flex', gap: 6 }}>
-        <select className="inp" style={{ width }} value={value || ''} autoFocus={autoFocus}
-          onChange={(e) => {
-            if (e.target.value === '__new') { setAdding(true); return; }
-            onChange(e.target.value);
-          }}>
-          <option value="">Choose the client…</option>
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}{c.gstin ? ` · ${c.gstin}` : ''}
-            </option>
-          ))}
-          <option disabled>──────────</option>
-          <option value="__new">+ Add a client</option>
-        </select>
+        <SearchSelect width={width} value={value || ''} autoFocus={autoFocus} placeholder="Choose the client — type to search"
+          ariaLabel="Client" empty="No client by that name"
+          options={clients.map((c) => ({ value: String(c.id), label: c.name, sub: c.gstin || undefined }))}
+          onChange={(v) => onChange(String(v))}
+          extra={[{ value: '__new', label: '+ Add a client' }]} onExtra={() => setAdding(true)} />
         <button type="button" className="btn" aria-label="Add a client"
           onClick={() => setAdding(true)}><Icon name="plus" /></button>
       </div>

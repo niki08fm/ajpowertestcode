@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useRo } from './proto';
 import { Icon } from './icons';
 import { money } from '../api';
+import { statusTone } from '../vocab';
 
 /**
  * The smart table of the redesign (a Fiori-style list report): search and
@@ -51,7 +52,7 @@ export function Cell({ c, r }) {
   const v = r[c.k];
   const sub = c.sub && r[c.sub] ? <small>{r[c.sub]}</small> : null;
   if (c.kind === 'tag' && Array.isArray(v)) {
-    const tg = <span className={`tag ${v[1] || ''}`}>{v[0]}</span>;
+    const tg = <span className={`tag ${statusTone(v[0], v[1])}`}>{v[0]}</span>;
     return sub ? <span className="cell2">{tg}{sub}</span> : tg;
   }
   if (c.kind === 'bar' && Array.isArray(v)) {

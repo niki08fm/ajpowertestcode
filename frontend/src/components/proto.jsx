@@ -5,6 +5,7 @@
  */
 import { cloneElement, createContext, useContext, useEffect, useState } from 'react';
 import { Icon } from './icons';
+import { toneOfChildren } from '../vocab';
 
 /**
  * Read-only: a department's desk as Management and the GM see it
@@ -201,7 +202,7 @@ export const Sel = ({ id, value, onChange, options, blank, label, disabled }) =>
   </select>
 );
 
-export const Tag = ({ tone, children }) => <span className={`tag ${tone || ''}`}>{children}</span>;
+export const Tag = ({ tone, children }) => <span className={`tag ${toneOfChildren(children, tone)}`}>{children}</span>;
 
 /** A short list on a desk card (design/prototype: SCR.MiniList). rows: { k, t, s, r, tone, go } */
 export function MiniList({ title, sub, rows: all0, max = 5, total, all: seeAll0, empty }) {
@@ -453,7 +454,7 @@ export function ChainView({ trail, steps: given, none }) {
         return (
           <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
             <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || (s.who || []).join(' or ') || 'Nobody active can sign'}</small></span>
-            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'attention' : 'neutral'}>{state}</Tag></div>
+            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'info' : 'neutral'}>{state}</Tag></div>
         );
       })}
       {(trail?.events || []).length ? (

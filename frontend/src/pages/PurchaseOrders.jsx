@@ -44,7 +44,7 @@ function poNext(data) {
         then: 'Change it and send it for approval again, or cancel it. Approval starts again at level 1.' };
     case 'APPROVED':
       return Number(data.pending_qty) > 0
-        ? { tone: Number(data.overdue) === 1 ? 'attention' : 'info', icon: 'truck',
+        ? { tone: Number(data.overdue) === 1 ? 'stopped' : Number(data.received_qty) > 0 ? 'attention' : 'neutral', icon: 'truck',
           now: Number(data.received_qty) > 0
             ? `Approved · partly received — ${qty(data.pending_qty)} still to receive`
             : `Approved · with the supplier — nothing received yet`,

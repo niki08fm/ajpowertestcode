@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHead } from '../../App';
 import { api } from '../../api';
-import { useApi, Loading, ErrorNote, useToast } from '../../components/ui';
+import { useApi, Loading, ErrorNote, useToast, SearchSelect } from '../../components/ui';
 import { Btn, Card, Empty, Banner, Field, Area, Avatar } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
@@ -91,7 +91,7 @@ function CheckoutBody({ data }) {
   f.sups.forEach((s) => { const l = land(s); if (l.complete && (best == null || l.landed < land(best).landed)) best = s; });
   const chosenOk = f.chosen && f.sups.includes(Number(f.chosen)); const chosenFull = chosenOk && land(f.chosen).complete;
   const needWhy = chosenFull && best && best !== Number(f.chosen) && !f.reason.trim();
-  const cmpBlock = !items.some((it) => it.qty > 0) ? 'Every quantity is 0' : !chosenOk ? 'Choose the supplier to order from' : !chosenFull ? `Type every rate for ${name(f.chosen)}` : needWhy ? `Say why ${name(f.chosen)} and not ${name(best)}` : '';
+  const cmpBlock = !items.some((it) => it.qty > 0) ? 'Every quantity is 0' : !f.sups.length ? 'Add a supplier to compare' : !chosenOk ? 'Choose the supplier to order from' : !chosenFull ? `Type every rate for ${name(f.chosen)}` : needWhy ? `Say why ${name(f.chosen)} and not ${name(best)}` : '';
   const qty = Object.fromEntries(items.filter((it) => it.qty > 0).map((it) => [it.key, it.qty]));
   const split = planSplit(groups, qty, f.direct, store?.id);
   const places = Object.keys(split).sort((a, b) => (Number(a) === store?.id) - (Number(b) === store?.id));
@@ -164,12 +164,14 @@ function CheckoutBody({ data }) {
           <Btn icon="down" onClick={download}>Download comparison sheet</Btn>
           <label className="btn"><Icon name="up" />Upload filled sheet<input type="file" accept=".xlsx,.csv" style={{ display: 'none' }} aria-label="Upload the filled comparison sheet" onChange={upload} /></label>
           <span className="sp" style={{ flex: 1 }} />
-          {addable.slice(0, 6).map((s) => <Btn key={s.id} kind="sm" icon="plus" onClick={() => setF({ sups: f.sups.concat([s.id]) })}>{s.name}</Btn>)}
+          <SearchSelect clear width={320} placeholder={addable.length ? 'Add a supplier — type to search' : 'Every supplier is in'} ariaLabel="Add a supplier"
+            empty="No supplier by that name" options={addable.map((x) => ({ value: x.id, label: x.name, sub: [x.code, x.city].filter(Boolean).join(' · ') || undefined }))}
+            onChange={(v) => setF({ sups: f.sups.concat([Number(v)]) })} />
         </div>
         <div className="card ck-card"><div className="ck-scroll"><table className="ck-mx">
           <thead><tr><th className="it">Item</th><th className="q">Qty</th>{f.sups.map((s) => { const on = Number(f.chosen) === s; return (
-            <th key={s} className={`sup${on ? ' on' : ''}`}><span className="sh"><b>{name(s)}</b><small>{`${SUP[s]?.city || ''}${s === best ? ' · lowest' : ''}`}</small></span>
-              {f.sups.length > 1 ? <button type="button" className="ck-x" aria-label={`Remove ${name(s)}`} onClick={() => setF({ sups: f.sups.filter((x) => x !== s), chosen: Number(f.chosen) === s ? '' : f.chosen })}>×</button> : null}</th>); })}</tr></thead>
+            <th key={s} className={`sup${on ? ' on' : ''}`}><span className="sh"><b>{name(s)}</b><small>{`${SUP[s]?.city || ''}${s === best ? ' · lowest' : ''}`}</small>
+              <button type="button" className="ck-rm" title={`Take ${name(s)} out of the comparison`} aria-label={`Remove ${name(s)}`} onClick={() => setF({ sups: f.sups.filter((x) => x !== s), chosen: Number(f.chosen) === s ? '' : f.chosen })}>Remove</button></span></th>); })}</tr></thead>
           <tbody>
             {items.map((it) => { const lo = lowOf(it.key); return (
               <tr key={it.key}><td className="it"><span className="fp-i"><Avatar code={it.code} size={30} /><span><b>{it.name}</b><small>{`${it.code}${it.make ? ` · ${it.make}` : ''}${it.last ? ` · last paid ${inr(it.last)}` : ''}`}</small></span></span></td>
@@ -182,13 +184,13 @@ function CheckoutBody({ data }) {
             <tr className="ck-totr"><td className="it" colSpan="2">Landed cost<small>quoted − discount + freight</small></td>{f.sups.map((s) => { const l = land(s); return (
               <td key={s} className={`r${s === best ? ' lo' : ''}${Number(f.chosen) === s ? ' on' : ''}`}><b>{l.complete ? M(l.landed) : `${l.quoted} of ${items.length} quoted`}</b>{s === best ? <small className="good-t">lowest</small> : null}</td>); })}</tr>
             <tr className="ck-pickr"><td className="it" colSpan="2">Order from</td>{f.sups.map((s) => { const on = Number(f.chosen) === s; return (
-              <td key={s} className={on ? 'on' : ''}><button type="button" className={`ck-pick${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} onClick={() => setF({ chosen: s })}><span className="box" aria-hidden="true">{on ? '✓' : ''}</span>{on ? 'Chosen' : 'Choose'}</button></td>); })}</tr>
-          </tbody></table></div></div>
+              <td key={s} className={on ? 'on' : ''}><button type="button" className={`ck-pick${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} title={on ? 'Click again to undo the choice' : undefined} onClick={() => setF({ chosen: on ? '' : s })}><span className="box" aria-hidden="true">{on ? '✓' : ''}</span>{on ? 'Chosen' : 'Choose'}</button></td>); })}</tr>
+          </tbody></table></div>{f.sups.length ? null : <div className="ck-none">No supplier in the comparison. Add one above — type its name.</div>}</div>
         {chosenFull && best && best !== Number(f.chosen) ? (
           <Field label={`Why ${name(f.chosen)} and not ${name(best)}, which lands ${M(land(f.chosen).landed - land(best).landed)} cheaper? Management reads this.`}><Area value={f.reason} onChange={(v) => setF({ reason: v })} /></Field>
         ) : null}
         <small className="muted">Ordering more than the cart holds? The extra comes to the central store as stock. Ordering less leaves the rest in the cart.</small>
-        <div className="pk-bar"><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn><span className="sp" /><span className={cmpBlock ? 'warn-t' : 'good-t'}>{cmpBlock || `${name(f.chosen)} chosen`}</span><Btn kind="pri" disabled={!!cmpBlock} onClick={() => go('del')}>Next: delivery</Btn></div>
+        <div className="pk-bar"><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn><span className="sp" /><span className={cmpBlock ? 'warn-t' : 'good-t'}>{cmpBlock || `${name(f.chosen)} chosen`}</span>{chosenOk ? <Btn kind="sm" onClick={() => setF({ chosen: '', reason: '' })}>Clear choice</Btn> : null}<Btn kind="pri" disabled={!!cmpBlock} onClick={() => go('del')}>Next: delivery</Btn></div>
       </>
     );
   };

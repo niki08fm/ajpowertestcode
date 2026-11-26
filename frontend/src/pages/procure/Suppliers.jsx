@@ -13,7 +13,6 @@ import { SupplierForm } from '../../components/SupplierForm';
  */
 export default function ProcSuppliers() {
   const r = useApi('/procure/suppliers');
-  const makes = useApi('/masters/makes');
   const [open, setOpen] = useState(null);
   const head = <PageHead title="Suppliers" sub="Who we buy from, and how they deliver." actions={<Btn kind="pri" icon="plus" onClick={() => setOpen('new')}>Add a supplier</Btn>} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
@@ -32,7 +31,7 @@ export default function ProcSuppliers() {
               late: s.late || '—', lateTone: s.late ? 'bad' : '', open: s.open || '—', _id: s.id, _key: s.id }))} />
         </Card>
       </div>
-      {open ? <SupplierForm id={open === 'new' ? null : open} makes={makes.data || []} onClose={() => setOpen(null)} onDone={() => { setOpen(null); r.reload(); }} /> : null}
+      {open ? <SupplierForm id={open === 'new' ? null : open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); r.reload(); }} /> : null}
     </>
   );
 }
