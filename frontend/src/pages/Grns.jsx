@@ -192,6 +192,7 @@ export function GrnDetail() {
   const nav = useNavigate();
   const toast = useToast();
   const { data, error, loading, reload } = useApi(`/grns/${id}`, [id]);
+  const [inv, setInv] = useState(null);   // the number being typed while the box is open
 
   if (loading && !data) return <Loading what="the GRN" />;
   if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
@@ -201,6 +202,14 @@ export function GrnDetail() {
       const r = await api.post(`/grns/${id}/confirm`);
       toast(`${units(r.qty)} put into stock`, 'ok');
       reload();
+    } catch (e) { toast(e.message, 'bad'); }
+  };
+
+  // the supplier's number, left blank at the gate: it is what the invoices are made from
+  const saveInvoice = async () => {
+    try {
+      const r = await api.post(`/grns/${id}/invoice`, { invoiceNo: inv.trim() });
+      toast(r.message, 'ok'); setInv(null); reload();
     } catch (e) { toast(e.message, 'bad'); }
   };
 
@@ -228,6 +237,9 @@ export function GrnDetail() {
           `Received at ${data.site_name} on ${dmy(data.receipt_date)}`]}
         actions={
           <>
+            {data.status === 'CONFIRMED' && canWrite(`/grns/${id}/invoice`)
+              ? <button className="btn" onClick={() => setInv(data.supplier_dc || '')}>
+                {data.supplier_dc ? 'Change challan / invoice no.' : 'Add challan / invoice no.'}</button> : null}
             <button className="btn" onClick={grab}><Icon name="download" size={14} />Download GRN</button>
             {data.canConfirm && canWrite('/grns') && <button className="btn pri" onClick={confirm}>Put into stock</button>}
           </>
@@ -399,6 +411,16 @@ export function GrnDetail() {
           </div>
         </div>
       </div>
+      {inv != null ? (
+        <Modal title={data.supplier_dc ? "Change the supplier's challan / invoice number" : "Add the supplier's challan / invoice number"}
+          sub={`${data.doc_no} · ${data.supplier_name}`} onClose={() => setInv(null)}
+          footer={<><button className="btn" onClick={() => setInv(null)}>Cancel</button>
+            <button className="btn pri" disabled={!inv.trim()} onClick={saveInvoice}>Save</button></>}>
+          <Field label="Supplier's challan or invoice number" hint="As printed on the supplier's own paper. Supplier invoices are made from this number.">
+            <input className="inp code" spellCheck={false} autoComplete="off" autoFocus value={inv} onChange={(e) => setInv(e.target.value)} />
+          </Field>
+        </Modal>
+      ) : null}
     </>
   );
 }

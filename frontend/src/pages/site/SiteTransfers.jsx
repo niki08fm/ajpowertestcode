@@ -201,10 +201,13 @@ export function TransferDoc() {
   const nav = useNavigate();
   const toast = useToast();
   const r = useApi(`/transfers/${id}`, [id]);
+  // a site goes back to its list; anyone else (Management, Procurement) back to where they came from
+  const { access } = useApp();
+  const back = ['Site', 'Project Manager'].includes(access?.role) ? { to: '/site/transfers', label: 'Site transfers' } : { to: -1, label: 'Back' };
   const [cancel, setCancel] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (r.error) return <><PageHead back={{ to: '/site/transfers', label: 'Site transfers' }} title="Request" /><div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <><PageHead back={{ to: '/site/transfers', label: 'Site transfers' }} title="…" /><div className="page-body"><Loading what="the request" /></div></>;
+  if (r.error) return <><PageHead back={back} title="Request" /><div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <><PageHead back={back} title="…" /><div className="page-body"><Loading what="the request" /></div></>;
   const t = r.data;
   const st = askState(t);
   const ev = (a) => t.events.find((e) => e.action === a);
@@ -229,7 +232,7 @@ export function TransferDoc() {
   };
   return (
     <>
-      <PageHead back={{ to: '/site/transfers', label: 'Site transfers' }} title={t.docNo}
+      <PageHead back={back} title={t.docNo}
         sub={`${t.from.name} → ${t.to.name} · site transfer request`} />
       <div className="page-body">
         <div className="gap">

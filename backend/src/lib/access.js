@@ -47,6 +47,8 @@ const ROLES = {
   STORE: 'Store',
   PROCUREMENT: 'Procurement',
   BILLING: 'Billing',
+  // reads the suppliers' invoices: the items on each at the rates agreed
+  ACCOUNTS: 'Accounts',
 };
 const ALL_ROLES = Object.values(ROLES);
 const OVERSEERS = [ROLES.MANAGEMENT, ROLES.GM];
@@ -89,6 +91,8 @@ const WRITES = [
   [/^\/transfers(\/|$)/, [ROLES.STORE]],
   // an order delivered straight to a site is signed for at that site
   [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
+  // the supplier's invoice number, added to a goods receipt when the invoice comes after the goods
+  [/^\/grns\/\d+\/invoice$/, [ROLES.STORE, ROLES.SITE, ROLES.PM, ROLES.PROCUREMENT, ROLES.ACCOUNTS]],
   // a new item: Planning adds one too, when a BOQ needs what the
   // master lacks. Changing an existing item stays with the store.
   [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],

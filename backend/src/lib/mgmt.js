@@ -254,7 +254,7 @@ async function tracker(user, { branchId, siteId } = {}) {
   for (const x of trs) {
     if (siteId && Number(x.to_site_id) !== Number(siteId) && Number(x.from_site_id) !== Number(siteId)) continue;
     const base = { type: 'TR', id: x.doc_no, key: `TR${x.id}`, where: `${x.from_name} → ${x.to_name}`, value: 0, since: x.request_date,
-      go: x.indent_id ? `/indents/${x.indent_id}` : `/approvals?open=SITE_TRANSFER:${x.id}` };
+      go: x.indent_id ? `/indents/${x.indent_id}` : `/site/transfers/${x.id}` };
     if (['REJECTED', 'DECLINED', 'CANCELLED', 'COMPLETE'].includes(x.state)) {
       push({ ...base, open: false, closed: x.decided_at || x.proc_at || x.request_date, tone: 'done',
         stage: { COMPLETE: 'Received there', DECLINED: 'Rejected by Procurement', CANCELLED: 'Cancelled' }[x.state] || 'Rejected' });

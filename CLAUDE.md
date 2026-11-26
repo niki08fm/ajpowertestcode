@@ -35,7 +35,8 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 | Planning | Home, Sites, BOQs, Clients, Stores, Item master | ✅ |
 | Site | Home, PRNs, Receive deliveries, Site stock, Expenses, Site transfers (ask another site · asked of us), Progress (PM) | ✅ |
 | Store | Home, Pack & dispatch, PRNs to fulfil, Receive from suppliers, Request material, Stock, Stock audit, Damage & missing, Challans | ✅ |
-| Procure | Home, Approvals, PRNs, Cart, Orders, Stock everywhere, Suppliers | ✅ |
+| Procure | Home, Approvals, PRNs, Cart, Orders, Invoices, Stock everywhere, Suppliers | ✅ |
+| Accounts | Supplier invoices (`/invoices`: invoices, item lines at the order rates, receipts without an invoice; one invoice `/invoices/view`) | ✅ |
 | Billing | Home, Projects, bill sheet, RA bills | ✅ |
 | Approvals | One inbox and approval sheet for 8 document types | ✅ |
 | Auth | scrypt sessions (no bcrypt/JWT lib), password change | ✅ |
@@ -46,7 +47,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
-> **Note — Migrations**: 001–044 (`043_expense_two_levels.sql`: an expense is signed by the GM, then settled by Management; `044_site_transfer_requests.sql`: a site asks another site for material — TI, no PRN — Procurement approves, the other site accepts and sends). Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in Documents → Pending).
+> **Note — Migrations**: 001–045 (`043_expense_two_levels.sql`: an expense is signed by the GM, then settled by Management; `044_site_transfer_requests.sql`: a site asks another site for material — TI, no PRN — Procurement approves, the other site accepts and sends; `045_supplier_invoices.sql`: the Accounts login; supplier invoices are read from the challan / invoice number typed when a delivery is acknowledged, `goods_receipts.supplier_dc`). Two files share the number 029 and two share 035; the runner applies files in name order, so all of them run. `037_work_order_drafts.sql` keeps the work order Planning is typing; 038–042 add BOQ line makes, expense photos, the store's operations, the procurement cart and the store's indent cart (a shared draft the store places as one store indent, IND/…; no approval, Management follows it in Documents → Pending).
 
 ---
 
@@ -108,7 +109,7 @@ ajpowertestcode/
 │   │   ├── config/db.js         ← MySQL pool: many, one, run, tx
 │   │   ├── config/env.js        ← Env vars with defaults (auth flag, trialPassword, sessionDays)
 │   │   ├── db/
-│   │   │   ├── migrations/      ← 001–044 SQL migration files
+│   │   │   ├── migrations/      ← 001–045 SQL migration files
 │   │   │   ├── seeds/           ← 001_reference, 002_items
 │   │   │   ├── openingStock.js  ← One-time central store opening stock loader
 │   │   │   └── setup.js         ← Migration + seed runner (idempotent, --fresh flag)

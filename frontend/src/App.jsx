@@ -27,6 +27,8 @@ import Login from './pages/Login';
 const Alerts = lazy(() => import('./pages/Alerts'));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
+const Invoices = lazy(() => import('./pages/procure/Invoices'));
+const InvoiceView = lazy(() => import('./pages/procure/Invoices').then((m) => ({ default: m.InvoiceView })));
 const ApprovalPage = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.ApprovalPage })));
 const PlanningDesk = lazy(() => import('./pages/planning/Desk'));
 const MgmtHome = lazy(() => import('./pages/mgmt/MgmtHome'));
@@ -139,6 +141,7 @@ export const SECTIONS = [
       { to: '/approvals', icon: 'inbox', label: 'Approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
       { to: '/mgmt/docs', icon: 'receipt', label: 'Documents', head: true },
       { to: '/mgmt/fin', icon: 'wallet', label: 'Financials' },
+      { to: '/invoices', icon: 'receipt', label: 'Supplier invoices' },
       { to: '/mgmt/projects', icon: 'building', label: 'Projects' },
       { to: '/site/progress', icon: 'trend', label: 'Progress', gm: true },
       { to: '/mgmt/material', icon: 'box', label: 'Material' },
@@ -225,6 +228,7 @@ export const SECTIONS = [
       { to: '/procure/prns', icon: 'clip', label: 'PRNs', badge: 'dec', tone: 'y', badgeSays: 'PRNs and store indents to decide' },
       { to: '/procure/cart', icon: 'cart', label: 'Cart', end: true, badge: 'cart', badgeSays: 'items to order' },
       { to: '/procure/orders', icon: 'receipt', label: 'Orders', badge: 'ord', tone: 'y', badgeSays: 'orders that need you' },
+      { to: '/invoices', icon: 'wallet', label: 'Invoices' },
       { to: '/procure/stock', icon: 'box', label: 'Stock', more: true, badge: 'short', tone: 'r', badgeSays: 'items short for open PRNs' },
       { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true, badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for you to check' },
       { to: '/suppliers', icon: 'users', label: 'Suppliers', more: true },
@@ -250,6 +254,15 @@ export const SECTIONS = [
       // reached from other pages, never from the menu
       { to: '/billing/projects', label: 'Billing overview', hidden: true, up: '/billing' },
       { to: '/billing/sheet', label: 'Bill sheet', hidden: true, up: '/billing' },
+    ],
+  },
+  {
+    // the suppliers' invoices: typed on the goods receipt, read with the items at the order's rates
+    id: 'accounts',
+    label: 'Accounts',
+    icon: 'wallet',
+    screens: [
+      { to: '/invoices', icon: 'wallet', label: 'Supplier invoices', head: true },
     ],
   },
   {
@@ -292,6 +305,8 @@ const OVERSEE = {
   store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/store/requests'],
   procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons/', '/purchase-orders/'],
   billing: ['/billing', '/billing/bills', '/billing/projects'],
+  // drawn under Management's own Supplier invoices, not as a section of its own
+  accounts: ['/invoices'],
   help: 'all',
 };
 const MENU = {
@@ -309,9 +324,10 @@ const MENU = {
   Store: { store: 'all', help: 'all' },
   Procurement: { procure: 'all', help: 'all' },
   Billing: { billing: 'all', help: 'all' },
+  Accounts: { accounts: 'all', help: 'all' },
 };
 // open to an overseer by path, but they are forms for doing the work
-const DOING = [/^\/indents\/new/, /\/edit$/, /^\/sites\/new/, /^\/site\/(issue|returns|transfers)/,
+const DOING = [/^\/indents\/new/, /\/edit$/, /^\/sites\/new/, /^\/site\/(issue|returns)/, /^\/site\/transfers(\/new)?$/,
   /^\/store\/(issue|source)/, /^\/grns$/];
 
 // who is told when a delivery goes wrong or an order runs late
@@ -333,7 +349,7 @@ export function menuFor(access) {
       screens = screens.filter((x) => !(x.mgmtOnly && gm)).map((x) => (x.gm && !gm ? { ...x, hidden: true } : x));
       // the GM's menu runs Projects, Progress, Financials, Material, Departments, Report center
       if (gm) {
-        const order = ['/home', '/approvals', '/mgmt/docs', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/mgmt/material', '/mgmt/depts', '/report-center'];
+        const order = ['/home', '/approvals', '/mgmt/docs', '/mgmt/projects', '/site/progress', '/mgmt/fin', '/invoices', '/mgmt/material', '/mgmt/depts', '/report-center'];
         screens = [...screens].sort((a, b) => (order.indexOf(a.to) + 1 || 99) - (order.indexOf(b.to) + 1 || 99));
       }
       return { ...sec, navCaption: gm ? 'My projects' : sec.navCaption, screens };
@@ -375,11 +391,14 @@ export function menuFor(access) {
   });
 }
 
-// One document, by its number: a PRN, a goods receipt, a challan, a purchase order.
-// Every login may read one it is handed a link to (a PRN on a store's list, a challan
-// on a bill, a GRN in a report); the server still keeps a site's PRNs to that site,
-// and the page offers only the actions the login may take.
-const DOC = /^\/(indents|grns|challans|purchase-orders)\/\d+$/;
+// One document, by its number: a PRN, a goods receipt, a challan, a purchase order,
+// a site transfer request, a rate comparison, a damage note. Every login may read one
+// it is handed a link to (a PRN on a store's list, a challan on a bill, a GRN in a
+// report, anything waiting on it or received by it); the server still keeps a site's
+// PRNs to that site, and the page offers only the actions the login may take.
+const DOC = /^\/(indents|grns|challans|purchase-orders|site\/transfers)\/\d+$/;
+// these carry rates and values, so a site login (quantities only) does not open them
+const MONEY_DOC = /^\/(comparisons|store\/losses)\/\d+$/;
 
 /** May this login open this path at all? */
 const reachable = (sections, access, pathname) => {
@@ -387,7 +406,9 @@ const reachable = (sections, access, pathname) => {
   if (pathname === '/' || pathname.startsWith('/desk/')) return true;
   if (access?.overseer && DOING.some((re) => re.test(pathname))) return false;
   // a login that only keeps a site store sees quantities, never an order's money
-  if (DOC.test(pathname)) return !(access?.keeperOnly && pathname.startsWith('/purchase-orders/'));
+  // a site login's purchase order page shows quantities only (PurchaseOrders.jsx, noMoney)
+  if (DOC.test(pathname)) return true;
+  if (MONEY_DOC.test(pathname)) return !['Site', 'Project Manager'].includes(access?.role);
   // the Tracker's old address is the Pending view of Documents now
   if (pathname === '/mgmt/tracker') return reachable(sections, access, '/mgmt/docs');
   return sections.some((sec) => sec.screens.some((x) => pathname === x.to
@@ -395,11 +416,9 @@ const reachable = (sections, access, pathname) => {
 };
 
 // departments moved to the agreed look (look-v2.css, unslop.css), one at a time
-const NEW_LOOK = ['Planning', 'Management', 'General Manager', 'Project Manager', 'Site', 'Store', 'Procurement', 'Billing'];
+const NEW_LOOK = ['Planning', 'Management', 'General Manager', 'Project Manager', 'Site', 'Store', 'Procurement', 'Billing', 'Accounts'];
 
-export const SOON = [
-  { id: 'accounts', label: 'Accounts', icon: 'wallet' },
-];
+export const SOON = [];
 
 /**
  * Which department's options to open.
@@ -586,7 +605,7 @@ function Shell({ children }) {
   const roleLabel = access?.keeperOnly ? 'Store keeper' : user.department;
   const projects = board.sites.length || allSites.length;
   const scopeLabel = site ? site.name : store ? store.name
-    : ['Management', 'Planning', 'Procurement', 'Billing'].includes(user.department) ? `All ${projects} projects`
+    : ['Management', 'Planning', 'Procurement', 'Billing', 'Accounts'].includes(user.department) ? `All ${projects} projects`
       : access.overseer ? branchName
         : allSites.length ? allSites.map((x) => x.name).join(', ') : 'No project assigned yet';
   // a screen reached from another page sits under it in the crumb
@@ -814,7 +833,8 @@ function Workspace({ user, access, signOut }) {
   // the site Home is home only for a login that has it: Management and the GM oversee sites without one
   const home = sections.some((s) => s.id === 'site' && s.screens.some((x) => x.to === '/site/home')) ? '/site/home'
     : access?.role === 'Store' ? '/store/home' : access?.role === 'Procurement' ? '/procure/home'
-      : access?.role === 'Billing' ? '/billing/home' : (sections[0]?.screens[0]?.to || '/approvals');
+      : access?.role === 'Billing' ? '/billing/home' : access?.role === 'Accounts' ? '/invoices'
+        : (sections[0]?.screens[0]?.to || '/approvals');
   const [boot, setBoot] = useState({ loading: true });
   // The branch picker: a branch id, or 'ALL'. Remembered. It starts on
   // All branches — trial 1 started on whichever branch sorted first
@@ -934,6 +954,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/alerts" element={<Alerts />} />
                 <Route path="/approvals/decided" element={<Decided />} />
                 <Route path="/approvals/:type/:id" element={<ApprovalPage />} />
+                <Route path="/invoices" element={<Invoices />} />
+                <Route path="/invoices/view" element={<InvoiceView />} />
                 <Route path="/sites" element={<Sites />} />
                 <Route path="/sites/new" element={<NewSite />} />
                 <Route path="/sites/:id" element={<SiteDetail />} />

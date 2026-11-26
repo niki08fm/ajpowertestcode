@@ -4,7 +4,7 @@ const { z } = require('zod');
 const { many, one, run, tx } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { log } = require('../lib/audit');
-const { conflict, notFound } = require('../lib/errors');
+const { conflict, notFound, forbidden } = require('../lib/errors');
 const { plural } = require('../lib/words');
 const { releaseForGrn, centralStoreOf } = require('../lib/dispatch');
 
@@ -207,6 +207,33 @@ router.get('/item/:itemId', wrap(async (req, res) => {
     [req.params.itemId]);
   res.json(rows);
 }));
+
+/* ------------------------------------------- the supplier's invoice */
+/**
+ * The supplier's challan / invoice number on a receipt, typed when it was
+ * left blank at the gate, or corrected. It is what the invoices are made
+ * from. One invoice may cover several receipts from the same supplier:
+ * each GRN carries the number. A site may set it only on a receipt made
+ * at one of its own sites.
+ */
+router.post('/:id/invoice',
+  validate(z.object({ invoiceNo: z.string().trim().min(1).max(64) })),
+  wrap(async (req, res) => {
+    const g = await one(`SELECT * FROM goods_receipts WHERE id = ?`, [req.params.id]);
+    if (!g) throw notFound('No such receipt');
+    if (['Site', 'Project Manager'].includes(req.user?.department)) {
+      const scope = req.access?.siteIds || null;
+      if (scope && !scope.has(Number(g.received_at))) throw forbidden('This receipt was not made at one of your sites');
+    }
+    const was = g.supplier_dc;
+    await tx(async (conn) => {
+      await run(`UPDATE goods_receipts SET supplier_dc = ? WHERE id = ?`, [req.body.invoiceNo, g.id], conn);
+      await log(conn, { entity: 'GRN', entityId: g.id, docNo: g.doc_no,
+        action: was ? 'Invoice number changed' : 'Invoice number added',
+        detail: `${was ? `${was} → ` : ''}${req.body.invoiceNo}`, user: req.user });
+    });
+    res.json({ ok: true, invoiceNo: req.body.invoiceNo, message: `${req.body.invoiceNo} recorded on ${g.doc_no}.` });
+  }));
 
 /* ----------------------------------------------------- housekeeping */
 /** A drafted note has not put anything on a shelf. This is what does. */

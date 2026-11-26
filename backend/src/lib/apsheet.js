@@ -245,7 +245,7 @@ async function sheet(type, id, user) {
     pending = r.status === 'PENDING';
     can = pending && user?.department === 'Procurement';
     waiting = pending ? ['Procurement'] : [];
-    out.open = null;
+    out.open = `/site/transfers/${id}`;
   } else {
     throw notFound('No such kind of document');
   }

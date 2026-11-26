@@ -5,9 +5,9 @@ import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui
 import { Card, Btn, Banner, Field, Inp, Sel } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 
-const ROLE_ORDER = ['MGMT', 'GM', 'PM', 'PLAN', 'SITE', 'KEEPER', 'STORE', 'PROC', 'BILL'];
-const ROLE_SHORT = { MGMT: 'Mgmt', GM: 'GM', PM: 'PM', PLAN: 'Planning', SITE: 'Site', KEEPER: 'Store keeper', STORE: 'Store', PROC: 'Procure', BILL: 'Billing' };
-const ROLE_LABEL = { MGMT: 'Management', GM: 'General Manager', PM: 'Project Manager', PLAN: 'Planning', SITE: 'Site', KEEPER: 'Site store keeper', STORE: 'Store', PROC: 'Procurement', BILL: 'Billing' };
+const ROLE_ORDER = ['MGMT', 'GM', 'PM', 'PLAN', 'SITE', 'KEEPER', 'STORE', 'PROC', 'BILL', 'ACCT'];
+const ROLE_SHORT = { MGMT: 'Mgmt', GM: 'GM', PM: 'PM', PLAN: 'Planning', SITE: 'Site', KEEPER: 'Store keeper', STORE: 'Store', PROC: 'Procure', BILL: 'Billing', ACCT: 'Accounts' };
+const ROLE_LABEL = { MGMT: 'Management', GM: 'General Manager', PM: 'Project Manager', PLAN: 'Planning', SITE: 'Site', KEEPER: 'Site store keeper', STORE: 'Store', PROC: 'Procurement', BILL: 'Billing', ACCT: 'Accounts' };
 /** What each role may do, as the server's rules allow it (design/prototype: ERP.ACCESS_ROWS). */
 export const ACCESS_ROWS = [
   ['Desks and oversight', null],
@@ -40,6 +40,9 @@ export const ACCESS_ROWS = [
   ['Raise a transfer between sites', { MGMT: 'see', GM: 'see', PROC: 'do' }],
   ['Billing', null],
   ['RA bills', { MGMT: 'sign', GM: 'sign', BILL: 'do' }],
+  ['Accounts', null],
+  ['Supplier invoices (items at the order rates)', { MGMT: 'see', GM: 'see', PROC: 'see', ACCT: 'see' }],
+  ['Type the supplier challan / invoice number on a goods receipt', { PM: 'do', SITE: 'do', KEEPER: 'do', STORE: 'do', PROC: 'do', ACCT: 'do' }],
   ['Logins', null],
   ['Users and access', { MGMT: 'do' }],
 ];

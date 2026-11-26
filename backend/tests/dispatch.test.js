@@ -571,3 +571,59 @@ describe('Request Store for selected PRNs', () => {
     assert.equal((await buyer('/procurement/decide?indentIds=invalid')).status, 400);
   });
 });
+
+/* ======================================================================
+ *  Supplier invoices: the challan / invoice number typed on a goods receipt, read
+ *  by Procurement and Accounts with the items at the order's rates.
+ * ==================================================================== */
+describe('supplier invoices', () => {
+  const I = {};
+  test('an invoice typed when the goods come in is listed with its items and rates', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[acct]] = await pool.query(`SELECT id FROM users WHERE department = 'Accounts' AND is_active = 1 LIMIT 1`);
+    assert.ok(acct, 'the Accounts login exists');
+    I.acct = acct.id;
+    const prn = await approvedPrn(S.kok, [{ itemId: S.panel, qty: 4 }]);
+    I.po = await approvedPo([prn], S.store, [{ itemId: S.panel, qty: 4 }]);
+    const r = await call(U.store)(`/purchase-orders/${I.po.id}/receipts`, { method: 'POST', body: {
+      receiptDate: today(), supplierDc: 'INV-77', confirm: true,
+      lines: [{ poLineId: I.po.lines[0].po_line_id, qty: 3 }] } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    I.grn1 = r.body.id;
+    const list = (await call(U.buyer)(`/invoices?from=${today()}&to=${today()}`)).body;
+    const inv = list.rows.find((x) => x.invoiceNo === 'INV-77');
+    assert.ok(inv, 'Procurement sees the invoice');
+    assert.equal(inv.lines, 1);
+    assert.equal(inv.basic, 300, '3 at the order rate of 100');
+    I.key = inv.key; I.sup = inv.supplier.id;
+    const byOther = (await call(U.buyer)(`/invoices?supplierId=${I.sup + 100000}`)).body;
+    assert.ok(!byOther.rows.some((x) => x.invoiceNo === 'INV-77'), 'the supplier filter holds');
+    const lines = (await call(I.acct)(`/invoices/lines?supplierId=${I.sup}`)).body.rows;
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].rate, 100);
+    assert.equal(lines[0].qty, 3);
+  });
+
+  test('a receipt without an invoice waits under missing until the invoice is added', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.store)(`/purchase-orders/${I.po.id}/receipts`, { method: 'POST', body: {
+      receiptDate: today(), confirm: true, lines: [{ poLineId: I.po.lines[0].po_line_id, qty: 1 }] } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    let list = (await call(I.acct)(`/invoices?supplierId=${I.sup}`)).body;
+    assert.ok(list.missing.some((m) => m.id === r.body.id), 'it is listed as received without an invoice');
+    const add = await call(I.acct)(`/grns/${r.body.id}/invoice`, { method: 'POST', body: { invoiceNo: 'INV-77' } });
+    assert.equal(add.status, 200, JSON.stringify(add.body));
+    list = (await call(I.acct)(`/invoices?supplierId=${I.sup}`)).body;
+    assert.ok(!list.missing.some((m) => m.id === r.body.id));
+    const one = (await call(I.acct)(`/invoices/one?supplierId=${I.sup}&no=INV-77`)).body;
+    assert.equal(one.receipts.length, 2, 'one invoice covers both deliveries');
+    assert.equal(one.basic, 400);
+    assert.equal(one.items.length, 2);
+  });
+
+  test('a site login does not read the invoices', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.site)('/invoices');
+    assert.equal(r.status, 403);
+  });
+});
