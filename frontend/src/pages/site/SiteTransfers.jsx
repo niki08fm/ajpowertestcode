@@ -26,7 +26,7 @@ const day = (ts) => { if (!ts) return ''; const d = new Date(ts); return Number.
 export function askState(t) {
   const from = t.from.name;
   switch (t.state) {
-    case 'APPROVAL': return ['Waiting for Procurement', 'attention'];
+    case 'APPROVAL': return ['With Procurement for approval', 'info'];
     case 'DECLINED': return ['Rejected by Procurement', 'stopped'];
     case 'AWAITING': return [`Approved · waiting for ${from}`, 'info'];
     case 'REJECTED': return [`Rejected by ${from}`, 'stopped'];

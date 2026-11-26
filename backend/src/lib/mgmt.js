@@ -260,7 +260,7 @@ async function tracker(user, { branchId, siteId } = {}) {
         stage: { COMPLETE: 'Received there', DECLINED: 'Rejected by Procurement', CANCELLED: 'Cancelled' }[x.state] || 'Rejected' });
       continue;
     }
-    push({ ...base, open: true, stage: { APPROVAL: 'Waiting for Procurement', AWAITING: 'Waiting for the site to answer', TO_SEND: 'Accepted · to dispatch', PART_SENT: 'Part sent', IN_TRANSIT: 'On the road' }[x.state] || x.state,
+    push({ ...base, open: true, stage: { APPROVAL: 'With Procurement for approval', AWAITING: 'Waiting for the site to answer', TO_SEND: 'Accepted · to dispatch', PART_SENT: 'Part sent', IN_TRANSIT: 'On the road' }[x.state] || x.state,
       tone: x.state === 'AWAITING' || x.state === 'APPROVAL' ? 'attention' : 'info',
       who: x.state === 'APPROVAL' ? 'Procurement' : x.status === 'SUBMITTED' || x.state === 'TO_SEND' || x.state === 'PART_SENT' ? x.from_name : x.to_name, late: N(x.days_late) > 0 });
   }
