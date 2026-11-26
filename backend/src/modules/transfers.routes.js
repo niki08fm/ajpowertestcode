@@ -5,7 +5,7 @@ const { many, one, run, tx } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
-const { badRequest, conflict, notFound } = require('../lib/errors');
+const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { plural } = require('../lib/words');
 
@@ -46,7 +46,141 @@ const shape = (r) => ({
   daysLate: Number(r.days_late),
   decidedAt: r.decided_at, decideNote: r.decide_note,
   decidedBy: r.decided_by_name, raisedBy: r.raised_by_name,
+  // TI: a site asked for it itself, and Procurement approves it first
+  origin: r.origin || 'STORE',
+  procAt: r.proc_at || null, procNote: r.proc_note || null, procBy: r.proc_by_name || null,
 });
+
+const lineList = z.array(z.object({
+  itemId: z.coerce.number().int().positive(),
+  makeId: z.coerce.number().int().positive().nullable().optional(),
+  qty: z.coerce.number().positive(),
+  remark: z.string().trim().max(300).optional(),
+})).min(1).max(200);
+
+/** The same item asked twice on one request is one line. */
+function mergeLines(lines) {
+  const byItem = new Map();
+  for (const l of lines) {
+    const key = `${l.itemId}:${l.makeId || 0}`;
+    const at = byItem.get(key) || { itemId: l.itemId, makeId: l.makeId || null, qty: 0, remark: l.remark || null };
+    at.qty = round3(at.qty + Number(l.qty));
+    byItem.set(key, at);
+  }
+  return [...byItem.values()];
+}
+
+/** What is asked of a site has to be there; finding out at dispatch wastes everybody's week. */
+async function checkHeld(site, lines) {
+  for (const l of lines) {
+    const st = await one(`SELECT qty FROM v_stock_balance WHERE site_id = ? AND item_id = ?`, [site.id, l.itemId]);
+    const held = Number(st?.qty || 0);
+    if (Number(l.qty) > held + 0.0005) {
+      const it = await one(`SELECT code, name FROM items WHERE id = ?`, [l.itemId]);
+      throw conflict(`${it ? `${it.code} — ${it.name}` : 'That item'}: ${site.name} holds ${round3(Math.max(held, 0))}, so ${round3(l.qty)} cannot be asked for.`,
+        { itemId: l.itemId, available: Math.max(held, 0) });
+    }
+  }
+}
+
+/* ============================================ a site asks another site
+ * TI: no PRN behind it. Procurement approves it first; then it is with
+ * the site asked, and from there on it is answered and sent exactly
+ * like a TR. */
+
+/** Every other site of the branch, and what each one holds now — quantities only. */
+router.get('/holdings',
+  validate(z.object({ siteId: z.coerce.number().int().positive() }), 'query'),
+  wrap(async (req, res) => {
+    const me = await one(`SELECT id, branch_id FROM sites WHERE id = ? AND site_type = 'SITE'`, [req.query.siteId]);
+    if (!me) throw notFound('No such site');
+    const rows = await many(
+      `SELECT s.id AS sid, s.name AS sname, s.code AS scode,
+              b.item_id, it.code, it.name, u.code AS uom, b.qty
+         FROM sites s
+         LEFT JOIN v_stock_balance b ON b.site_id = s.id AND b.qty > 0.0005
+         LEFT JOIN items it ON it.id = b.item_id
+         LEFT JOIN uoms u   ON u.id = it.uom_id
+        WHERE s.site_type = 'SITE' AND s.branch_id = ? AND s.id <> ?
+        ORDER BY s.name, it.name`, [me.branch_id, me.id]);
+    const sites = [];
+    for (const r of rows) {
+      let at = sites[sites.length - 1];
+      if (!at || at.id !== r.sid) { at = { id: r.sid, name: r.sname, code: r.scode, items: [] }; sites.push(at); }
+      if (r.item_id) at.items.push({ itemId: r.item_id, code: r.code, name: r.name, uom: r.uom, qty: Number(r.qty) });
+    }
+    res.json({ sites });
+  }));
+
+router.post('/ask',
+  validate(z.object({
+    siteId: z.coerce.number().int().positive(),        // the site asking; it receives
+    fromSiteId: z.coerce.number().int().positive(),    // the site asked; it sends
+    requestDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    neededBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+    note: z.string().trim().max(400).optional(),
+    lines: lineList,
+  })),
+  wrap(async (req, res) => {
+    const b = req.body;
+    if (b.siteId === b.fromSiteId) throw badRequest('A site cannot ask itself');
+    const to = await one(`SELECT * FROM sites WHERE id = ? AND site_type = 'SITE'`, [b.siteId]);
+    const from = await one(`SELECT * FROM sites WHERE id = ? AND site_type = 'SITE'`, [b.fromSiteId]);
+    if (!to || !from) throw badRequest('Ask a site, not a store — the store is asked with a PRN');
+    if (to.branch_id !== from.branch_id) throw badRequest('Those sites are in different branches');
+    const lines = mergeLines(b.lines);
+    await checkHeld(from, lines);
+
+    const out = await tx(async (conn) => {
+      const docNo = await nextDocNo(conn, 'TI', b.requestDate);
+      const r = await run(
+        `INSERT INTO transfer_requests
+           (doc_no, origin, branch_id, store_id, from_site_id, to_site_id, indent_id,
+            request_date, needed_by, status, note, raised_by)
+         VALUES (?, 'SITE', ?, NULL, ?, ?, NULL, ?, ?, 'PENDING', ?, ?)`,
+        [docNo, to.branch_id, from.id, to.id, b.requestDate, b.neededBy || null, b.note || null,
+         req.user?.id || null], conn);
+      for (const l of lines) {
+        const item = await one(`SELECT uom_id FROM items WHERE id = ?`, [l.itemId], conn);
+        if (!item) throw badRequest('One of those items is not in the master');
+        await run(
+          `INSERT INTO transfer_request_lines (tr_id, item_id, make_id, uom_id, qty, remark)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [r.insertId, l.itemId, l.makeId, item.uom_id, l.qty, l.remark || null], conn);
+      }
+      await run(`INSERT INTO tr_events (tr_id, action, user_id, note) VALUES (?, 'RAISED', ?, ?)`,
+        [r.insertId, req.user?.id || null, b.note || null], conn);
+      await log(conn, { entity: 'TR', entityId: r.insertId, docNo, action: 'Raised',
+        detail: `${to.name} asks ${from.name} for ${plural(lines.length, 'item')}`, user: req.user });
+      return { id: r.insertId, docNo };
+    });
+    res.status(201).json(shape(await one(`SELECT * FROM v_tr_status WHERE tr_id = ?`, [out.id])));
+  }));
+
+/* -------------------------------------------- Procurement approves a TI */
+router.post('/:id/approve',
+  validate(z.object({
+    action: z.enum(['APPROVED', 'REJECTED']),
+    note: z.string().trim().max(400).optional(),
+  })),
+  wrap(async (req, res) => {
+    const r = await one(`SELECT * FROM transfer_requests WHERE id = ?`, [req.params.id]);
+    if (!r) throw notFound('No such request');
+    if (r.status !== 'PENDING') throw conflict(`${r.doc_no} is not waiting for Procurement`);
+    const ok = req.body.action === 'APPROVED';
+    if (!ok && !req.body.note) throw badRequest('Say why — the site that asked sees this');
+    await tx(async (conn) => {
+      await run(
+        `UPDATE transfer_requests SET status = ?, proc_at = NOW(), proc_by = ?, proc_note = ? WHERE id = ?`,
+        [ok ? 'SUBMITTED' : 'REJECTED', req.user?.id || null, req.body.note || null, r.id], conn);
+      await run(`INSERT INTO tr_events (tr_id, action, user_id, note) VALUES (?, ?, ?, ?)`,
+        [r.id, ok ? 'APPROVED' : 'DECLINED', req.user?.id || null, req.body.note || null], conn);
+      await log(conn, { entity: 'TR', entityId: r.id, docNo: r.doc_no,
+        action: ok ? 'Approved' : 'Rejected', detail: req.body.note, user: req.user });
+    });
+    const v = await one(`SELECT * FROM v_tr_status WHERE tr_id = ?`, [r.id]);
+    res.json({ ...shape(v), message: ok ? `${r.doc_no} approved. It is now with ${v.from_name}.` : `${r.doc_no} rejected.` });
+  }));
 
 /* ==================================================== the store asks */
 router.post('/',
@@ -220,6 +354,11 @@ router.post('/:id/cancel', wrap(async (req, res) => {
   const r = await one(`SELECT * FROM transfer_requests WHERE id = ?`, [req.params.id]);
   if (!r) throw notFound('No such request');
   if (['CANCELLED', 'REJECTED'].includes(r.status)) throw conflict('That is already closed');
+  // a site takes back only what it asked for itself
+  if (['Site', 'Project Manager'].includes(req.access?.role)) {
+    const mine = !req.access.siteIds || req.access.siteIds.has(Number(r.to_site_id));
+    if (r.origin !== 'SITE' || !mine) throw forbidden('Only the site that asked can cancel this request');
+  }
   const sent = await one(`SELECT COALESCE(SUM(qty), 0) AS q FROM dc_line_trs WHERE tr_id = ?`, [r.id]);
   if (Number(sent.q) > 0.0005) {
     throw conflict('Material has already gone against this request, so it cannot be cancelled');
@@ -242,6 +381,7 @@ router.get('/',
     storeId: z.coerce.number().int().positive().optional(),
     state: z.string().trim().max(20).optional(),
     show: z.enum(['OPEN', 'ALL']).default('OPEN'),
+    origin: z.enum(['STORE', 'SITE']).optional(),
   }), 'query'),
   wrap(async (req, res) => {
     const where = [];
@@ -250,13 +390,16 @@ router.get('/',
       ['toSiteId', 'to_site_id'], ['storeId', 'store_id'], ['state', 'state']]) {
       if (req.query[k]) { where.push(`v.${col} = ?`); params.push(req.query[k]); }
     }
+    if (req.query.origin) { where.push('v.origin = ?'); params.push(req.query.origin); }
     if (req.query.show === 'OPEN') {
-      where.push(`v.state NOT IN ('COMPLETE', 'REJECTED', 'CANCELLED')`);
+      where.push(`v.state NOT IN ('COMPLETE', 'REJECTED', 'DECLINED', 'CANCELLED')`);
     }
+    // the site asked sees a TI only once Procurement has approved it
+    if (req.query.fromSiteId) where.push(`v.state NOT IN ('APPROVAL', 'DECLINED')`);
     const rows = await many(
       `SELECT * FROM v_tr_status v ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-        ORDER BY FIELD(v.state, 'AWAITING', 'TO_SEND', 'PART_SENT', 'IN_TRANSIT',
-                       'COMPLETE', 'REJECTED', 'CANCELLED'),
+        ORDER BY FIELD(v.state, 'APPROVAL', 'AWAITING', 'TO_SEND', 'PART_SENT', 'IN_TRANSIT',
+                       'COMPLETE', 'REJECTED', 'DECLINED', 'CANCELLED'),
                  v.needed_by IS NULL, v.needed_by, v.request_date DESC`, params);
     // each request's items, so a list can say what is asked without opening it
     const lines = rows.length ? await many(
@@ -267,6 +410,7 @@ router.get('/',
         items: lines.filter((l) => l.tr_id === r.tr_id).map((l) => ({
           name: l.item_name, uom: l.uom, requestedQty: Number(l.requested_qty), sentQty: Number(l.sent_qty) })) })),
       totals: {
+        approval: rows.filter((r) => r.state === 'APPROVAL').length,
         awaiting: rows.filter((r) => r.state === 'AWAITING').length,
         toSend: rows.filter((r) => ['TO_SEND', 'PART_SENT'].includes(r.state)).length,
         inTransit: rows.filter((r) => r.state === 'IN_TRANSIT').length,

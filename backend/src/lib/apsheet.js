@@ -20,7 +20,7 @@ const money = (n) => {
   return v < 0 ? `−${s}` : s;
 };
 const policy = (b) => (!b ? '—' : !Number(b.over_allow) ? 'Hard stop at the estimate' : N(b.over_pct) > 0 ? `Warn, up to ${N(b.over_pct)}% over the estimate` : 'No limit');
-const TYPE = { BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', DAMAGE: 'Damage / missing note' };
+const TYPE = { BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
 
 async function sheet(type, id, user) {
   const me = Number(user?.id || 0);
@@ -217,13 +217,35 @@ async function sheet(type, id, user) {
     const ls = await many(`SELECT l.item_id, l.qty, it.name, u.code AS uom,
                                   (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.site_id = ? AND m.item_id = l.item_id) AS hand
                              FROM transfer_request_lines l JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id WHERE l.tr_id = ?`, [r.from_site_id, id]).catch(() => []);
-    out.kv = [['Send', ls.map((l) => `${Q(l.qty)} ${l.uom} ${l.name}`).join(', ') || '—'], ['From', r.from_name], ['To', r.to_name], ['For', r.indent_no],
+    out.kv = [['Send', ls.map((l) => `${Q(l.qty)} ${l.uom} ${l.name}`).join(', ') || '—'], ['From', r.from_name], ['To', r.to_name], ['For', r.indent_no || `${r.to_name}'s own request, approved by Procurement`],
       ['Your site holds', ls.map((l) => `${Q(l.hand)} ${l.uom}`).join(', ') || '—'], ['Asked by', r.raised_by_name || '—', iso(r.request_date)]];
     out.text = r.note ? `“${r.note}”` : null;
     pending = r.status === 'SUBMITTED';
     can = pending && [r.head_user_id, r.keeper_user_id, r.pm_user_id].map(Number).includes(me);
     waiting = pending ? [r.from_name] : [];
-    out.open = `/site/transfers`;
+    out.open = `/site/transfers?tab=send`;
+  } else if (type === 'SITE_TRANSFER') {
+    // TI: a site asks another site for material; Procurement approves it first
+    const r = await one(`SELECT v.* FROM v_tr_status v WHERE v.tr_id = ?`, [id]);
+    if (!r) throw notFound('No such request');
+    out.docNo = r.doc_no; siteName = r.to_name;
+    const ls = await many(`SELECT l.qty, it.code, it.name, u.code AS uom,
+                                  (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.site_id = ? AND m.item_id = l.item_id) AS there,
+                                  (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.site_id = ? AND m.item_id = l.item_id) AS here,
+                                  l.remark
+                             FROM transfer_request_lines l JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id
+                            WHERE l.tr_id = ? ORDER BY it.name`, [r.from_site_id, r.to_site_id, id]);
+    out.kv = [['Asked by', r.to_name, r.raised_by_name || null], ['Asks', r.from_name], ['Raised', iso(r.request_date)], ['Needed by', iso(r.needed_by) || '—']];
+    out.text = r.note ? `“${r.note}”` : null;
+    const short = ls.filter((l) => N(l.qty) > N(l.there) + 0.0005);
+    if (short.length) out.banners.push({ tone: 'warn', text: `${r.from_name} now holds less than is asked of ${short.length} ${short.length === 1 ? 'item' : 'items'}. It can send only what it has.` });
+    out.tables.push({ title: 'What it asks for', sub: `Quantities only · no PRN behind it`,
+      cols: [{ k: 'i', label: 'Item', sub: 'c' }, { k: 'q', label: 'Asked', al: 'r' }, { k: 't', label: `${r.from_name} holds`, al: 'r' }, { k: 'h', label: `${r.to_name} holds`, al: 'r' }],
+      rows: ls.map((l, i) => ({ i: l.name, c: l.remark ? `${l.code} · ${l.remark}` : l.code, q: `${Q(l.qty)} ${l.uom}`, t: Q(l.there), tTone: N(l.qty) > N(l.there) + 0.0005 ? 'bad' : '', h: Q(l.here), _key: i })) });
+    pending = r.status === 'PENDING';
+    can = pending && user?.department === 'Procurement';
+    waiting = pending ? ['Procurement'] : [];
+    out.open = null;
   } else {
     throw notFound('No such kind of document');
   }

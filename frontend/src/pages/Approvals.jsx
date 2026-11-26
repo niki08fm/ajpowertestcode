@@ -19,7 +19,7 @@ import { M, D, inr } from '../lib/fmt';
  * the document's own call, so its history records it exactly as if it had
  * been decided on its own page.
  */
-export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', DAMAGE: 'Damage / missing note' };
+export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
 const ENDPOINT = {
   BOQ: (id) => `/boq/${id}/decide`,
   PRN: (id) => `/indents/${id}/decide`,
@@ -29,6 +29,7 @@ const ENDPOINT = {
   BILL: (id) => `/bills/${id}/decide`,
   EXPENSE: (id) => `/expenses/${id}/decide`,
   TRANSFER: (id) => `/transfers/${id}/decide`,
+  SITE_TRANSFER: (id) => `/transfers/${id}/approve`,
   DAMAGE: (id, lv) => `/storeops/losses/${id}/${Number(lv) === 1 ? 'check' : 'decide'}`,
 };
 export const dW = (n) => (n <= 0 ? 'today' : `${n}${n === 1 ? ' day' : ' days'}`);
@@ -165,6 +166,8 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
       );
     } else if (type === 'DAMAGE') {
       foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REFUSE', note: n }, 'refused')}>Refuse</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVE', note: n || undefined }, 'approved')}>{d.level === 1 ? 'Checked · send to Management' : 'Approve the write-off'}</Btn></>;
+    } else if (type === 'SITE_TRANSFER') {
+      foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'rejected')}>Reject</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED', note: n || undefined }, 'approved')}>Approve · send to the site</Btn></>;
     } else if (type === 'TRANSFER') {
       foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'rejected')}>Reject</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'ACCEPTED' }, 'accepted')}>Accept</Btn></>;
     } else {
@@ -192,11 +195,11 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
           {d.plan.note ? <p className="muted" style={{ margin: '10px 0 0', fontSize: '13px' }}>{d.plan.note}</p> : null}
         </Card>
       ) : null}
-      {type !== 'TRANSFER' ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
+      {!['TRANSFER', 'SITE_TRANSFER'].includes(type) ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
       {d.can ? (
         <>
           {type === 'EXPENSE' ? <Field label="Part approve: amount to allow (₹)"><Inp num value={amt} onChange={(v) => setAmt(v.replace(/[^0-9.]/g, ''))} /></Field> : null}
-          <Field label={type === 'EXPENSE' ? 'Reason · needed to cut, refuse or send back' : type === 'TRANSFER' ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
+          <Field label={type === 'EXPENSE' ? 'Reason · needed to cut, refuse or send back' : ['TRANSFER', 'SITE_TRANSFER'].includes(type) ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
         </>
       ) : (
         <Banner tone="info">{!d.pending ? (d.oneSigner ? 'Approved at both levels by one Management person.' : 'This has been decided.') : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>

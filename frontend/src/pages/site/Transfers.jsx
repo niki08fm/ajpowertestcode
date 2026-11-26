@@ -30,7 +30,7 @@ function trState(t) {
  * dispatches on a delivery challan from its own stock, and the other
  * site receives it like any challan. Quantities only.
  */
-export function SendRequests() {
+export function SendRequests({ bare } = {}) {
   const { siteId } = useApp();
   const [tab, setTab] = useState('open');
   const [open, setOpen] = useState(null);
@@ -39,9 +39,11 @@ export function SendRequests() {
   const nav = useNavigate();
   const head = <PageHead back={{ to: '/', label: 'Home' }} title="Send to another site" sub="Procurement asks your site to send material it holds to another site. Answer, then dispatch it on a challan."
     actions={<Btn icon="sent" onClick={() => nav('/site/sent')}>Sent to other sites</Btn>} />;
-  if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see what has been asked of it.</Banner></div></>;
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="the requests" /></div></>;
+  // inside Site transfers the page head and body are the page's own
+  const wrap = (body) => (bare ? body : <>{head}<div className="page-body">{body}</div></>);
+  if (!siteId) return wrap(<Banner tone="info">Pick a site at the top to see what has been asked of it.</Banner>);
+  if (r.error) return wrap(<ErrorNote error={r.error} onRetry={r.reload} />);
+  if (!r.data) return wrap(<Loading what="the requests" />);
   const today = todayIso();
   const all = r.data.rows;
   const isOpen = (t) => OPEN.includes(t.state);
@@ -62,16 +64,15 @@ export function SendRequests() {
   });
   return (
     <>
-      {head}
-      <div className="page-body">
+      {wrap(<>
         {late ? <Banner tone="warn"><b>{`${late}${late === 1 ? ' request is' : ' requests are'} past the needed-by date.`}</b> Answer or send it today.</Banner> : null}
         <Chips items={[{ label: 'Open', n: all.filter(isOpen).length, on: tab === 'open', go: () => setTab('open') }, { label: 'Done', n: all.filter((t) => !isOpen(t)).length, on: tab === 'all', go: () => setTab('all') }]} />
         <Card flush>
           <DataTable minw={1000} rows={rows} empty="Nothing has been asked of your site."
-            cols={[{ k: 'id', label: 'Request', kind: 'code', sub: 'date' }, { k: 'to', label: 'Send to' }, { k: 'prn', label: 'For PRN', kind: 'code' }, { k: 'need', label: 'Needed by' },
+            cols={[{ k: 'id', label: 'Request', kind: 'code', sub: 'date', w: 140 }, { k: 'to', label: 'Send to' }, { k: 'prn', label: 'For PRN', kind: 'code' }, { k: 'need', label: 'Needed by' },
               { k: 'item', label: 'Item' }, { k: 'a', label: 'Asked for', al: 'r' }, { k: 's', label: 'Sent', al: 'r' }, { k: 'st', label: 'Status', kind: 'tag' }, { k: 'x', label: '', render: (row) => row.x }]} />
         </Card>
-      </div>
+      </>)}
       {open ? <RequestModal id={open} onClose={() => setOpen(null)} onChanged={r.reload} onDispatch={(id) => { setOpen(null); setSend(id); }} /> : null}
       {send ? <DispatchModal id={send} onClose={() => setSend(null)} onSent={() => { setSend(null); r.reload(); }} /> : null}
     </>
@@ -92,14 +93,14 @@ function RequestModal({ id, onClose, onChanged, onDispatch }) {
     setBusy(true);
     try {
       await api.post(`/transfers/${id}/decide`, { action: accept ? 'ACCEPTED' : 'REJECTED', note: note.trim() || undefined });
-      toast(accept ? `${t.docNo} accepted. Dispatch it on a challan.` : `${t.docNo} rejected. Procurement finds it another way.`, 'ok');
+      toast(accept ? `${t.docNo} accepted. Dispatch it on a challan.` : `${t.docNo} rejected. ${t.origin === 'SITE' ? `${t.to.name} is told.` : 'Procurement finds it another way.'}`, 'ok');
       onChanged();
       if (accept && canWrite('/challans')) onDispatch(id); else onClose();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
   const one = t.lines.length === 1 ? ` ${t.lines[0].uom}` : '';
   return (
-    <Modal wide title={t.docNo} sub={`${t.from.name} → ${t.to.name} · for ${t.indent.docNo || 'a PRN'}`} onClose={onClose}
+    <Modal wide title={t.docNo} sub={`${t.from.name} → ${t.to.name} · ${t.indent.docNo ? `for ${t.indent.docNo}` : `asked by ${t.to.name}, approved by Procurement`}`} onClose={onClose}
       footer={can ? <>
         <Btn kind="bad" disabled={busy || !note.trim()} title="Your site will not send it; Procurement finds it another way" onClick={() => run(false)}>Reject</Btn>
         <span className="sp" />
@@ -113,10 +114,10 @@ function RequestModal({ id, onClose, onChanged, onDispatch }) {
         { label: 'Needed by', value: nb ? D(nb) : '—', tone: nb && String(nb).slice(0, 10) < todayIso() && t.ackedQty < t.requestedQty - 0.0005 ? 'stopped' : '' },
       ]} />
       {short ? <Banner tone="bad">{t.lines.length === 1 ? `Your site holds only ${num(t.lines[0].heldQty)} ${t.lines[0].uom} of what is asked.` : 'Your site holds less than is asked of some items — see In our stock.'}</Banner> : null}
-      {t.note ? <Banner tone="info">{`Procurement: “${t.note}”`}</Banner> : null}
+      {t.note ? <Banner tone="info">{`${t.origin === 'SITE' ? t.to.name : 'Procurement'}: “${t.note}”`}</Banner> : null}
       <DataTable tools={false} rows={t.lines.map((l) => ({ c: l.itemCode, i: l.itemName, u: l.uom, a: num(l.requestedQty), s: num(l.sentQty), h: num(l.heldQty), hTone: l.heldQty < l.requestedQty - l.sentQty - 0.0005 ? 'bad' : '', _key: l.lineId }))}
         cols={[{ k: 'c', label: 'Item code', kind: 'code' }, { k: 'i', label: 'Item' }, { k: 'u', label: 'Unit' }, { k: 'a', label: 'Asked for', al: 'r' }, { k: 's', label: 'Sent', al: 'r' }, { k: 'h', label: 'In our stock', al: 'r' }]} />
-      {can ? <Field label="Reason · required if you reject it — Procurement sees this"><Area value={note} onChange={setNote} /></Field>
+      {can ? <Field label={`Reason · required if you reject it — ${t.origin === 'SITE' ? `${t.to.name} and Procurement see` : 'Procurement sees'} this`}><Area value={note} onChange={setNote} /></Field>
         : <Banner tone="info">{t.state === 'AWAITING' ? 'Waiting on the site head to answer.' : `${trState({ ...t, items: t.lines.map((l) => ({ uom: l.uom })) })[0]}.${t.decideNote ? ` “${t.decideNote}”` : ''}`}</Banner>}
     </Modal>
   );

@@ -313,3 +313,115 @@ describe('sourcing a PRN from another site', () => {
       'B asked for 20 for its own scope and that is a claim on its work order');
   });
 });
+
+/* ======================================================================
+ *  A site asks another site for material itself (TI): no PRN behind it.
+ *  Procurement approves first; only then does the site asked see it,
+ *  and from there it is answered and sent exactly like a TR.
+ * ==================================================================== */
+describe('a site asks another site for material (TI)', () => {
+  const T = {};
+  const PROC = { id: null };
+
+  test('two sites, one holding cable', async (t) => {
+    if (!live) return t.skip('no database');
+    T.box = (await api('/items/search?q=metal%20box')).body[0].id;
+    T.a = await siteWithBoq('Holding Site TA', T.box, 100, 100);
+    T.b = await siteWithBoq('Asking Site TB', T.box, 50, 50);
+    await pool.query(
+      `INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_no, moved_on)
+       VALUES (?, ?, 30, 112, 'GRN', 'SEED', ?)`, [T.a.id, T.box, today()]);
+    const [u] = await pool.query(
+      `INSERT INTO users (emp_code, name, email, department) VALUES ('ETI1', 'Priya Procure', 'priya.ti@ajpower.test', 'Procurement')
+       ON DUPLICATE KEY UPDATE department = 'Procurement'`);
+    PROC.id = u.insertId || (await pool.query(`SELECT id FROM users WHERE emp_code = 'ETI1'`))[0][0].id;
+  });
+
+  test('it cannot ask for more than the other site holds, nor ask itself', async (t) => {
+    if (!live) return t.skip('no database');
+    const over = await api('/transfers/ask', { method: 'POST', body: {
+      siteId: T.b.id, fromSiteId: T.a.id, requestDate: today(), lines: [{ itemId: T.box, qty: 31 }] } });
+    assert.equal(over.status, 409);
+    const self = await api('/transfers/ask', { method: 'POST', body: {
+      siteId: T.b.id, fromSiteId: T.b.id, requestDate: today(), lines: [{ itemId: T.box, qty: 1 }] } });
+    assert.equal(self.status, 400);
+  });
+
+  test('B asks A: a TI, waiting for Procurement, unseen by A', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await api('/transfers/ask', { method: 'POST', body: {
+      siteId: T.b.id, fromSiteId: T.a.id, requestDate: today(), neededBy: today(), note: 'for the panel room',
+      lines: [{ itemId: T.box, qty: 12 }] } });
+    assert.equal(r.status, 201);
+    assert.match(r.body.docNo, /^TI\//);
+    assert.equal(r.body.state, 'APPROVAL');
+    assert.equal(r.body.origin, 'SITE');
+    assert.equal(r.body.indent.id, null, 'no PRN behind it');
+    T.ti = r.body.id;
+
+    const asked = (await api(`/transfers?toSiteId=${T.b.id}&origin=SITE&show=ALL`)).body.rows;
+    assert.ok(asked.some((x) => x.id === T.ti), 'the asking site follows it');
+    const other = (await api(`/transfers?fromSiteId=${T.a.id}&show=ALL`)).body.rows;
+    assert.ok(!other.some((x) => x.id === T.ti), 'the site asked does not see it before Procurement approves');
+
+    const inbox = (await as(api, PROC.id)('/approvals')).body.rows;
+    assert.ok(inbox.some((x) => x.type === 'SITE_TRANSFER' && x.id === T.ti), 'it is in Procurement\'s approvals');
+    const sheet = (await as(api, PROC.id)(`/approvals/sheet/SITE_TRANSFER/${T.ti}`)).body;
+    assert.equal(sheet.can, true);
+    assert.equal(sheet.tables[0].rows.length, 1);
+    const notMine = (await as(api, MANAGEMENT)('/approvals')).body.rows;
+    assert.ok(!notMine.some((x) => x.type === 'SITE_TRANSFER'), 'it is Procurement\'s, not Management\'s');
+  });
+
+  test('the site asked cannot answer before Procurement approves', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await api(`/transfers/${T.ti}/decide`, { method: 'POST', body: { action: 'ACCEPTED' } });
+    assert.equal(r.status, 409);
+  });
+
+  test('Procurement approves; it is now with A, which accepts and sends', async (t) => {
+    if (!live) return t.skip('no database');
+    const ap = await as(api, PROC.id)(`/transfers/${T.ti}/approve`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(ap.status, 200);
+    assert.equal(ap.body.state, 'AWAITING');
+    assert.equal(ap.body.procBy, 'Priya Procure');
+    const again = await as(api, PROC.id)(`/transfers/${T.ti}/approve`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(again.status, 409, 'approved once');
+
+    const seen = (await api(`/transfers?fromSiteId=${T.a.id}`)).body.rows;
+    assert.ok(seen.some((x) => x.id === T.ti && x.state === 'AWAITING'), 'now A sees it');
+    const decided = (await as(api, PROC.id)('/approvals/decided')).body.rows;
+    assert.ok(decided.some((x) => x.type === 'SITE_TRANSFER' && x.action === 'APPROVED'));
+
+    const acc = await api(`/transfers/${T.ti}/decide`, { method: 'POST', body: { action: 'ACCEPTED' } });
+    assert.equal(acc.status, 200);
+    const dc = await api('/challans', { method: 'POST', body: {
+      fromSiteId: T.a.id, toSiteId: T.b.id, dcDate: today(), dispatch: true,
+      lines: [{ itemId: T.box, qty: 12, trId: T.ti }] } });
+    assert.equal(dc.status, 201);
+    const pending = (await api(`/challans/${dc.body.id}/pending`)).body;
+    const ack = await api(`/challans/${dc.body.id}/acknowledge`, { method: 'POST', body: {
+      ackDate: today(), lines: pending.lines.map((l) => ({ dcLineId: l.dc_line_id, qty: Number(l.in_transit_qty) })) } });
+    assert.equal(ack.status, 201);
+    const done = (await api(`/transfers/${T.ti}`)).body;
+    assert.equal(done.state, 'COMPLETE');
+    const [[b]] = await pool.query(`SELECT qty FROM v_stock_balance WHERE site_id = ? AND item_id = ?`, [T.b.id, T.box]);
+    assert.equal(Number(b.qty), 12, 'it is in B\'s stock');
+  });
+
+  test('Procurement may reject one, with a reason; the asker may cancel one', async (t) => {
+    if (!live) return t.skip('no database');
+    const ask = () => api('/transfers/ask', { method: 'POST', body: {
+      siteId: T.b.id, fromSiteId: T.a.id, requestDate: today(), lines: [{ itemId: T.box, qty: 2 }] } });
+    const one = (await ask()).body.id;
+    const bare = await as(api, PROC.id)(`/transfers/${one}/approve`, { method: 'POST', body: { action: 'REJECTED' } });
+    assert.equal(bare.status, 400, 'a reason is needed');
+    const no = await as(api, PROC.id)(`/transfers/${one}/approve`, { method: 'POST', body: { action: 'REJECTED', note: 'buy it' } });
+    assert.equal(no.body.state, 'DECLINED');
+    const two = (await ask()).body.id;
+    assert.equal((await api(`/transfers/${two}/cancel`, { method: 'POST' })).status, 200);
+    assert.equal((await api(`/transfers/${two}`)).body.state, 'CANCELLED');
+    const open = (await api(`/transfers?toSiteId=${T.b.id}&origin=SITE`)).body.rows;
+    assert.ok(!open.some((x) => [one, two].includes(x.id)), 'closed ones leave the open list');
+  });
+});

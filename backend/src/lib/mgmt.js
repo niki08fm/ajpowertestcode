@@ -162,7 +162,7 @@ async function tracker(user, { branchId, siteId } = {}) {
     storeOk ? many(`SELECT x.id, x.doc_no, x.status, x.raised_on, x.needed_by, x.for_whom, x.close_note,
                            (SELECT SUM(l.qty * it.std_rate) FROM store_request_lines l JOIN items it ON it.id = l.item_id WHERE l.request_id = x.id) AS v
                       FROM store_requests x WHERE 1 = 1${b}`, bp) : [],
-    many(`SELECT x.tr_id AS id, x.doc_no, x.status, x.state, x.request_date, x.decided_at, x.from_site_id, x.to_site_id, x.from_name, x.to_name, x.indent_id, x.days_late
+    many(`SELECT x.tr_id AS id, x.doc_no, x.status, x.state, x.request_date, x.decided_at, x.proc_at, x.from_site_id, x.to_site_id, x.from_name, x.to_name, x.indent_id, x.days_late
             FROM v_tr_status x WHERE (x.to_site_id IN (?) OR x.from_site_id IN (?))${b}`, [ids, ids, ...bp]),
   ]);
   const chainOf = new Map(chains.filter((c) => c.status === 'PENDING').map((c) => [`${c.doc_type}:${c.doc_id}`, c]));
@@ -253,10 +253,16 @@ async function tracker(user, { branchId, siteId } = {}) {
   }
   for (const x of trs) {
     if (siteId && Number(x.to_site_id) !== Number(siteId) && Number(x.from_site_id) !== Number(siteId)) continue;
-    const base = { type: 'TR', id: x.doc_no, key: `TR${x.id}`, where: `${x.from_name} → ${x.to_name}`, value: 0, since: x.request_date, go: `/indents/${x.indent_id}` };
-    if (['REJECTED', 'CANCELLED', 'COMPLETE'].includes(x.state)) { push({ ...base, open: false, closed: x.decided_at || x.request_date, stage: x.state === 'COMPLETE' ? 'Received there' : 'Rejected', tone: 'done' }); continue; }
-    push({ ...base, open: true, stage: { AWAITING: 'Waiting for the site to answer', TO_SEND: 'Accepted · to dispatch', PART_SENT: 'Part sent', IN_TRANSIT: 'On the road' }[x.state] || x.state,
-      tone: x.state === 'AWAITING' ? 'attention' : 'info', who: x.status === 'SUBMITTED' || x.state === 'TO_SEND' || x.state === 'PART_SENT' ? x.from_name : x.to_name, late: N(x.days_late) > 0 });
+    const base = { type: 'TR', id: x.doc_no, key: `TR${x.id}`, where: `${x.from_name} → ${x.to_name}`, value: 0, since: x.request_date,
+      go: x.indent_id ? `/indents/${x.indent_id}` : `/approvals?open=SITE_TRANSFER:${x.id}` };
+    if (['REJECTED', 'DECLINED', 'CANCELLED', 'COMPLETE'].includes(x.state)) {
+      push({ ...base, open: false, closed: x.decided_at || x.proc_at || x.request_date, tone: 'done',
+        stage: { COMPLETE: 'Received there', DECLINED: 'Rejected by Procurement', CANCELLED: 'Cancelled' }[x.state] || 'Rejected' });
+      continue;
+    }
+    push({ ...base, open: true, stage: { APPROVAL: 'Waiting for Procurement', AWAITING: 'Waiting for the site to answer', TO_SEND: 'Accepted · to dispatch', PART_SENT: 'Part sent', IN_TRANSIT: 'On the road' }[x.state] || x.state,
+      tone: x.state === 'AWAITING' || x.state === 'APPROVAL' ? 'attention' : 'info',
+      who: x.state === 'APPROVAL' ? 'Procurement' : x.status === 'SUBMITTED' || x.state === 'TO_SEND' || x.state === 'PART_SENT' ? x.from_name : x.to_name, late: N(x.days_late) > 0 });
   }
   const tn = Object.fromEntries(TYPES);
   for (const r of rows) r.typeName = tn[r.type];

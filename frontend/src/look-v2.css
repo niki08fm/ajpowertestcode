@@ -414,3 +414,15 @@ table.prn-ed tr.gone td { background: var(--sunk); } table.prn-ed tr.gone td:nth
 .ck-mx th.sup .ck-rm:hover { color: var(--red, #c0392b); }
 .ck-none { padding: 18px 16px; color: var(--muted); border-top: 1px solid var(--line-2); text-align: center; }
 .ck-mx th.sup .ck-rm { align-self: flex-end; } .ck-mx th.sup { padding-right: 12px; }
+/* Site transfers: tabs with counts, the ask sheet, a request's history */
+[data-shell="v2"] .tabbar button .n { margin-left: 7px; background: var(--line-2); color: var(--ink-2, var(--ink)); border-radius: 99px; padding: 0 7px; font-size: 12px; font-weight: 600; }
+[data-shell="v2"] .tabbar button[aria-selected="true"] .n { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+[data-shell="v2"] table.ask-t td { vertical-align: middle; }
+[data-shell="v2"] table.ask-t tr.on td { background: color-mix(in srgb, var(--brand) 6%, transparent); }
+[data-shell="v2"] table.ask-t input.inp.num { width: 120px; text-align: right; margin-left: auto; display: block; }
+[data-shell="v2"] table.ask-t input.inp.bad { border-color: var(--bad, #c0392b); }
+[data-shell="v2"] .ask-foot { position: sticky; bottom: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+[data-shell="v2"] ol.ti-h { list-style: none; margin: 0; padding: 4px 0; }
+[data-shell="v2"] ol.ti-h li { padding: 9px 16px; border-bottom: 1px solid var(--line-2); }
+[data-shell="v2"] ol.ti-h li:last-child { border-bottom: 0; }
+[data-shell="v2"] ol.ti-h small { display: block; color: var(--muted); margin-top: 2px; }

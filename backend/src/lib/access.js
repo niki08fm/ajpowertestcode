@@ -73,6 +73,11 @@ const WRITES = [
   // site — a site answers a transfer request, and signs for what
   // arrives. The project manager does all of it on their projects.
   [/^\/transfers\/\d+\/decide$/, [ROLES.SITE, ROLES.PM]],
+  // a site asks another site for material (TI); Procurement approves it first,
+  // and whoever asked may take it back before anything is sent
+  [/^\/transfers\/ask$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/transfers\/\d+\/approve$/, [ROLES.PROCUREMENT]],
+  [/^\/transfers\/\d+\/cancel$/, [ROLES.SITE, ROLES.PM, ROLES.STORE, ROLES.PROCUREMENT]],
   [/^\/transfers\/site\/\d+\/reorder$/, [ROLES.SITE, ROLES.PM]],
   [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE, ROLES.PM]],
   // Choosing another source for an approved PRN belongs to Procurement.
@@ -101,7 +106,7 @@ const WRITES = [
 ];
 
 /** What a Site login that only keeps a store may not write (design/prototype: mustRole without KEEPER). */
-const KEEPER_NOT = [/^\/indents(\/|$)/, /^\/expenses(\/|$)/, /^\/transfers\/site\/\d+\/reorder$/];
+const KEEPER_NOT = [/^\/indents(\/|$)/, /^\/expenses(\/|$)/, /^\/transfers\/site\/\d+\/reorder$/, /^\/transfers\/ask$/];
 
 /** Reads closed to everyone but the roles named. */
 const READS = [

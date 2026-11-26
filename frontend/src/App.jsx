@@ -93,7 +93,9 @@ const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const Trends = lazy(() => import('./pages/reports/Trends'));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
-const SiteTransfers = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SendRequests })));
+const SiteTransfers = lazy(() => import('./pages/site/SiteTransfers'));
+const AskSite = lazy(() => import('./pages/site/SiteTransfers').then((m) => ({ default: m.AskSite })));
+const TransferDoc = lazy(() => import('./pages/site/SiteTransfers').then((m) => ({ default: m.TransferDoc })));
 const SentAndReorder = lazy(() => import('./pages/site/Transfers').then((m) => ({ default: m.SentElsewhere })));
 const HowWorkMoves = lazy(() => import('./pages/Help').then((m) => ({ default: m.HowWorkMoves })));
 const Glossary = lazy(() => import('./pages/Help').then((m) => ({ default: m.Glossary })));
@@ -178,7 +180,7 @@ export const SECTIONS = [
       { to: '/site/inbox', icon: 'down', label: 'Receive deliveries' },
       { to: '/site/stock', icon: 'cube', label: 'Site stock' },
       { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
-      { to: '/site/transfers', icon: 'swap', label: 'Send to another site' },
+      { to: '/site/transfers', icon: 'swap', label: 'Site transfers' },
       // reached from Site stock, Send to another site and Home, not the menu (design: MENUS.SITE)
       { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true, up: '/site/stock' },
       { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
@@ -966,6 +968,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/site/inbox" element={<SiteReceive />} />
                 <Route path="/site/stock" element={<SiteStock />} />
                 <Route path="/site/transfers" element={<SiteTransfers />} />
+                <Route path="/site/transfers/new" element={<AskSite />} />
+                <Route path="/site/transfers/:id" element={<TransferDoc />} />
                 <Route path="/site/sent" element={<SentAndReorder />} />
                 <Route path="/site/issue" element={<IssueStock />} />
                 <Route path="/site/returns" element={<ReturnStock />} />

@@ -184,18 +184,38 @@ const SINGLE = {
            f.name AS site_name, f.code AS site_code,
            r.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
            r.request_date AS raised_on, r.needed_by,
-           r.created_at AS waiting_since,
+           COALESCE(r.proc_at, r.created_at) AS waiting_since,
            NULL AS amount,
-           CONCAT('Send to ', t.name, ' · against ', i.doc_no) AS summary,
+           CONCAT('Send to ', t.name, COALESCE(CONCAT(' · against ', i.doc_no), ' · asked by the site')) AS summary,
            0 AS flags,
            f.head_user_id AS approver_id, 1 AS level, 1 AS levels, NULL AS level1_by
       FROM transfer_requests r
       JOIN sites f     ON f.id = r.from_site_id
       JOIN sites t     ON t.id = r.to_site_id
-      JOIN indents i   ON i.id = r.indent_id
+      LEFT JOIN indents i ON i.id = r.indent_id
       JOIN branches br ON br.id = r.branch_id
       LEFT JOIN users ru ON ru.id = r.raised_by
      WHERE r.status = 'SUBMITTED'`,
+
+  // TI: a site asks another site for material; Procurement approves it
+  // before the site asked ever sees it
+  SITE_TRANSFER: `
+    SELECT 'SITE_TRANSFER' AS type, r.id, r.doc_no, r.to_site_id AS site_id,
+           t.name AS site_name, t.code AS site_code,
+           r.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
+           r.request_date AS raised_on, r.needed_by,
+           r.created_at AS waiting_since,
+           NULL AS amount,
+           CONCAT('Asks ', f.name, ' for ', (SELECT COUNT(*) FROM transfer_request_lines l WHERE l.tr_id = r.id),
+                  IF((SELECT COUNT(*) FROM transfer_request_lines l WHERE l.tr_id = r.id) = 1, ' item', ' items')) AS summary,
+           0 AS flags,
+           NULL AS approver_id, 1 AS level, 1 AS levels, NULL AS level1_by
+      FROM transfer_requests r
+      JOIN sites f     ON f.id = r.from_site_id
+      JOIN sites t     ON t.id = r.to_site_id
+      JOIN branches br ON br.id = r.branch_id
+      LEFT JOIN users ru ON ru.id = r.raised_by
+     WHERE r.status = 'PENDING'`,
 };
 
 // Damage and missing notes from the store: Procurement checks (level 1),
@@ -231,6 +251,7 @@ const QUERIES = { ...CHAINED, ...SINGLE, ...DAMAGE };
 function mine(row, me) {
   if (!me) return false;
   const level = Number(row.level || 1);
+  if (row.type === 'SITE_TRANSFER') return me.department === 'Procurement';
   if (row.type === 'DAMAGE') {
     return level === 1 ? me.department === 'Procurement'
       : me.department === 'Management' && Number(row.level1_by || 0) !== Number(me.id);
@@ -285,6 +306,7 @@ function withWhom(r, users) {
     return { role: dept, who: users.filter((u) => u.department === dept && (level === 1 || Number(u.id) !== Number(r.level1_by || 0))).map((u) => u.name) };
   }
   if (r.type === 'TRANSFER') return { role: 'The other site', who: [r.site_name] };
+  if (r.type === 'SITE_TRANSFER') return { role: 'Procurement', who: users.filter((u) => u.department === 'Procurement').map((u) => u.name) };
   if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
   if (r.type === 'PRN' && Number(r.levels) === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
@@ -403,7 +425,14 @@ router.get('/decided',
            JOIN sites f ON f.id = r.from_site_id
           WHERE e.user_id = ? AND e.action IN ('ACCEPTED','REJECTED')
             AND e.created_at >= NOW() - INTERVAL ? DAY
-       ) x`, [me, days, me, days]);
+         UNION ALL
+         SELECT 'SITE_TRANSFER', r.id, r.doc_no, t.name, t.branch_id, IF(e.action = 'DECLINED', 'REJECTED', e.action), e.note,
+                1, 1, NULL, e.created_at
+           FROM tr_events e JOIN transfer_requests r ON r.id = e.tr_id
+           JOIN sites t ON t.id = r.to_site_id
+          WHERE e.user_id = ? AND e.action IN ('APPROVED','DECLINED')
+            AND e.created_at >= NOW() - INTERVAL ? DAY
+       ) x`, [me, days, me, days, me, days]);
 
     const bId = branchOf(req.query);
     const rows = [...chained, ...single]
