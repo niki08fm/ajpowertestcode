@@ -126,7 +126,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
   const anyGo = rows.some((r) => r.onClick);
   const gcols = !showTools ? [] : dataCols.filter((c) => c.kind !== 'bar' && c.al !== 'r' && distinct(c) >= 2 && distinct(c) < all.length);
   const total = (c, rs) => {
-    if (c.al !== 'r' || c.render || /rate|paid|price|share|%/i.test(c.label)) return '';
+    if (c.al !== 'r' || c.render || c.nosum || /rate|paid|price|share|%/i.test(c.label)) return '';
     const vs = rs.map((r) => label(c, r[c.k])).filter((v) => v && v !== '—');
     if (!vs.length) return '';
     if (vs.every((v) => /^[−-]?₹/.test(v))) return money(vs.reduce((a, v) => a + (Number(sortKey(c, v)) || 0), 0));

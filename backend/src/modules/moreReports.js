@@ -663,6 +663,94 @@ const MORE_REPORTS = [
     },
   },
   {
+    // 26 Nov 2026: for each item bought in the period, the dearest, the average and the cheapest
+    // rate paid, against the price the system holds it at now. One item opens its every purchase.
+    id: 'price', area: 'Procurement', title: 'Purchase price range',
+    desc: 'For each item bought in the period: the highest, average and lowest rate paid, and its price in the system now.',
+    roles: ['MGMT', 'GM', 'PROC'], filters: ['dates', 'item'],
+    options: {
+      item: async () => (await many(
+        `SELECT DISTINCT it.id, it.code, it.name FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.po_id
+           JOIN items it ON it.id = pol.item_id WHERE po.status = 'APPROVED' ORDER BY it.name`)).map((i) => [String(i.id), `${i.name} · ${i.code}`]),
+    },
+    async run(req, f) {
+      const one1 = f.item && f.item !== 'ALL' ? Number(f.item) : null;
+      const ls = (await many(
+        `SELECT pol.item_id, it.code, it.name, u.code AS uom, po.id AS po_id, po.doc_no, po.po_date, po.branch_id, sup.name AS supplier, pol.qty, pol.rate
+           FROM purchase_order_lines pol JOIN purchase_orders po ON po.id = pol.po_id
+           JOIN items it ON it.id = pol.item_id JOIN uoms u ON u.id = pol.uom_id JOIN suppliers sup ON sup.id = po.supplier_id
+          WHERE po.status = 'APPROVED' AND pol.rate > 0 ${one1 ? 'AND pol.item_id = ?' : ''}
+          ORDER BY po.po_date DESC, pol.id DESC`, one1 ? [one1] : []))
+        .filter((l) => inRange(l.po_date, f) && (!f.branchId || Number(l.branch_id) === Number(f.branchId)));
+      // the price in the system now: the latest rate the item came into a store at (the central store first),
+      // the same number rates.js stamps on a movement today; the item master's standard rate if it never has
+      const itemIds = [...new Set(ls.map((l) => Number(l.item_id)))];
+      const now = new Map();
+      if (itemIds.length) {
+        const ins = await many(
+          `SELECT m.item_id, m.rate FROM stock_movements m JOIN sites s ON s.id = m.site_id
+            WHERE s.site_type = 'STORE' AND m.qty > 0 AND m.rate > 0 AND m.item_id IN (?) ${f.branchId ? 'AND s.branch_id = ?' : ''}
+            ORDER BY s.is_central DESC, m.moved_on DESC, m.id DESC`, f.branchId ? [itemIds, f.branchId] : [itemIds]);
+        for (const m of ins) if (!now.has(Number(m.item_id))) now.set(Number(m.item_id), N(m.rate));
+        const std = await many(`SELECT id, std_rate FROM items WHERE id IN (?)`, [itemIds]);
+        for (const x of std) if (!now.has(Number(x.id)) && N(x.std_rate) > 0) now.set(Number(x.id), N(x.std_rate));
+      }
+      const R = (v) => (v == null ? '—' : `₹${N(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+      const vs = (cur, ref) => (cur == null || !ref ? null : Math.round(((cur - ref) / ref) * 1000) / 10);
+      const vsText = (d) => (d == null ? '—' : d === 0 ? 'same' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`);
+
+      if (one1) {
+        // one item: every purchase behind the figures
+        const it = ls[0];
+        const cur = now.has(one1) ? now.get(one1) : null;
+        const rates = ls.map((l) => N(l.rate));
+        const qty = ls.reduce((a, l) => a + N(l.qty), 0);
+        const avg = qty ? ls.reduce((a, l) => a + N(l.qty) * N(l.rate), 0) / qty : null;
+        return {
+          tiles: it ? [{ label: 'Highest', value: R(Math.max(...rates)), money: 'purchase' }, { label: 'Average', value: R(avg), sub: 'weighted by quantity', money: 'purchase' },
+            { label: 'Lowest', value: R(Math.min(...rates)), money: 'purchase' }, { label: 'In the system now', value: R(cur), money: 'purchase' }] : [],
+          cols: [col('date', 'Ordered on'), col('po', 'Order', { kind: 'code' }), col('sup', 'Supplier'), col('qty', 'Qty', { al: 'r' }),
+            col('rate', 'Rate', { al: 'r', nosum: true, money: 'purchase' }), col('vs', 'Now vs this rate', { al: 'r', money: 'purchase' })],
+          rows: ls.map((l) => {
+            const d = vs(cur, N(l.rate));
+            return { date: D(l.po_date, true), _s_date: iso(l.po_date), po: l.doc_no, sup: l.supplier, qty: q(l.qty, l.uom), _s_qty: N(l.qty),
+              rate: R(l.rate), _s_rate: N(l.rate), vs: vsText(d), _s_vs: d ?? 0, vsTone: d > 0 ? 'bad' : d < 0 ? 'good' : '', _go: `/purchase-orders/${l.po_id}`, _key: `${l.po_id}:${l.doc_no}:${l.rate}:${l.qty}` };
+          }),
+          foot: it ? `${it.name} (${it.code}) bought ${span(f)}: every approved order line, rate per unit before GST.` : `Not bought ${span(f)}.`,
+        };
+      }
+
+      const by = new Map();
+      for (const l of ls) {
+        const k = Number(l.item_id);
+        const x = by.get(k) || { id: k, code: l.code, name: l.name, uom: l.uom, n: 0, qty: 0, val: 0, hi: -Infinity, lo: Infinity, last: null, sups: new Set() };
+        x.n += 1; x.qty += N(l.qty); x.val += N(l.qty) * N(l.rate); x.hi = Math.max(x.hi, N(l.rate)); x.lo = Math.min(x.lo, N(l.rate)); x.sups.add(l.supplier);
+        if (!x.last) x.last = { rate: N(l.rate), date: l.po_date };    // newest first
+        by.set(k, x);
+      }
+      const items = [...by.values()].sort((a, b) => a.name.localeCompare(b.name));
+      const qs = new URLSearchParams(Object.entries({ from: f.from || '', to: f.to || '' }).filter(([, v]) => v)).toString();
+      const dearer = items.filter((x) => now.has(x.id) && now.get(x.id) > x.val / x.qty + 0.005).length;
+      return {
+        tiles: [{ label: 'Items bought', value: items.length, sub: span(f) }, { label: 'Order lines', value: ls.length },
+          { label: 'Now dearer than the average', value: dearer, sub: dearer ? 'the system price is above what was paid on average' : '', tone: dearer ? 'attention' : '' }],
+        cols: [col('item', 'Item', { sub: 'code' }), col('n', 'Orders', { al: 'r' }), col('qty', 'Qty bought', { al: 'r' }),
+          col('hi', 'Highest', { al: 'r', nosum: true, money: 'purchase' }), col('avg', 'Average', { al: 'r', nosum: true, money: 'purchase' }), col('lo', 'Lowest', { al: 'r', nosum: true, money: 'purchase' }),
+          col('last', 'Last paid', { al: 'r', nosum: true, sub: 'lastd', money: 'purchase' }),
+          col('cur', 'In the system now', { al: 'r', nosum: true, money: 'purchase' }), col('vs', 'Now vs average', { al: 'r', money: 'purchase' })],
+        rows: items.map((x) => {
+          const avg = x.val / x.qty; const cur = now.has(x.id) ? now.get(x.id) : null; const d = vs(cur, avg);
+          return { item: x.name, code: `${x.code}${x.sups.size > 1 ? ` · ${x.sups.size} suppliers` : ''}`, n: x.n, qty: q(x.qty, x.uom), _s_qty: x.qty,
+            hi: R(x.hi), _s_hi: x.hi, avg: R(avg), _s_avg: avg, lo: R(x.lo), _s_lo: x.lo,
+            last: R(x.last.rate), _s_last: x.last.rate, lastd: D(x.last.date, true), cur: R(cur), _s_cur: cur ?? 0,
+            vs: vsText(d), _s_vs: d ?? 0, vsTone: d > 0 ? 'bad' : d < 0 ? 'good' : '',
+            _go: `/report-center/price?item=${x.id}${qs ? `&${qs}` : ''}`, _key: x.id };
+        }),
+        foot: `Approved purchase orders ${span(f)}. Rates per unit, before GST; the average is weighted by quantity. "In the system now" is the latest rate the item came into a store at — the price the ERP charges a movement today. Click an item for every purchase behind it.`,
+      };
+    },
+  },
+  {
     id: 'cmp', area: 'Procurement', title: 'Rate comparison history',
     desc: 'Who was chosen, whether it was the lowest landed cost, and why.',
     roles: ['MGMT', 'PROC'], filters: [],

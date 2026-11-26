@@ -331,7 +331,9 @@ export function DateRange({ from = '', to = '', set }) {
   const m0 = `${t0.slice(0, 8)}01`;
   const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1); const lmEnd = new Date(now.getFullYear(), now.getMonth(), 0);
   const fy = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
-  const quick = [['', '', 'All time'], [m0, t0, 'This month'], [isoDay(lm), isoDay(lmEnd), 'Last month'], [addDays(-29), t0, 'Last 30 days'], [`${fy}-04-01`, t0, 'This financial year']];
+  const back = (n) => isoDay(new Date(now.getFullYear(), now.getMonth() - n, now.getDate() + 1));   // n months ago, to today
+  const quick = [['', '', 'All time'], [m0, t0, 'This month'], [isoDay(lm), isoDay(lmEnd), 'Last month'], [addDays(-29), t0, 'Last 30 days'],
+    [back(3), t0, 'Last 3 months'], [back(6), t0, 'Last 6 months'], [`${fy}-04-01`, t0, 'This financial year'], [back(12), t0, 'Last 12 months']];
   const on = quick.find((q) => q[0] === from && q[1] === to);
   const [custom, setCustom] = useState(!on);
   const show = custom || !on;

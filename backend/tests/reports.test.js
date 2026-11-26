@@ -203,6 +203,35 @@ describe('report center', () => {
     assert.equal(r.body.lines[0].amended, 0, 'nothing amended yet');
   });
 
+  test('purchase price range: highest, average (by quantity) and lowest rate, and one item opens its purchases', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[buyer]] = await pool.query(`SELECT id FROM users WHERE department = 'Procurement' AND is_active = 1 ORDER BY id LIMIT 1`);
+    const [[it]] = await pool.query(`SELECT id, uom_id FROM items ORDER BY id LIMIT 1`);
+    const [made] = await pool.query(`INSERT INTO suppliers (code, name, norm_key, sort_key) VALUES ('SUP-PRICE', 'Price Test Supplier', 'pricetestsupplier', 'price test supplier')`);
+    const sup = { id: made.insertId };
+    const [[site]] = await pool.query(`SELECT id, branch_id FROM sites ORDER BY id LIMIT 1`);
+    const order = async (no, date, qty, rate) => {
+      const [po] = await pool.query(`INSERT INTO purchase_orders (doc_no, po_date, supplier_id, branch_id, deliver_to_id, status) VALUES (?, ?, ?, ?, ?, 'APPROVED')`,
+        [no, date, sup.id, site.branch_id, site.id]);
+      await pool.query(`INSERT INTO purchase_order_lines (po_id, item_id, uom_id, qty, rate, gst_rate) VALUES (?, ?, ?, ?, ?, 18)`, [po.insertId, it.id, it.uom_id, qty, rate]);
+    };
+    await order('PO/PRICE/1', '2026-05-10', 100, 90);
+    await order('PO/PRICE/2', '2026-06-10', 300, 110);
+    await order('PO/PRICE/3', '2020-01-10', 10, 500);   // outside the period
+    const r = await api('/reports/price?from=2026-05-01&to=2026-06-30', buyer.id);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const row = r.body.rows.find((x) => x._key === it.id);
+    assert.ok(row, 'the item is listed');
+    assert.equal(row._s_hi, 110);
+    assert.equal(row._s_lo, 90);
+    assert.equal(row._s_avg, 105, '(100 x 90 + 300 x 110) / 400');
+    const one = await api(`/reports/price?item=${it.id}&from=2026-05-01&to=2026-06-30`, buyer.id);
+    assert.equal(one.body.rows.length, 2, 'its two purchases in the period');
+    assert.ok((await api('/reports', buyer.id)).body.reports.some((x) => x.id === 'price'), 'Procurement has it');
+    assert.ok((await api('/reports', MANAGEMENT)).body.reports.some((x) => x.id === 'price'), 'Management has it');
+    assert.equal((await api('/reports/price', PLANNING)).status, 403);
+  });
+
   test('a report that is not yours, or does not exist', async (t) => {
     if (!live) return t.skip('no database');
     assert.equal((await api('/reports/nope', PLANNING)).status, 404);
