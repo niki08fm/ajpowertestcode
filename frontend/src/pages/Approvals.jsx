@@ -164,7 +164,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
     if (type === 'EXPENSE') {
       // each desk allows an amount: it starts at what the desk before allowed, and may be cut or raised back (never above the claim)
       const a = amtNow; const ok = a > 0 && a <= d.amount + 0.004; const changed = Math.abs(a - d.incoming) > 0.004;
-      const onward = d.next && !d.skips;
+      const onward = !!d.next;
       foot = (
         <>
           <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back to the site')}>Send back</Btn>
@@ -183,7 +183,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
       foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'rejected')}>Reject</Btn><span className="sp" /><Btn kind="pri" disabled={busy} onClick={() => run({ action: 'ACCEPTED' }, 'accepted')}>Accept</Btn></>;
     } else {
       foot = <><Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn><span className="sp" />{d.canBoth
-        // a Management person at level 1 may sign both levels at once (lib/approvals.js, rule 4)
+        // both levels at once only when both are this person's: level 1 was routed to them as Management (lib/approvals.js, rule 4)
         ? <><Btn disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'signed at level 1')}>Sign level 1 only</Btn>
           <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED', both: true }, 'approved at both levels')}>Approve both levels</Btn></>
         : <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, 'approved')}>{d.level < d.levels ? `Sign level ${d.level} of ${d.levels}` : 'Approve'}</Btn>}</>;
@@ -219,7 +219,6 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
       {d.history ? <Thread list={d.history} claimed={d.amount} can={d.canComment} say={say} setSay={setSay} busy={busy} send={comment} /> : null}
       {d.can ? (
         <>
-          {type === 'EXPENSE' && d.skips ? <Banner tone="warn">{`This claim is with ${d.level === 1 ? 'the GM' : 'Accounts'}. As Management you can decide it now; that settles it without ${d.skips}.`}</Banner> : null}
           {type === 'EXPENSE' ? (
             <div className="ex-dec">
               <Field label="Amount to allow (₹)" hint={`Came to you at ${inr(d.incoming)} · claimed ${inr(d.amount)}. Less is a part approval; up to ${inr(d.amount)}.`}>

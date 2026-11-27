@@ -52,11 +52,15 @@ async function siteBalance(siteId, itemId, conn) {
 const sees = (req) => !req.user || MONEY.includes(req.user.department);
 const inScope = (req, siteId) => !req.access?.siteIds || req.access.siteIds.has(Number(siteId));
 
-/** Who may sign the items at a stage. A Management person signs at the GM's stage too, both levels in one. */
+/**
+ * Who may sign the items at a stage. Serial: each stage only after the one
+ * below has signed. One person signs two stages at once only when both are
+ * theirs (a site whose GM is a Management login: GM and Management in one).
+ */
 function canAct(user, site, stage) {
   if (!user) return true;   // the test suites
   if (stage === 'PM') return Number(site.pm_user_id) === Number(user.id);
-  if (stage === 'GM') return Number(site.gm_user_id) === Number(user.id) || user.department === 'Management';
+  if (stage === 'GM') return Number(site.gm_user_id) === Number(user.id);
   if (stage === 'MGMT') return user.department === 'Management';
   return false;
 }
@@ -307,7 +311,10 @@ router.post('/:id/decide',
     if (r.status !== 'OPEN') throw conflict(`${r.doc_no} is ${r.status.toLowerCase()}`);
     const { stage } = req.body;
     if (!canAct(req.user, r, stage)) throw forbidden(`These items are with the ${{ PM: 'project manager', GM: 'GM', MGMT: 'Management' }[stage]}`);
-    const both = stage === 'GM' && req.user?.department === 'Management';   // a director signs both levels in one
+    // where an accepted item goes next: the stage after this one, and on past every stage that is this same person's too
+    let reach = NEXT[stage];
+    while (req.user && reach !== 'DONE' && canAct(req.user, r, reach)) reach = NEXT[reach];
+    const both = stage !== 'MGMT' && reach === 'DONE';
     const out = await tx(async (conn) => {
       let ok = 0; let back = 0;
       for (const d of req.body.lines) {
@@ -321,7 +328,7 @@ router.post('/:id/decide',
           continue;
         }
         ok += 1;
-        const to = both ? 'DONE' : NEXT[stage];
+        const to = reach;
         if (to !== 'DONE') { await run(`UPDATE site_recon_lines SET stage = ? WHERE id = ?`, [to, l.id], conn); continue; }
         // Management accepts: write it off — the site stock, as it is now, is brought to the count
         const now = await siteBalance(r.site_id, l.item_id, conn);

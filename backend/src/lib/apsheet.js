@@ -167,17 +167,16 @@ async function sheet(type, id, user) {
     if (e.bill_no) out.kv.push(['Bill number', e.bill_no]);
     out.text = e.description;
     out.photos = await many(`SELECT name, mime AS type, data AS src, added_on AS at FROM site_expense_photos WHERE expense_id = ? ORDER BY sort_no, id`, [id]);
-    // three desks: the site's GM, Accounts, then Management. A Management person may decide at any of them, and settles it there.
+    // three desks, one after another: the site's GM, Accounts, then Management
     pending = e.status === 'SUBMITTED';
     const lv = Number(e.level || 1);
     const [mgmt, acc] = await Promise.all([
       many(`SELECT name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`),
       many(`SELECT name FROM users WHERE department = 'Accounts' AND is_active = 1 ORDER BY id`)]);
-    const isMgmt = user?.department === 'Management';
-    can = pending && (isMgmt || (lv === 1 && Number(e.gm_user_id) === me) || (lv === 2 && user?.department === 'Accounts'));
+    can = pending && ((lv === 1 && (e.gm_user_id ? Number(e.gm_user_id) === me : user?.department === 'Management'))
+      || (lv === 2 && user?.department === 'Accounts') || (lv >= 3 && user?.department === 'Management'));
     waiting = !pending ? [] : lv === 1 ? [e.gm || 'the GM'] : lv === 2 ? acc.map((u) => u.name) : mgmt.map((u) => u.name);
     out.level = lv; out.levels = 3;
-    out.skips = can && isMgmt && lv < 3 ? (lv === 1 ? 'the GM and Accounts' : 'Accounts') : null;
     out.next = lv === 1 ? 'Accounts' : lv === 2 ? 'Management' : null;
     const fin = e.status === 'APPROVED' || e.status === 'REJECTED';
     const stepState = (n) => (lv > n || (e.status === 'APPROVED' && n <= 3) ? 'APPROVED' : pending && lv === n ? 'WAITING'

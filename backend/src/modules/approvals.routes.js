@@ -274,7 +274,7 @@ function mine(row, me) {
   if (row.type === 'SITE_TRANSFER') return me.department === 'Procurement';
   if (row.type === 'RECON') {
     if (level === 1) return Number(row.approver_id) === Number(me.id);
-    if (level === 2) return Number(row.approver_id) === Number(me.id) || me.department === 'Management';
+    if (level === 2) return Number(row.approver_id) === Number(me.id);
     return me.department === 'Management';
   }
   // an expense claim: the site's GM, then Accounts, then Management

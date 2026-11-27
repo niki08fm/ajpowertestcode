@@ -22,12 +22,13 @@ const { conflict, badRequest } = require('./errors');
  *    the project manager themselves, or on a site that has none, it
  *    goes the GM and then Management like everything else — so nobody
  *    approves their own. The route is fixed when it is sent.
- * 4. A Management person may sign both levels (12 Nov 2026). AJ Power's
- *    three Management people are its directors, and each may decide
- *    alone. Whoever signs level 1 as Management may sign level 2 too, in
- *    the same click (decide with both: true); the chain then shows it
- *    was signed by one person. A GM signs level 1 only: level 2 is
- *    Management's. Only active Management logins sign.
+ * 4. Serial (28 Nov 2026): each level sees a document only once the
+ *    level below has signed; Management never signs over the GM's head.
+ *    One person signs both levels at once only when both are theirs —
+ *    level 1 was routed to them as Management (the site's GM is a
+ *    Management login, a comparison, or no GM behind it): decide with
+ *    both: true, and the chain shows it was signed by one person. A GM
+ *    signs level 1 only. Only active Management logins sign level 2.
  * 5. Either level may send it back. That ends the chain; the document
  *    returns to whoever raised it, and submitting again opens a fresh
  *    chain at level 1. A second signature is not kept in reserve.

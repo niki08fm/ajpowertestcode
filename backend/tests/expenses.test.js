@@ -43,6 +43,16 @@ after(async () => { if (server) server.close(); await pool.end(); });
 
 describe('expenses and the cost report', () => {
   const S = {};
+  // Serial desks: Anil (5) is the GM of the test site, so he signs level 1 as its GM; it then goes
+  // to Accounts, and comes back to Management (Anil again) to settle. What the first desk allows goes on.
+  const settle = async (id, body) => {
+    const r = await api(`/expenses/${id}/decide`, { method: 'POST', body });
+    if (r.status !== 200 || r.body.done) return r;
+    const [[acct]] = await pool.query(`SELECT id FROM users WHERE department = 'Accounts' AND is_active = 1 LIMIT 1`);
+    const a = await api(`/expenses/${id}/decide`, { method: 'POST', headers: { 'X-User-Id': String(acct.id) }, body: { action: 'APPROVED' } });
+    if (a.status !== 200) return a;
+    return api(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+  };
 
   test('a site that has consumed some material', async (t) => {
     if (!live) return t.skip('no database');
@@ -126,8 +136,7 @@ describe('expenses and the cost report', () => {
 
   test('4,000 claimed, 3,200 allowed — one document, both numbers', async (t) => {
     if (!live) return t.skip('no database');
-    const r = await api(`/expenses/${S.exp}/decide`, { method: 'POST', body: {
-      action: 'APPROVED', amount: 3200, note: 'the lorry ran half a day' } });
+    const r = await settle(S.exp, { action: 'APPROVED', amount: 3200, note: 'the lorry ran half a day' });
     assert.equal(r.status, 200);
     assert.equal(r.body.outcome, 'PART_APPROVED');
     assert.equal(Number(r.body.claimed), 4000);
@@ -154,9 +163,11 @@ describe('expenses and the cost report', () => {
   test('the trail says who did what', async (t) => {
     if (!live) return t.skip('no database');
     const r = (await api(`/expenses/${S.exp}`)).body;
-    assert.deepEqual(r.events.map((e) => e.action), ['SUBMITTED', 'APPROVED']);
+    assert.deepEqual(r.events.map((e) => e.action), ['SUBMITTED', 'LEVEL1', 'LEVEL2', 'APPROVED']);
     assert.equal(Number(r.events[1].amount), 3200);
     assert.match(r.events[1].note, /half a day/);
+    assert.equal(Number(r.events[3].amount), 3200, 'Management settled at what came to it');
+    assert.match(r.head.decision_note, /half a day/, 'and the reason for the cut stays on the claim');
     assert.equal(r.canDecide, false);
   });
 
@@ -178,6 +189,9 @@ describe('expenses and the cost report', () => {
     // not the site engineer's, nor Accounts', while it is with the GM
     assert.equal((await as(2)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
     assert.equal((await as(ACC)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
+    // serial: Management sees it only once the GM and Accounts have approved it
+    assert.equal((await as(6)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409, 'not over the GM\'s head');
+    assert.equal((await as(6)(`/approvals/sheet/EXPENSE/${id}`)).body.can, false);
 
     // the GM cuts it to 4,000, with a reason: on to Accounts, still not a cost
     const noWhy = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000 } });
@@ -195,6 +209,8 @@ describe('expenses and the cost report', () => {
 
     // the GM has signed and may not sign again; it is on Accounts' desk, off the GM's
     assert.equal((await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
+    assert.equal((await as(6)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409, 'nor over Accounts\'');
+    assert.ok(!(await as(6)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'not on Management\'s desk yet');
     assert.ok((await as(ACC)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id && x.level === 2 && x.levels === 3), 'on Accounts\' desk');
     assert.ok(!(await as(3)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'off the GM\'s');
     const sheet = (await as(ACC)(`/approvals/sheet/EXPENSE/${id}`)).body;
@@ -284,8 +300,7 @@ describe('expenses and the cost report', () => {
     await api(`/expenses/${made.body.id}`, { method: 'PUT', body: {
       billNo: 'HP-4471', amount: 950 } });
     await api(`/expenses/${made.body.id}/submit`, { method: 'POST' });
-    await api(`/expenses/${made.body.id}/decide`, { method: 'POST', body: {
-      action: 'APPROVED' } });
+    await settle(made.body.id, { action: 'APPROVED' });
 
     one = (await api(`/expenses/${made.body.id}`)).body;
     assert.equal(one.head.outcome, 'APPROVED');
@@ -426,8 +441,7 @@ describe('expenses and the cost report', () => {
       photos: [PH], siteId: S.site, categoryId: S.labourCat, spentOn: '2026-10-12',
       description: '6 men, second floor conduiting', paidTo: 'Shankar gang',
       note: 'two of them left at noon', amount: 9000, send: true } });
-    await api(`/expenses/${made.body.id}/decide`, { method: 'POST', body: {
-      action: 'APPROVED', amount: 7500, note: 'paid for 5 men, not 6' } });
+    await settle(made.body.id, { action: 'APPROVED', amount: 7500, note: 'paid for 5 men, not 6' });
     S.labourExp = made.body.id;
   });
 

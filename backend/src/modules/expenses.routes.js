@@ -27,8 +27,8 @@ const { conflict, notFound, badRequest } = require('../lib/errors');
  * SUBMITTED throughout and `level` says which desk has it; it is a cost
  * only once Management has decided. Each desk may approve it in full or
  * for a different amount (never above the claim), refuse it, or send it
- * back, and anyone on the way may comment. A Management person may
- * decide at any desk and settles it there (lib/approvals.js, rule 4).
+ * back, and anyone on the way may comment. Serial: a desk sees it only
+ * once the desk below has approved it.
  */
 
 const money = (n) => Math.round(Number(n) * 100) / 100;
@@ -228,20 +228,20 @@ const incoming = (e) => Number(e.level2_amount ?? e.level1_amount ?? e.claimed_a
 
 /**
  * May this person decide this claim, and does their decision settle it?
- *   level 1  the site's GM; level 2 Accounts; level 3 Management.
- *   A Management person may decide at any level, and settles it there
- *   (the directors decide alone, as on every other document); the sheet
- *   says so when that skips a desk.
+ * Serial: level 1 the site's GM, level 2 Accounts, level 3 Management; a
+ * desk sees the claim only once the desk below has approved it. A
+ * Management person who is the site's GM signs level 1 as its GM, and it
+ * still goes to Accounts before it comes back to Management.
  */
 async function deskFor(e, user) {
   const level = Number(e.level || 1);
-  if (!user) return { level, may: true, settles: true };
+  if (!user) return { level, may: true, settles: level >= LEVELS };
   const site = await one(`SELECT gm_user_id FROM sites WHERE id = ?`, [e.site_id]);
-  const isMgmt = user.department === 'Management';
-  const isGm = Number(site?.gm_user_id || 0) === Number(user.id);
-  const isAcc = user.department === 'Accounts';
-  const may = isMgmt || (level === 1 && isGm) || (level === 2 && isAcc);
-  return { level, may, settles: isMgmt || level >= LEVELS, skips: isMgmt && level < LEVELS };
+  const gm = Number(site?.gm_user_id || 0);
+  const may = level === 1 ? (gm ? gm === Number(user.id) : user.department === 'Management')
+    : level === 2 ? user.department === 'Accounts'
+      : user.department === 'Management';
+  return { level, may, settles: level >= LEVELS };
 }
 const startLevel = async (siteId, conn) =>
   ((await one(`SELECT gm_user_id FROM sites WHERE id = ?`, [siteId], conn))?.gm_user_id ? 1 : 2);
@@ -313,6 +313,8 @@ router.post('/:id/decide',
     }
 
     const status = req.body.action;
+    // approved as it came, without a word: the reason the desk before gave for its figure stands
+    const why = req.body.note || (req.body.action === 'APPROVED' && !changed ? (e.level2_note || e.level1_note || null) : null);
     await tx(async (conn) => {
       await run(
         `UPDATE site_expenses
@@ -321,7 +323,7 @@ router.post('/:id/decide',
           WHERE id = ?`,
         [status,
          req.body.action === 'APPROVED' ? approved : req.body.action === 'REJECTED' ? 0 : null,
-         req.user?.id || null, req.body.note || null, e.id], conn);
+         req.user?.id || null, why, e.id], conn);
       await run(
         `INSERT INTO site_expense_events (expense_id, action, amount, user_id, note)
          VALUES (?, ?, ?, ?, ?)`,
@@ -329,7 +331,7 @@ router.post('/:id/decide',
       await log(conn, {
         entity: 'EXP', entityId: e.id, docNo: e.doc_no,
         action: `${cut ? 'Part approved' : req.body.action === 'APPROVED' ? 'Approved'
-          : req.body.action === 'REJECTED' ? 'Refused' : 'Sent back'} by ${who}${desk.skips ? ` at level ${level} of ${LEVELS}` : ''}`,
+          : req.body.action === 'REJECTED' ? 'Refused' : 'Sent back'} by ${who}`,
         detail: cut ? `₹${money(claimed)} claimed, ₹${money(approved)} allowed` : `₹${money(claimed)}`,
         user: req.user,
       });
