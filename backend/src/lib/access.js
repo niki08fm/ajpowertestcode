@@ -91,6 +91,12 @@ const WRITES = [
   [/^\/transfers(\/|$)/, [ROLES.STORE]],
   // an order delivered straight to a site is signed for at that site
   [/^\/purchase-orders\/\d+\/receipts$/, [ROLES.STORE, ROLES.SITE, ROLES.PM]],
+  // site reconciliation and stock audit (REC): Billing raises it after a bill, the site counts,
+  // the PM, the GM and Management sign the differences item by item (the route checks which)
+  [/^\/recons$/, [ROLES.BILLING]],
+  [/^\/recons\/\d+\/cancel$/, [ROLES.BILLING]],
+  [/^\/recons\/\d+\/(count|submit)$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/recons\/\d+\/decide$/, [ROLES.PM, ROLES.GM, ROLES.MANAGEMENT]],
   // the supplier's invoice number, added to a goods receipt when the invoice comes after the goods
   [/^\/grns\/\d+\/invoice$/, [ROLES.STORE, ROLES.SITE, ROLES.PM, ROLES.PROCUREMENT, ROLES.ACCOUNTS]],
   // a new item: Planning adds one too, when a BOQ needs what the

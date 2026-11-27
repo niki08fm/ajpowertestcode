@@ -425,3 +425,110 @@ describe('a site asks another site for material (TI)', () => {
     assert.ok(!open.some((x) => [one, two].includes(x.id)), 'closed ones leave the open list');
   });
 });
+
+/* ======================================================================
+ *  Site reconciliation and stock audit (REC): after a bill, Billing has
+ *  every item counted; differences go up item by item, Management's
+ *  acceptance writes them off, and what is sent back is counted again.
+ * ==================================================================== */
+describe('site reconciliation and stock audit', () => {
+  const R = {};
+  const SITE_HEAD = 2; const PM = 10; const REAL_GM = 7;
+
+  test('a site with stock, and no bill yet: nothing to reconcile', async (t) => {
+    if (!live) return t.skip('no database');
+    R.box = (await api('/items/search?q=metal%20box')).body[0].id;
+    [R.other, R.third] = (await pool.query(`SELECT id FROM items WHERE id <> ? ORDER BY id LIMIT 2`, [R.box]))[0].map((x) => x.id);
+    R.s = await siteWithBoq('Recon Site', R.box, 100, 100);
+    await pool.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_no, moved_on) VALUES (?, ?, 50, 112, 'GRN', 'SEED', ?), (?, ?, -10, 112, 'ISSUE', 'SEED', ?), (?, ?, 5, 40, 'GRN', 'SEED', ?),
+      (?, ?, 10, 25, 'GRN', 'SEED', ?), (?, ?, -3, 25, 'ISSUE', 'SEED', ?)`,
+      [R.s.id, R.box, today(), R.s.id, R.box, today(), R.s.id, R.other, today(), R.s.id, R.third, today(), R.s.id, R.third, today()]);
+    const none = await api('/recons', { method: 'POST', body: { siteId: R.s.id } });
+    assert.equal(none.status, 409, 'a reconciliation follows a bill');
+  });
+
+  test('after a bill, Billing raises it: the books for every item, all to count', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[wl]] = await pool.query(`SELECT id FROM work_order_lines WHERE work_order_id = ? ORDER BY id LIMIT 1`, [R.s.woId]);
+    const bill = await api('/bills', { method: 'POST', body: { siteId: R.s.id, billDate: today(), raise: true, lines: [{ woLineId: wl.id, qty: 30 }] } });
+    assert.equal(bill.status, 201, JSON.stringify(bill.body));
+    await signOff(api, `/bills/${bill.body.id}/decide`);
+    // from here on the site has its own PM and a GM who is not in Management
+    await pool.query(`UPDATE sites SET gm_user_id = ?, pm_user_id = ? WHERE id = ?`, [REAL_GM, PM, R.s.id]);
+    const r = await api('/recons', { method: 'POST', body: { siteId: R.s.id, dueOn: today() } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.match(r.body.docNo, /^REC\//);
+    R.id = r.body.id;
+    const box = r.body.lines.find((l) => l.item.id === R.box);
+    assert.equal(box.received, 50);
+    assert.equal(box.billedUse, 30, '30 billed x 1 box per unit');
+    assert.equal(box.shouldBe, 20);
+    assert.equal(box.system, 40);
+    assert.equal(box.booksAgree, false);
+    assert.equal(r.body.counts.count, 3, 'every item is counted, matching or not');
+    const again = await api('/recons', { method: 'POST', body: { siteId: R.s.id } });
+    assert.equal(again.status, 409, 'one open at a time');
+    const alerts = (await as(api, SITE_HEAD)('/alerts')).body.rows;
+    assert.ok(alerts.some((a) => a.kind === 'STOCK_AUDIT'), 'the site is told');
+  });
+
+  test('the site counts against the books: a difference needs its reason; what agrees is done', async (t) => {
+    if (!live) return t.skip('no database');
+    const doc = (await api(`/recons/${R.id}`)).body;
+    const box = doc.lines.find((l) => l.item.id === R.box); const oth = doc.lines.find((l) => l.item.id === R.other);
+    const thd = doc.lines.find((l) => l.item.id === R.third);
+    assert.equal(thd.shouldBe, 10); assert.equal(thd.system, 7);
+    R.boxLine = box.id;
+    R.thdLine = thd.id;
+    // the third: 10 came, nothing billed, 3 issued; 7 are there — the shelf agrees with the system, but 3 went out over the bill
+    const counts = (why) => [{ lineId: box.id, counted: 38, ...why }, { lineId: oth.id, counted: 5 }, { lineId: thd.id, counted: 7, ...why }];
+    const bare = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: counts({}) } });
+    assert.equal(bare.status, 400, 'no reason for the difference');
+    assert.match(bare.body.error.message, /should be at the site, the system holds/);
+    const ok = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: counts({ reason: 'OVER_ISSUED', note: 'issued to the gang, not billed' }) } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.counts.done, 1, 'only the item where books, system and count agree');
+    const b = ok.body.lines.find((l) => l.id === box.id);
+    assert.equal(b.overUse, -20, 'books 20, system 40: 20 fewer issued than billed');
+    assert.equal(b.missing, 2, 'system 40, counted 38');
+    const t3 = ok.body.lines.find((l) => l.id === thd.id);
+    assert.equal(t3.overUse, 3, 'consumed 3 over the bill'); assert.equal(t3.missing, 0, 'nothing missing from the system');
+    assert.equal(t3.stage, 'PM', 'over-consumption goes up even though the shelf matches the system');
+    assert.equal(ok.body.counts.pm, 2, 'the PM checks them first');
+    const inbox = (await as(api, PM)('/approvals')).body.rows;
+    assert.ok(inbox.some((x) => x.type === 'RECON' && x.id === R.id && x.mine), 'it is in the PM\'s approvals');
+    const passed = await as(api, PM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'PM', lines: [{ lineId: R.boxLine, ok: true }, { lineId: R.thdLine, ok: true }] } });
+    assert.equal(passed.status, 200, JSON.stringify(passed.body));
+    assert.equal(passed.body.counts.gm, 2, 'then the GM');
+  });
+
+  test('the GM sends it back with a note; the site counts again (round 2)', async (t) => {
+    if (!live) return t.skip('no database');
+    const bare = await as(api, REAL_GM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'GM', lines: [{ lineId: R.boxLine, ok: false }] } });
+    assert.equal(bare.status, 400, 'sent back without a note');
+    const back = await as(api, REAL_GM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'GM', lines: [{ lineId: R.boxLine, ok: false, note: 'check the second rack' }] } });
+    assert.equal(back.status, 200);
+    const line = back.body.lines.find((l) => l.id === R.boxLine);
+    assert.equal(line.stage, 'COUNT'); assert.equal(line.round, 2); assert.equal(line.backNote, 'check the second rack');
+    const sub = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: [{ lineId: R.boxLine, counted: 39, reason: 'MISSING' }] } });
+    assert.equal(sub.status, 200, JSON.stringify(sub.body));
+    assert.equal((await as(api, PM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'PM', lines: [{ lineId: R.boxLine, ok: true }] } })).status, 200);
+  });
+
+  test('the GM passes it, Management accepts: written off, and the reconciliation closes', async (t) => {
+    if (!live) return t.skip('no database');
+    const notYet = await as(api, REAL_GM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'MGMT', lines: [{ lineId: R.boxLine, ok: true }] } });
+    assert.equal(notYet.status, 403, 'the GM does not sign Management\'s level');
+    const both = [{ lineId: R.boxLine, ok: true }, { lineId: R.thdLine, ok: true }];
+    assert.equal((await as(api, REAL_GM)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'GM', lines: both } })).status, 200);
+    const fin = await as(api, MANAGEMENT)(`/recons/${R.id}/decide`, { method: 'POST', body: { stage: 'MGMT', lines: both } });
+    assert.equal(fin.status, 200, JSON.stringify(fin.body));
+    assert.equal(fin.body.status, 'CLOSED');
+    const [[b]] = await pool.query(`SELECT SUM(qty) AS q FROM stock_movements WHERE site_id = ? AND item_id = ?`, [R.s.id, R.box]);
+    assert.equal(Number(b.q), 39, 'the site stock now reads the count');
+    const [[adj]] = await pool.query(`SELECT qty FROM stock_movements WHERE ref_type = 'REC' AND ref_id = ? AND item_id = ?`, [R.id, R.box]);
+    assert.equal(Number(adj.qty), -1);
+    const [[s3]] = await pool.query(`SELECT SUM(qty) AS q FROM stock_movements WHERE site_id = ? AND item_id = ?`, [R.s.id, R.third]);
+    assert.equal(Number(s3.q), 7, 'the shelf matched the system: nothing to write off, the over-use is on record');
+  });
+});

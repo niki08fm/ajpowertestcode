@@ -27,6 +27,10 @@ import Login from './pages/Login';
 const Alerts = lazy(() => import('./pages/Alerts'));
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Decided = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Decided })));
+const ReconList = lazy(() => import('./pages/Recons').then((m) => ({ default: m.ReconList })));
+const ReconNew = lazy(() => import('./pages/Recons').then((m) => ({ default: m.ReconNew })));
+const ReconPage = lazy(() => import('./pages/Recons').then((m) => ({ default: m.ReconPage })));
+const SiteAudit = lazy(() => import('./pages/Recons').then((m) => ({ default: m.SiteAudit })));
 const Invoices = lazy(() => import('./pages/procure/Invoices'));
 const InvoiceView = lazy(() => import('./pages/procure/Invoices').then((m) => ({ default: m.InvoiceView })));
 const ApprovalPage = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.ApprovalPage })));
@@ -184,11 +188,13 @@ export const SECTIONS = [
       { to: '/site/stock', icon: 'cube', label: 'Site stock' },
       { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/transfers', icon: 'swap', label: 'Site transfers' },
+      { to: '/site/audit', icon: 'check', label: 'Stock audit' },
       // reached from Site stock, Send to another site and Home, not the menu (design: MENUS.SITE)
       { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true, up: '/site/stock' },
       { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
       { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true, up: '/site/stock' },
       { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true, up: '/site/transfers' },
+      { to: '/recons/', label: 'Stock audit', hidden: true, up: '/site/audit' },
       // an order delivering straight to the site, opened from its PRN
       { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/indents' },
     ],
@@ -251,9 +257,11 @@ export const SECTIONS = [
       { to: '/report-center', icon: 'chart', label: 'Report center', head: true },
       { to: '/billing', icon: 'building', label: 'Projects', end: true },
       { to: '/billing/bills', icon: 'receipt', label: 'RA bills' },
+      { to: '/billing/recons', icon: 'check', label: 'Reconciliations' },
       // reached from other pages, never from the menu
       { to: '/billing/projects', label: 'Billing overview', hidden: true, up: '/billing' },
       { to: '/billing/sheet', label: 'Bill sheet', hidden: true, up: '/billing' },
+      { to: '/recons/', label: 'Stock audit', hidden: true, up: '/billing/recons' },
     ],
   },
   {
@@ -304,7 +312,7 @@ const OVERSEE = {
   // from the register still has somewhere to belong
   store: ['/store/fulfil', '/grns', '/grns/', '/challans', '/stock', '/store/losses', '/store/requests'],
   procure: ['/procure/orders', '/procure/stock', '/suppliers', '/comparisons/', '/purchase-orders/'],
-  billing: ['/billing', '/billing/bills', '/billing/projects'],
+  billing: ['/billing', '/billing/bills', '/billing/projects', '/billing/recons'],
   // drawn under Management's own Supplier invoices, not as a section of its own
   accounts: ['/invoices'],
   help: 'all',
@@ -396,7 +404,7 @@ export function menuFor(access) {
 // it is handed a link to (a PRN on a store's list, a challan on a bill, a GRN in a
 // report, anything waiting on it or received by it); the server still keeps a site's
 // PRNs to that site, and the page offers only the actions the login may take.
-const DOC = /^\/(indents|grns|challans|purchase-orders|site\/transfers)\/\d+$/;
+const DOC = /^\/(indents|grns|challans|purchase-orders|site\/transfers|recons)\/\d+$/;
 // these carry rates and values, so a site login (quantities only) does not open them
 const MONEY_DOC = /^\/(comparisons|store\/losses)\/\d+$/;
 
@@ -955,6 +963,10 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/approvals/decided" element={<Decided />} />
                 <Route path="/approvals/:type/:id" element={<ApprovalPage />} />
                 <Route path="/invoices" element={<Invoices />} />
+                <Route path="/billing/recons" element={<ReconList />} />
+                <Route path="/billing/recons/new" element={<ReconNew />} />
+                <Route path="/recons/:id" element={<ReconPage />} />
+                <Route path="/site/audit" element={<SiteAudit />} />
                 <Route path="/invoices/view" element={<InvoiceView />} />
                 <Route path="/sites" element={<Sites />} />
                 <Route path="/sites/new" element={<NewSite />} />

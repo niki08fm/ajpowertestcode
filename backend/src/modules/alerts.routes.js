@@ -34,6 +34,8 @@ const WHO = {
   prns: [ROLES.MANAGEMENT, ROLES.GM, ROLES.STORE],
   unordered: [ROLES.PROCUREMENT],
   pos: [ROLES.MANAGEMENT, ROLES.PROCUREMENT, ROLES.GM],
+  // a stock audit Billing asked for, waiting on the site's count
+  audits: [ROLES.SITE, ROLES.PM],
 };
 
 async function alertsFor(req) {
@@ -201,6 +203,31 @@ async function alertsFor(req) {
         link: `/purchase-orders/${p.po_id}`,
         siteIds: sites.concat(p.deliver_to_id ? [Number(p.deliver_to_id)] : []),
         branchId: p.branch_id ? Number(p.branch_id) : null,
+      });
+    }
+  }
+
+  if (WHO.audits.includes(role)) {
+    const recs = await many(
+      `SELECT r.id, r.doc_no, r.site_id, r.branch_id, r.due_on, r.created_at, s.name AS site_name,
+              COUNT(l.id) AS items, MAX(l.round) AS round
+         FROM site_recons r JOIN sites s ON s.id = r.site_id
+         JOIN site_recon_lines l ON l.recon_id = r.id AND l.stage = 'COUNT'
+        WHERE r.status = 'OPEN' GROUP BY r.id`);
+    for (const r of recs) {
+      if (scope && !scope.has(Number(r.site_id))) continue;
+      const again = Number(r.round) > 1;
+      out.push({
+        key: `rec-${r.id}-${r.round}`,
+        kind: 'STOCK_AUDIT',
+        tone: 'attention',
+        title: again ? `${r.doc_no}: count again at ${r.site_name}` : `${r.doc_no}: stock audit asked for at ${r.site_name}`,
+        detail: `${Number(r.items)} ${Number(r.items) === 1 ? 'item' : 'items'} to count physically`
+          + (r.due_on ? ` · by ${new Date(`${String(r.due_on instanceof Date ? r.due_on.toISOString() : r.due_on).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''),
+        since: r.created_at,
+        link: '/site/audit',
+        siteIds: [Number(r.site_id)],
+        branchId: Number(r.branch_id),
       });
     }
   }

@@ -426,3 +426,11 @@ table.prn-ed tr.gone td { background: var(--sunk); } table.prn-ed tr.gone td:nth
 [data-shell="v2"] ol.ti-h li { padding: 9px 16px; border-bottom: 1px solid var(--line-2); }
 [data-shell="v2"] ol.ti-h li:last-child { border-bottom: 0; }
 [data-shell="v2"] ol.ti-h small { display: block; color: var(--muted); margin-top: 2px; }
+/* Reconciliation and stock audit */
+[data-shell="v2"] table.rc-t td { vertical-align: middle; }
+[data-shell="v2"] table.rc-t select.inp, [data-shell="v2"] table.rc-t input.inp:not(.num) { width: 100%; }
+[data-shell="v2"] table.rc-t select.inp.bad, [data-shell="v2"] table.rc-t input.inp.bad { border-color: var(--red, #c0392b); }
+[data-shell="v2"] .rc-off { color: var(--red, #c0392b); font-weight: 600; }
+[data-shell="v2"] .rc-back { display: block; margin-top: 3px; color: var(--red, #c0392b); font-size: 12px; }
+[data-shell="v2"] .rc-seg button { padding: 6px 12px; }
+[data-shell="v2"] .rc-seg button.on.bad { background: var(--red, #c0392b); color: #fff; }

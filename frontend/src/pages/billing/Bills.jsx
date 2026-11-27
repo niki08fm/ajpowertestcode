@@ -47,6 +47,12 @@ export function Bill() {
         <BillLines sheet={sh.data} status={st} />
         <Card title="Approval"><ChainView trail={b.data.approval} /></Card>
         {access.role === 'Billing' && (st === 'DRAFT' || st === 'RETURNED') ? <div className="gap" style={{ justifyContent: 'flex-end' }}><Btn kind="pri" onClick={() => nav(`/billing/sheet/${h.site_id}`)}>Open on the bill sheet</Btn></div> : null}
+        {access.role === 'Billing' && st === 'RAISED' ? (
+          <div className="gap" style={{ justifyContent: 'flex-end' }}>
+            <span className="muted">The bill is raised. Check the material against it at the site:</span>
+            <Btn kind="pri" icon="check" onClick={() => nav(`/billing/recons/new?site=${h.site_id}`)}>Start reconciliation</Btn>
+          </div>
+        ) : null}
       </div>
     </>
   );

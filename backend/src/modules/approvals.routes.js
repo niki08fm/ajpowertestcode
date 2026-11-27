@@ -197,6 +197,26 @@ const SINGLE = {
       LEFT JOIN users ru ON ru.id = r.raised_by
      WHERE r.status = 'SUBMITTED'`,
 
+  // REC: the differences a site's count found, item by item, with the PM (level 1),
+  // the GM (2) or Management (3); one row for each stage a reconciliation has items at
+  RECON: `
+    SELECT 'RECON' AS type, r.id, r.doc_no, r.site_id, s.name AS site_name, s.code AS site_code,
+           r.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
+           DATE(r.created_at) AS raised_on, r.due_on AS needed_by,
+           r.created_at AS waiting_since,
+           NULL AS amount,
+           CONCAT('Stock audit · ', COUNT(*), IF(COUNT(*) = 1, ' difference', ' differences'), ' to sign') AS summary,
+           0 AS flags,
+           CASE l.stage WHEN 'PM' THEN s.pm_user_id WHEN 'GM' THEN s.gm_user_id ELSE NULL END AS approver_id,
+           CASE l.stage WHEN 'PM' THEN 1 WHEN 'GM' THEN 2 ELSE 3 END AS level, 1 AS levels, NULL AS level1_by
+      FROM site_recons r
+      JOIN site_recon_lines l ON l.recon_id = r.id AND l.stage IN ('PM', 'GM', 'MGMT')
+      JOIN sites s     ON s.id = r.site_id
+      JOIN branches br ON br.id = r.branch_id
+      LEFT JOIN users ru ON ru.id = r.raised_by
+     WHERE r.status = 'OPEN'
+     GROUP BY r.id, l.stage`,
+
   // TI: a site asks another site for material; Procurement approves it
   // before the site asked ever sees it
   SITE_TRANSFER: `
@@ -252,6 +272,11 @@ function mine(row, me) {
   if (!me) return false;
   const level = Number(row.level || 1);
   if (row.type === 'SITE_TRANSFER') return me.department === 'Procurement';
+  if (row.type === 'RECON') {
+    if (level === 1) return Number(row.approver_id) === Number(me.id);
+    if (level === 2) return Number(row.approver_id) === Number(me.id) || me.department === 'Management';
+    return me.department === 'Management';
+  }
   if (row.type === 'DAMAGE') {
     return level === 1 ? me.department === 'Procurement'
       : me.department === 'Management' && Number(row.level1_by || 0) !== Number(me.id);
@@ -306,6 +331,11 @@ function withWhom(r, users) {
     return { role: dept, who: users.filter((u) => u.department === dept && (level === 1 || Number(u.id) !== Number(r.level1_by || 0))).map((u) => u.name) };
   }
   if (r.type === 'TRANSFER') return { role: 'The other site', who: [r.site_name] };
+  if (r.type === 'RECON') {
+    if (level === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
+    if (level === 2) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
+    return { role: 'Management', who: users.filter((u) => u.department === 'Management').map((u) => u.name) };
+  }
   if (r.type === 'SITE_TRANSFER') return { role: 'Procurement', who: users.filter((u) => u.department === 'Procurement').map((u) => u.name) };
   if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;

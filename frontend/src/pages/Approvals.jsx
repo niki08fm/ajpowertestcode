@@ -19,7 +19,7 @@ import { M, D, inr } from '../lib/fmt';
  * the document's own call, so its history records it exactly as if it had
  * been decided on its own page.
  */
-export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
+export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', RECON: 'Stock audit', DAMAGE: 'Damage / missing note' };
 const ENDPOINT = {
   BOQ: (id) => `/boq/${id}/decide`,
   PRN: (id) => `/indents/${id}/decide`,
@@ -115,6 +115,8 @@ export function ApprovalPage() {
   const loc = useLocation();
   const { refreshApprovals } = useApp();
   const from = loc.state?.from || '/approvals';
+  // a stock audit is signed item by item on its own page
+  if (type === 'RECON') return <Navigate to={`/recons/${id}`} replace state={{ from }} />;
   const back = { to: from, label: from.startsWith('/approvals') ? 'Approvals' : 'Back' };
   return (
     <ApprovalSheet page back={back} k={`${type}:${id}`} onClose={() => nav(from)}
