@@ -626,6 +626,17 @@ const MORE_REPORTS = [
     },
   },
   {
+    // a page of its own (frontend /pending-suppliers): by item and by order, with a summary or detailed download
+    id: 'supplierpending', area: 'Procurement', title: 'Pending with suppliers',
+    desc: 'Every item approved orders still wait for — by item and by order, with the sites waiting — to follow up each supplier.',
+    roles: ['MGMT', 'GM', 'PROC'], filters: [], page: '/pending-suppliers',
+    async run(req, f, sites) {
+      const ok = AN.poScope(ids(sites), scopeOpts(req, f));
+      const pos = (await many(`SELECT po_id, branch_id, deliver_to_id, deliver_to_type FROM v_po_status WHERE status = 'APPROVED' AND pending_qty > 0.0005`)).filter(ok);
+      return { cols: [col('id', 'Order')], rows: pos.map((p) => ({ id: p.po_id, _key: p.po_id })) };
+    },
+  },
+  {
     id: 'spend', area: 'Procurement', title: 'Spend by project',
     desc: 'Order value bought for each project and how much of it has arrived.',
     roles: ['MGMT', 'GM', 'PROC'], filters: [],

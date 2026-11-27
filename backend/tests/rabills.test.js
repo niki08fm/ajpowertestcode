@@ -88,8 +88,9 @@ describe('the best split, on its own', () => {
   });
 });
 
+const R = {};   // the site, its lines and its PRN, shared by the two suites below
+
 describe('an RA bill from the site to Management', () => {
-  const R = {};
 
   test('a site, two lines sharing an item, a PRN and deliveries', async (t) => {
     if (!live) return t.skip('no database');
@@ -113,6 +114,7 @@ describe('an RA bill from the site to Management', () => {
     const prn = await as(api, SITE)('/indents', { method: 'POST', body: { siteId: site.id, indentDate: today(), send: true, lines: [
       { boqLineId: lineOf(R.l1, R.box), qty: 10 }, { boqLineId: lineOf(R.l1, R.plate), qty: 20 }, { boqLineId: lineOf(R.l2, R.box), qty: 10 }] } });
     assert.equal(prn.status, 201, JSON.stringify(prn.body));
+    R.prn = prn.body.id;
     assert.equal((await signOff(api, `/indents/${prn.body.id}/decide`, {}, GMU)).status, 200);
     // 12 boxes and 14 plates reached the site
     await pool.query(`INSERT INTO stock_movements (site_id, item_id, qty, rate, kind, ref_no, moved_on) VALUES (?, ?, 12, 50, 'GRN', 'SEED', ?), (?, ?, 14, 20, 'GRN', 'SEED', ?)`,
@@ -184,5 +186,56 @@ describe('an RA bill from the site to Management', () => {
     assert.equal(l1.prev, 5); assert.equal(l1.till, 5);
     assert.equal(l1.rec, 7, 'the billed 5 keep their material; the split is unchanged');
     assert.equal(l1.left, 2);
+  });
+});
+
+describe('documents in a side panel, invoices against orders, and what suppliers still owe', () => {
+  const P = {};
+
+  test('an order for the PRN, part received on an invoice', async (t) => {
+    if (!live) return t.skip('no database');
+    const [sup] = await pool.query(`INSERT INTO suppliers (code, name, norm_key, sort_key) VALUES ('SUP-PEND', 'Pending Test Supplier', 'pendingtestsupplier', 'pending test supplier')`);
+    P.sup = sup.insertId;
+    const [[box]] = await pool.query(`SELECT uom_id FROM items WHERE id = ?`, [R.box]);
+    const [po] = await pool.query(`INSERT INTO purchase_orders (doc_no, branch_id, supplier_id, deliver_to_id, po_date, expected_date, status) VALUES ('PO/T/0001', 1, ?, ?, ?, '2000-01-10', 'APPROVED')`,
+      [P.sup, R.site, '2000-01-01']);
+    P.po = po.insertId;
+    const [pl] = await pool.query(`INSERT INTO purchase_order_lines (po_id, item_id, uom_id, qty, rate, gst_rate) VALUES (?, ?, ?, 20, 50, 18)`, [P.po, R.box, box.uom_id]);
+    await pool.query(`INSERT INTO po_line_indents (po_line_id, indent_id, qty) VALUES (?, ?, 20)`, [pl.insertId, R.prn]);
+    await pool.query(`INSERT INTO purchase_order_indents (po_id, indent_id) VALUES (?, ?)`, [P.po, R.prn]);
+    const [g] = await pool.query(`INSERT INTO goods_receipts (doc_no, po_id, received_at, receipt_date, supplier_dc, status) VALUES ('GRN/T/0001', ?, ?, ?, 'INV-77', 'CONFIRMED')`, [P.po, R.site, today()]);
+    P.grn = g.insertId;
+    await pool.query(`INSERT INTO goods_receipt_lines (grn_id, po_line_id, qty) VALUES (?, ?, 6)`, [P.grn, pl.insertId]);
+  });
+
+  test('a PRN opens with its orders and goods receipts underneath; a site sees no money', async (t) => {
+    if (!live) return t.skip('no database');
+    const d = (await as(api, SITE)(`/docs/prn/${R.prn}`)).body;
+    assert.deepEqual(d.linked.map((g) => g.label), ['Challans', 'Goods receipts', 'Purchase orders']);
+    assert.equal(d.linked[2].rows[0].docNo, 'PO/T/0001');
+    assert.equal(d.linked[1].rows[0].path, `/grns/${P.grn}`);
+    const po = (await as(api, SITE)(`/docs/po/${P.po}`)).body;
+    assert.equal(po.money, false); assert.ok(!po.cols.some((c) => c.money));
+    assert.equal(po.rows[0].pend, 14);
+    assert.ok((await as(api, 8)(`/docs/po/${P.po}`)).body.cols.some((c) => c.money), 'Procurement sees the rates');
+  });
+
+  test('the invoice names its order, item by item', async (t) => {
+    if (!live) return t.skip('no database');
+    const v = (await as(api, 11)(`/invoices/one?supplierId=${P.sup}&no=INV-77`)).body;
+    assert.deepEqual(v.orders.map((o) => o.docNo), ['PO/T/0001']);
+    assert.deepEqual((({ ordered, before, onInvoice, receivedTillNow, pending }) => ({ ordered, before, onInvoice, receivedTillNow, pending }))(v.orders[0].items[0]),
+      { ordered: 20, before: 0, onInvoice: 6, receivedTillNow: 6, pending: 14 });
+  });
+
+  test('pending with suppliers: by item, by order, the PRN and site waiting, and the filters', async (t) => {
+    if (!live) return t.skip('no database');
+    const d = (await as(api, 8)(`/supplier-pending?supplierId=${P.sup}`)).body;
+    assert.equal(d.items.length, 1); assert.equal(d.items[0].pending, 14);
+    assert.ok(d.items[0].lateDays > 0, 'due in 2000');
+    assert.deepEqual(d.orders[0].items[0].waiting.map((w) => [w.prnId, w.qty]), [[R.prn, 14]]);
+    assert.equal(d.tiles.value, 700);
+    assert.equal((await as(api, 8)(`/supplier-pending?supplierId=${P.sup}&siteId=999999`)).body.items.length, 0);
+    assert.equal((await as(api, SITE)('/supplier-pending')).status, 403, 'not a site screen');
   });
 });

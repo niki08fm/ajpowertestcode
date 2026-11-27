@@ -6,6 +6,7 @@ import { Card, Chips, Chart } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { D, M, days, todayIso } from '../../lib/fmt';
 import { useMonths, Download, TypeList, TYPES, AGE, typeName, SelProject, qs } from './common';
+import { openDoc } from '../../components/DocPanel';
 
 /**
  * The tracker (design/prototype: SCR.Tracker): everything still open
@@ -43,7 +44,7 @@ export default function Tracker({ lead = null, inDocs = false }) {
     age: x.age ? `${x.age}${x.age === 1 ? ' day' : ' days'}` : 'today', ageTone: x.age > 14 ? 'bad' : x.age > 7 ? 'warn' : '', _s_age: x.age,
     since: x.since ? D(x.since) : '—', closed: x.closed ? D(x.closed) : '—',
     took: x.closed && x.since ? `${Math.max(0, days(x.since, x.closed))} days` : '—', _s_took: x.closed && x.since ? days(x.since, x.closed) : null,
-    val: x.value ? M(x.value) : '—', _s_val: x.value, _key: x.key, onClick: x.go ? () => nav(x.go) : undefined,
+    val: x.value ? M(x.value) : '—', _s_val: x.value, _key: x.key, onClick: x.go ? () => openDoc(x.go) || nav(x.go) : undefined,
   }));
   const chip = (k, l, n) => ({ label: l, n, on: kind === k, go: () => set({ type: k }) });
   const title = `${tab === 'open' ? 'Pending documents' : 'Closed documents'} - ${todayIso()}`;

@@ -72,3 +72,62 @@ export function reportXlsx(title, out, sub, filters) {
 }
 
 export const saveFile = (name, blob) => XL.save(name, blob);
+
+/**
+ * Pending with suppliers as a file (pages/procure/Pending.jsx). Summary: the
+ * items pending. Detailed: the summary, then every order in turn — its items
+ * pending and the sites (PRNs) waiting on them. PDF, or Excel (a Summary
+ * sheet, and for detailed a By order sheet, one row per site waiting).
+ */
+export function pendingFiles(d, { kind, fmt, filters }) {
+  const title = `Pending with suppliers${kind === 'detailed' ? ' — detailed' : ''}`;
+  const n = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString('en-IN');
+  const money = (v) => `Rs ${Math.round(Number(v) || 0).toLocaleString('en-IN')}`;
+  const D = (s) => { if (!s) return '—'; const [y, m, dd] = s.split('-'); return `${Number(dd)} ${MON[Number(m) - 1]} ${y}`; };
+  const sumCols = ['Item', 'Unit', 'Ordered', 'Received', 'Pending', 'Orders', 'Suppliers', 'Oldest order (days)', 'Late by (days)'].concat(d.money ? ['Value'] : []);
+  const sumRows = d.items.map((x) => [`${x.name} (${x.code})`, x.uom, x.ordered, x.received, x.pending, x.orders, x.suppliers, x.oldestDays, x.lateDays || 0].concat(d.money ? [x.value] : []));
+  const tiles = [{ label: 'Items pending', value: d.tiles.items }, { label: 'Orders waiting', value: d.tiles.orders }, { label: 'Suppliers', value: d.tiles.suppliers },
+    { label: 'Orders late', value: d.tiles.late, tone: d.tiles.late ? 'bad' : 'good' }].concat(d.money ? [{ label: 'Pending value (before GST)', value: money(d.tiles.value) }] : []);
+
+  if (fmt === 'pdf') {
+    const doc = P.doc({ landscape: true }); const W = 770;
+    const top = () => P.head(doc, title.toUpperCase(), filters.length ? filters.join('  ·  ') : 'Everything pending', `Printed ${today()}`);
+    let y = top();
+    y = P.tiles(doc, y, tiles.map((t) => ({ label: t.label, value: t.value, tone: t.tone || null })), W);
+    const ws = [3.2, 0.8, 1, 1, 1, 0.8, 0.9, 1.1, 1].concat(d.money ? [1.2] : []); const tw = ws.reduce((a, b) => a + b, 0);
+    y = P.table(doc, { y: y + 10, top: () => top() + 4, title: 'Summary · items pending', size: 7.8, empty: 'Nothing pending.',
+      cols: sumCols.map((c, i) => ({ label: c, w: (W * ws[i]) / tw, al: i >= 2 ? 'r' : '' })),
+      rows: sumRows.map((r) => r.map((v, i) => (i >= 2 ? (d.money && i === r.length - 1 ? money(v) : i === 8 && v ? { t: n(v), c: '#b42318', b: true } : n(v)) : v))) });
+    if (kind === 'detailed') {
+      const pw = [3, 1, 1, 1, 4];
+      for (const o of d.orders) {
+        y = P.table(doc, { y: y + 14, top: () => top() + 4, title: `${o.docNo} · ${o.supplier.name}`, size: 7.8,
+          titleNote: `ordered ${D(o.date)}${o.due ? ` · due ${D(o.due)}` : ''}${o.late ? ` · ${o.late} days late` : ''} · to ${o.deliverTo}${d.money ? ` · ${money(o.value)}` : ''}`,
+          accent: o.late ? '#b42318' : '#0f7b6c',
+          cols: ['Item', 'Ordered', 'Received', 'Pending', 'Sites waiting (PRN · site · qty)'].map((c, i) => ({ label: c, w: (W * pw[i]) / 10, al: i && i < 4 ? 'r' : '' })),
+          rows: o.items.map((x) => [`${x.name} (${x.code}, ${x.uom})`, n(x.ordered), n(x.received), { t: n(x.pending), b: true },
+            x.waiting.map((w) => `${w.prnNo || 'for stock'} · ${w.site} · ${n(w.qty)}`).join('   ')]) });
+      }
+    }
+    doc.footer(P.pageFoot(`AJ Power Solutions · ${title} · quantities as recorded in the ERP`));
+    return doc.blob();
+  }
+
+  const headRows = (t) => [[{ v: `AJ Power Solutions — ${t}`, s: 'title' }], [{ v: `printed ${today()}${filters.length ? ` · ${filters.join(' · ')}` : ''}`, s: 'sub' }],
+    [{ v: tiles.map((x) => `${x.label}: ${x.value}`).join('     '), s: 'bold' }], []];
+  const sheet = (name, t, cols, body, widths) => {
+    const h = headRows(t); const hr = h.length;
+    return { name, headAt: hr, filter: body.length ? { from: hr, to: hr + body.length } : null, widths,
+      rows: h.concat([cols.map((c) => ({ v: c, s: 'head' }))]).concat(body.map((r, ri) => r.map((v) => ({ v, s: ri % 2 ? 'zebra' : 'data' })))) };
+  };
+  const sheets = [sheet('Summary', title, sumCols, sumRows, sumCols.map((c, i) => (i ? 13 : 44)))];
+  if (kind === 'detailed') {
+    const cols = ['Order', 'Supplier', 'Ordered on', 'Due', 'Late by (days)', 'Delivers to', 'Item', 'Code', 'Unit', 'Ordered', 'Received', 'Pending', 'PRN', 'Site waiting', 'Waiting qty'];
+    const body = [];
+    for (const o of d.orders) for (const x of o.items) for (const w of (x.waiting.length ? x.waiting : [{ prnNo: '', site: o.deliverTo, qty: x.pending }])) {
+      body.push([o.docNo, o.supplier.name, D(o.date), D(o.due), o.late || 0, o.deliverTo, x.name, x.code, x.uom, x.ordered, x.received, x.pending, w.prnNo || 'for stock', w.site, w.qty]);
+    }
+    sheets.push(sheet('By order', `${title} — by order`, cols, body, [16, 26, 12, 12, 10, 22, 40, 12, 8, 11, 11, 11, 16, 22, 11]));
+  }
+  return XL.write(sheets);
+}

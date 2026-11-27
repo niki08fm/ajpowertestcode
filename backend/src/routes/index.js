@@ -44,6 +44,8 @@ router.use('/grns',        require('../modules/grn.routes'));
 router.use('/invoices',    require('../modules/invoices.routes'));
 router.use('/recons',      require('../modules/recons.routes'));
 router.use('/rabills',     require('../modules/rabills.routes'));
+router.use('/docs',        require('../modules/docs.routes'));
+router.use('/supplier-pending', require('../modules/supplierPending.routes'));
 router.use('/site-store',  require('../modules/sitestore.routes'));
 router.use('/consumption', require('../modules/consumption.routes'));
 router.use('/tracking',    require('../modules/tracking.routes'));

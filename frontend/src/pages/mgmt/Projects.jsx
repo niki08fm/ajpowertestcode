@@ -11,6 +11,7 @@ import { M, D, inr, num, pct, days, todayIso } from '../../lib/fmt';
 import { dW } from './common';
 import { DocMenu } from '../store/common';
 import { woDocs, woDocsFor, boqDocsFor } from '../../lib/planDocs';
+import { openDoc } from '../../components/DocPanel';
 
 const ALERT_KIND = { SHORT_DELIVERY: 'Short delivery', NOT_SIGNED: 'Challan not signed', PRN_LATE: 'PRN past needed-by', PRN_NOT_ORDERED: 'Not ordered', PO_LATE: 'Supplier late', SUPPLIER_SHORT: 'Supplier delivered short' };
 const OWNER_OF = { SHORT_DELIVERY: 'Store', NOT_SIGNED: 'Site', PRN_LATE: 'Procurement', PRN_NOT_ORDERED: 'Procurement', PO_LATE: 'Procurement', SUPPLIER_SHORT: 'Procurement' };
@@ -139,7 +140,7 @@ export function Project() {
   const chips = (st, set, items) => <Chips items={items.map((c) => ({ label: c[1], n: c[2], on: st === c[0], go: () => set(c[0]) }))} />;
   const prnRows = (list) => list.map((p) => {
     const late = p.status === 'APPROVED' && p.neededBy && p.neededBy < today && !p.full;
-    return { id: p.docNo, raised: `raised ${D(p.raised)}`, st: p.stage, pct: [p.pct, `${p.pct}%`], left: leftOf(p), need: D(p.neededBy), needSub: late ? `${dW(days(p.neededBy, today))} late` : '', _key: p.id, onClick: () => nav(`/indents/${p.id}`) };
+    return { id: p.docNo, raised: `raised ${D(p.raised)}`, st: p.stage, pct: [p.pct, `${p.pct}%`], left: leftOf(p), need: D(p.neededBy), needSub: late ? `${dW(days(p.neededBy, today))} late` : '', _key: p.id, onClick: () => openDoc(`/indents/${p.id}`) };
   });
   const dlvRows = (list) => list.map((v) => ({ id: v.id, kind: v.kind, what: v.what, when: v.when, st: v.st, _key: v.key, onClick: () => nav(v.go) }));
   const docCard = (o) => (
@@ -182,7 +183,7 @@ export function Project() {
             <Card title="Where the project is"><Steps steps={steps} /></Card>
             <div className="pj-ov">
               <MiniList title="Still to reach the site" sub="Open PRNs, the soonest needed first" all={() => go('prns')} total={prnOpen.length} empty="Every PRN is at site."
-                rows={prnOpen.map((p) => { const late = p.status === 'APPROVED' && p.neededBy && p.neededBy < today; return { k: p.id, t: `${p.docNo} · needed ${D(p.neededBy)}`, s: p.status !== 'APPROVED' ? 'Waits for approval' : p.stillToCome || 'Everything is at site', r: [late ? `${dW(days(p.neededBy, today))} late` : p.stage[0], late ? 'stopped' : p.stage[1]], go: () => nav(`/indents/${p.id}`) }; })} />
+                rows={prnOpen.map((p) => { const late = p.status === 'APPROVED' && p.neededBy && p.neededBy < today; return { k: p.id, t: `${p.docNo} · needed ${D(p.neededBy)}`, s: p.status !== 'APPROVED' ? 'Waits for approval' : p.stillToCome || 'Everything is at site', r: [late ? `${dW(days(p.neededBy, today))} late` : p.stage[0], late ? 'stopped' : p.stage[1]], go: () => openDoc(`/indents/${p.id}`) }; })} />
               <div className="pj-col">
                 <MiniList title="Needs attention" sub="Worked out live from the documents" all={() => nav('/alerts')} total={iss.length} empty="Nothing needs attention."
                   rows={iss.map((i) => ({ k: i.key, t: i.title, s: `${ALERT_KIND[i.kind] || i.kind} · ${OWNER_OF[i.kind] || 'Management'} acts`, r: [dW(sinceDays(i.since)), i.tone], go: i.link ? () => nav(i.link) : null }))} />
@@ -244,7 +245,7 @@ export function Project() {
             <div className="half">
               <Card title="Purchase orders for this project" flush>
                 <DataTable minw={420} empty="No orders." cols={[{ k: 'id', label: 'Order', kind: 'code', sub: 'sup' }, { k: 'to', label: 'Delivers to' }, { k: 'st', label: 'State', kind: 'tag' }]}
-                  rows={d.orders.map((o) => ({ id: o.docNo, sup: o.sup, to: o.to, st: PO_ST(o), _key: o.id, onClick: () => nav(`/purchase-orders/${o.id}`) }))} />
+                  rows={d.orders.map((o) => ({ id: o.docNo, sup: o.sup, to: o.to, st: PO_ST(o), _key: o.id, onClick: () => openDoc(`/purchase-orders/${o.id}`) }))} />
               </Card>
               <Card title="Expense claims" flush>
                 <DataTable minw={420} empty="No claims." cols={[{ k: 'id', label: 'Claim', kind: 'code' }, { k: 'what', label: 'What' }, { k: 'amt', label: 'Amount', al: 'r' }, { k: 'st', label: 'State', kind: 'tag' }]}

@@ -297,8 +297,8 @@ router.post('/', validate(z.object({ siteId: ID, lines: linesBody.optional() }))
        VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`,
       [docNo, raNo, site.id, site.branch_id, wo.id, site.client_id, today(), step, req.user?.id || null, atSite ? req.user?.id || null : null], conn);
     const bill = { id: r.insertId, work_order_id: wo.id };
-    await saveLines(conn, bill, step, lines, req.user);
-    await event(conn, bill.id, { action: 'PREPARED', step, user: req.user, note: `RA-${raNo}, ${lines.filter((l) => l.qty > E).length} lines at what is left to bill` });
+    const first = await saveLines(conn, bill, step, lines, req.user);
+    await event(conn, bill.id, { action: 'PREPARED', step, user: req.user, lines: first });
     await log(conn, { entity: 'RA', entityId: bill.id, docNo, action: 'Prepared', detail: `${site.name} · RA ${raNo} · by ${STEP_NAME[step]}`, user: req.user });
     return { id: bill.id, docNo, ra: raNo };
   });

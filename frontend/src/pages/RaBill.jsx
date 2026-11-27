@@ -268,7 +268,7 @@ function Sheet({ sh, q, setQ }) {
 
 /* ------------------------------------------------------------------ history */
 const SAID = {
-  PREPARED: (h) => `prepared the bill`,
+  PREPARED: (h) => `prepared the bill · ${h.lines.length} ${h.lines.length === 1 ? 'line' : 'lines'} at what is left to bill`,
   SAVED: (h) => `changed ${h.lines.length} ${h.lines.length === 1 ? 'line' : 'lines'}`,
   SENT: () => 'sent it to Billing',
   SENT_BACK: (h) => `sent it back to ${h.toStep === 'SITE' ? 'the site' : h.toStep === 'GM' ? 'the GM' : 'Billing'}`,
@@ -276,16 +276,42 @@ const SAID = {
   RAISED: () => 'raised it to the client',
 };
 function History({ list }) {
+  const [open, setOpen] = useState(null);
   if (!list.length) return <span className="muted">Nothing yet.</span>;
   return (
-    <ol className="rb-h">{list.map((h) => (
-      <li key={h.id} className={h.action === 'SENT_BACK' ? 'bk' : h.action === 'RAISED' ? 'ok' : ''}>
-        <span className="rb-h-t">{when(h.at)}</span>
-        <div><b>{h.by || '—'}</b><span className="muted">{` · ${STEP[h.step] || h.dept || ''}`}</span>{` ${(SAID[h.action] || (() => h.action))(h)}`}
-          {h.note ? <small className="rb-h-n">{`“${h.note}”`}</small> : null}
-          {h.lines.length ? <ul className="rb-h-l">{h.lines.map((x) => <li key={x.woLineId}>{`${x.ln}. ${x.desc}: `}<span className="mono">{x.from == null ? `${num(x.to)} ${x.unit}` : `${num(x.from)} → ${num(x.to)} ${x.unit}`}</span></li>)}</ul> : null}
-        </div>
-      </li>
-    ))}</ol>
+    <>
+      <ol className="rb-h">{list.map((h) => (
+        <li key={h.id} className={h.action === 'SENT_BACK' ? 'bk' : h.action === 'RAISED' ? 'ok' : ''}>
+          <span className="rb-h-t">{when(h.at)}</span>
+          <div className="rb-h-b">
+            <span><b>{h.by || '—'}</b><span className="muted">{` · ${STEP[h.step] || h.dept || ''}`}</span>{` ${(SAID[h.action] || (() => h.action))(h)}`}</span>
+            {h.note ? <small className="rb-h-n">{`“${h.note}”`}</small> : null}
+          </div>
+          {h.lines.length ? <Btn kind="sm" onClick={() => setOpen(h)}>View</Btn> : <span />}
+        </li>
+      ))}</ol>
+      {open ? <Change h={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+/** What one save did to the bill, line by line: before and after. */
+function Change({ h, onClose }) {
+  const first = h.action === 'PREPARED';
+  return (
+    <Modal wide title={first ? 'The bill as it was prepared' : `${h.lines.length} ${h.lines.length === 1 ? 'line' : 'lines'} changed`}
+      sub={`${h.by || '—'} · ${STEP[h.step] || h.dept || ''} · ${when(h.at)}`} onClose={onClose}>
+      <div className="tw"><table className="t erp rb-chg-t"><thead><tr>
+        <th>Line</th>{first ? null : <th className="r">Before</th>}<th className="r">{first ? 'Bill now' : 'After'}</th>{first ? null : <th className="r">Change</th>}
+      </tr></thead><tbody>{h.lines.map((x) => {
+        const d = x.from == null ? null : Math.round((x.to - x.from) * 1000) / 1000;
+        return (
+          <tr key={x.woLineId}><td><b>{`${x.ln}. ${x.desc}`}</b><small className="muted" style={{ display: 'block' }}>{x.unit}</small></td>
+            {first ? null : <td className="r mono">{x.from == null ? 'not on the bill' : num(x.from)}</td>}
+            <td className="r mono"><b>{x.to > E ? num(x.to) : 'taken off'}</b></td>
+            {first ? null : <td className={`r mono ${d == null ? '' : d < 0 ? 'rb-bad' : 'rb-up'}`}>{d == null ? 'added' : `${d > 0 ? '+' : '−'}${num(Math.abs(d))}`}</td>}</tr>
+        );
+      })}</tbody></table></div>
+    </Modal>
   );
 }

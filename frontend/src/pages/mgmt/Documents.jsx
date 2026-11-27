@@ -5,6 +5,7 @@ import { Card } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { D, inr } from '../../lib/fmt';
 import Tracker from './Tracker';
+import { openDoc } from '../../components/DocPanel';
 
 /**
  * Documents (15 Nov 2026): every PRN, purchase order, goods receipt and
@@ -53,7 +54,7 @@ function Registers({ lead }) {
   const go = (o) => setSp({ view: 'all', kind, show: tab, ...o }, { replace: true });
   const rows = d.rows.filter((x) => x.k === tab).map((x) => ({
     ...x, _key: x.id, dateS: D(x.date, true), _s_dateS: x.date, valueS: x.value == null ? '—' : inr(x.value), _s_valueS: x.value || 0,
-    onClick: () => nav(x.go),
+    onClick: () => openDoc(x.go) || nav(x.go),
   }));
   const money = kind === 'PO' || (kind === 'GRN' && tab === 'done');
   const label = d.tabs.find((t) => t.k === tab)?.label || '';

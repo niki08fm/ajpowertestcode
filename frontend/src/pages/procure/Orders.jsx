@@ -10,6 +10,7 @@ import { Icon } from '../../components/icons';
 import { D, M, inr, todayIso, num } from '../../lib/fmt';
 import { DocMenu } from '../store/common';
 import { plural, q, wordsOf, match, SearchBox } from './common';
+import { openDoc } from '../../components/DocPanel';
 
 const TAB = { you: 'Needs you', wait: 'Waiting for approval', way: 'On the way', done: 'Delivered', all: 'All orders' };
 const PT = { done: 'good', attention: 'warn', stopped: 'bad', info: 'info', neutral: 'none' };
@@ -224,7 +225,7 @@ export function OrderDetail() {
           { k: 'prn', label: 'PRNs', n: (o.prns || []).length, body: (
             <DataTable tools={false} empty="This order is not for any PRN: it was bought for the store's own stock."
               rows={(o.prns || []).map((x) => { const pc = x.asked ? Math.round((Math.min(x.atSite, x.asked) / x.asked) * 100) : 0; const st = prnStage(x.stage); return {
-                doc: x.docNo, site: x.site, by: x.by ? `${x.by} · ${D(x.raised)}` : D(x.raised), need: x.need ? D(x.need) : '—', on: num(x.onOrder), got: [pc, `${pc}% at site`], st: [st.label, st.tone], _key: x.id, onClick: () => nav(`/indents/${x.id}`) }; })}
+                doc: x.docNo, site: x.site, by: x.by ? `${x.by} · ${D(x.raised)}` : D(x.raised), need: x.need ? D(x.need) : '—', on: num(x.onOrder), got: [pc, `${pc}% at site`], st: [st.label, st.tone], _key: x.id, onClick: () => openDoc(`/indents/${x.id}`) }; })}
               cols={[{ k: 'doc', label: 'PRN', kind: 'code' }, { k: 'site', label: 'Site' }, { k: 'by', label: 'Raised by' }, { k: 'need', label: 'Needed by' }, { k: 'on', label: 'On this order', al: 'r' }, { k: 'got', label: 'Received at site', kind: 'bar' }, { k: 'st', label: 'PRN state', kind: 'tag' }]} />
           ) },
         ]} />

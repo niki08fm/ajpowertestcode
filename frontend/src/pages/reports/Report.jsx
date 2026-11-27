@@ -10,6 +10,7 @@ import { reportPdf, reportXlsx, saveFile } from '../../lib/reportFiles';
 import { pref } from './prefs';
 import { DcPapers } from '../store/common';
 import { ShareCard } from '../procure/common';
+import { openDoc } from '../../components/DocPanel';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const todayLabel = () => { const d = new Date(); return `${d.getDate()} ${MON[d.getMonth()]}`; };
@@ -113,7 +114,7 @@ function Report({ id, v, given }) {
     const n = new Set(out.rows.map((x) => cell(x[c.k])).filter(Boolean)).size; return n >= 2 && n < out.rows.length;
   }).sort((a, c) => { const w = (z) => (/site|project/i.test(`${z.k} ${z.label}`) ? 0 : /where|place|store|supplier|branch/i.test(`${z.k} ${z.label}`) ? 1 : 2); return w(a) - w(c); });
   // a row opens its document only for a login that may open it; otherwise it is not a link
-  const rows = out.rows.map((x) => (x._go && canOpen(x._go) ? { ...x, onClick: () => nav(x._go) } : x));
+  const rows = out.rows.map((x) => (x._go && canOpen(x._go) ? { ...x, onClick: () => openDoc(x._go) || nav(x._go) } : x));
 
   return (
     <>

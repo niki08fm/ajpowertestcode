@@ -127,9 +127,30 @@ router.get('/one',
               FROM v_grn_status g JOIN v_grn_line l ON l.grn_id = g.grn_id WHERE ${w} ORDER BY l.item_name`, p),
       one(`SELECT id, code, name, gstin, address, terms_days FROM suppliers WHERE id = ?`, [req.query.supplierId]),
     ]);
+    // the orders it is against, item by item: what the order asked, what came on other receipts
+    // before this invoice, what this invoice carries, and what the order still waits for
+    const ids = grns.map((g) => g.grn_id);
+    const po = await many(
+      `SELECT ps.po_id, v.doc_no AS po_no, v.po_date, v.expected_date, l.po_line_id, ps.item_code, ps.item_name, ps.make_name, ps.uom,
+              ps.ordered_qty, ps.received_qty, ps.pending_qty, SUM(l.qty) AS on_invoice,
+              (SELECT COALESCE(SUM(gl.qty), 0) FROM goods_receipt_lines gl JOIN goods_receipts gr ON gr.id = gl.grn_id
+                WHERE gl.po_line_id = l.po_line_id AND gr.status = 'CONFIRMED' AND gr.id NOT IN (?)
+                  AND (gr.receipt_date < ? OR (gr.receipt_date = ? AND gr.id < ?))) AS before_qty
+         FROM v_grn_line l JOIN v_po_line_status ps ON ps.po_line_id = l.po_line_id JOIN v_po_status v ON v.po_id = ps.po_id
+        WHERE l.grn_id IN (?)
+        GROUP BY ps.po_id, v.doc_no, v.po_date, v.expected_date, l.po_line_id, ps.item_code, ps.item_name, ps.make_name, ps.uom, ps.ordered_qty, ps.received_qty, ps.pending_qty
+        ORDER BY v.doc_no, ps.item_name`, [ids, head.first_receipt, head.first_receipt, Math.min(...ids), ids]);
+    const orders = [];
+    for (const r of po) {
+      let o = orders.find((x) => x.id === r.po_id);
+      if (!o) { o = { id: r.po_id, docNo: r.po_no, date: iso(r.po_date), due: iso(r.expected_date), items: [] }; orders.push(o); }
+      o.items.push({ poLineId: r.po_line_id, code: r.item_code, name: r.item_name, make: r.make_name || null, uom: r.uom,
+        ordered: N(r.ordered_qty), before: N(r.before_qty), onInvoice: N(r.on_invoice), receivedTillNow: N(r.received_qty), pending: N(r.pending_qty) });
+    }
     res.json({
       ...shapeInvoice(head),
       supplier: { id: sup.id, code: sup.code, name: sup.name, gstin: sup.gstin, address: sup.address, terms: sup.terms_days },
+      orders,
       receipts: grns.map((g) => ({ id: g.grn_id, docNo: g.doc_no, date: iso(g.receipt_date), po: { id: g.po_id, docNo: g.po_no }, place: g.site_name,
         by: g.received_by_name, basic: N(g.grn_basic), gst: N(g.grn_gst), total: N(g.grn_value) })),
       items: lines.map((l) => ({ id: l.grn_line_id, grn: { id: l.grn_id, docNo: l.grn_no }, code: l.item_code, name: l.item_name, make: l.make_name || null,

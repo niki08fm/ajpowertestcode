@@ -325,7 +325,7 @@ router.get('/', validate(query, 'query'), wrap(async (req, res) => {
   const counts = runs.map((o) => (o ? o.rows.length : null));
   res.json({
     areas: AREAS.filter((a) => list.some((r) => r.area === a)),
-    reports: list.map((r, i) => ({ id: r.id, area: r.area, title: r.title, desc: r.desc, filters: r.filters, rows: counts[i], overview: !!runs[i]?.overview })),
+    reports: list.map((r, i) => ({ id: r.id, area: r.area, title: r.title, desc: r.desc, filters: r.filters, rows: counts[i], overview: !!runs[i]?.overview, page: r.page || null })),
   });
 }));
 

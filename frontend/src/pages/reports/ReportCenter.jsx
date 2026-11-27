@@ -42,7 +42,8 @@ export default function ReportCenter() {
   const match = (x) => (!q || `${x.title} ${x.desc} ${x.area}`.toLowerCase().includes(q));
   const togglePin = (id) => { const n = pins.includes(id) ? pins.filter((x) => x !== id) : pins.concat([id]); setPins(n); pref.set('pins', uid, n); };
   const byId = (id) => reps.find((x) => x.id === id);
-  const open = (id, extra = '') => nav(`/report-center/${id}${extra}`);
+  // a report with a page of its own opens there
+  const open = (id, extra = '') => nav(reps.find((x) => x.id === id)?.page || `/report-center/${id}${extra}`);
 
   const card = (x) => {
     const on = pins.includes(x.id); const n = x.rows;

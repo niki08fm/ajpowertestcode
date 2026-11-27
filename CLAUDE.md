@@ -35,7 +35,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 | Planning | Home, Sites, BOQs, Clients, Stores, Item master | ✅ |
 | Site | Home, PRNs, Receive deliveries, Site stock, Expenses, Site transfers (ask another site · asked of us), Stock audit, RA bills (prepare and send to Billing), Progress (PM) | ✅ |
 | Store | Home, Pack & dispatch, PRNs to fulfil, Receive from suppliers, Request material, Stock, Stock audit, Damage & missing, Challans | ✅ |
-| Procure | Home, Approvals, PRNs, Cart, Orders, Invoices, Stock everywhere, Suppliers | ✅ |
+| Procure | Home, Approvals, PRNs, Cart, Orders, Pending with suppliers (`/pending-suppliers`: by item, by order, Summary/Detailed download), Invoices (each invoice shows its POs item by item), Stock everywhere, Suppliers | ✅ |
 | Accounts | Supplier invoices (`/invoices`: invoices, item lines at the order rates, receipts without an invoice; one invoice `/invoices/view`) | ✅ |
 | Billing | Home, Projects, RA bills (one bill at `/rabills/:id`: check, change, send back or approve what the site prepared), Reconciliations (REC: `/billing/recons`, one at `/recons/:id`) | ✅ |
 | Approvals | One inbox and approval sheet for 8 document types | ✅ |
@@ -43,7 +43,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 | Alerts | 5 alert kinds, computed live | ✅ |
 
 **30 backend route modules** mounted in `src/routes/index.js` (including `/procure`, `/mgmt` for Management and the GM, and `/billdesk` for Billing).
-**Frontend pages** across `frontend/src/pages/` and `frontend/src/pages/planning/`.
+**Frontend pages** across `frontend/src/pages/` and `frontend/src/pages/planning/`. A PRN, PO, challan or GRN opened from a report or list opens in a side panel (`components/DocPanel.jsx`, `openDoc(path)`, backed by `GET /docs/:type/:id`) with its linked documents stacked underneath.
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 

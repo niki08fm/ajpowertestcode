@@ -6,6 +6,7 @@ import { useApi, Loading, ErrorNote, useToast, SearchSelect } from '../../compon
 import { Btn, Card, Chips, DateRange, DocTop, MoreTabs, Empty } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { D, num } from '../../lib/fmt';
+import { openDoc } from '../../components/DocPanel';
 
 /**
  * Supplier invoices (26 Nov 2026). An invoice is the supplier's challan /
@@ -53,7 +54,7 @@ export default function Invoices() {
           { k: 'at', label: 'Received at' }, { k: 'v', label: 'Value (₹)', al: 'r' },
           { k: 'x', label: '', render: (row) => <Btn kind="sm" onClick={(e) => { e.stopPropagation(); nav(`/grns/${row._id}`); }}>Add number</Btn> }],
         rows: r.data.missing.map((m) => ({ doc: m.docNo, date: D(m.date, true), _s_doc: m.date, sup: m.supplier.name, po: m.po, at: m.place,
-          v: amt(m.value), _s_v: m.value, _id: m.id, _key: m.id, onClick: () => nav(`/grns/${m.id}`) })),
+          v: amt(m.value), _s_v: m.value, _id: m.id, _key: m.id, onClick: () => openDoc(`/grns/${m.id}`) })),
         empty: 'Every goods receipt in this period has the supplier challan / invoice number.',
       },
       lines: ln.data ? {
@@ -131,7 +132,21 @@ export function InvoiceView() {
     <>
       <PageHead back={back} pre={<span className="tag">Supplier invoice</span>} title={v.invoiceNo} sub={`${v.supplier.name} · received ${range}`} />
       <div className="page-body">
-        <DocTop items={[['Supplier', v.supplier.name, v.supplier.gstin ? `GSTIN ${v.supplier.gstin}` : null], ['Received', range, v.places.join(', ')], ['Basic', rs(v.basic)], ['GST', rs(v.gst)], ['Total', rs(v.total)]]} />
+        <DocTop items={[['Supplier', v.supplier.name, v.supplier.gstin ? `GSTIN ${v.supplier.gstin}` : null], ['Against', v.orders.map((o) => o.docNo).join(', ') || '—'], ['Received', range, v.places.join(', ')], ['Basic', rs(v.basic)], ['GST', rs(v.gst)], ['Total', rs(v.total)]]} />
+        <Card flush title="Against the purchase orders" sub="For each order on this invoice: what it asked for, what came before, what this invoice carries, and what it still waits for">
+          <div className="tw"><table className="t erp iv-po"><thead><tr>
+            <th>Item</th><th className="r">PO qty</th><th className="r">Received before</th><th className="r">On this invoice</th><th className="r">Received till now</th><th className="r">Still pending on the PO</th>
+          </tr></thead><tbody>{v.orders.map((o) => [
+            <tr key={`h${o.id}`} className="iv-po-h"><td colSpan={6}>
+              <button type="button" className="iv-po-no" onClick={() => openDoc(`/purchase-orders/${o.id}`)}>{o.docNo}</button>
+              <span className="muted">{` · ordered ${D(o.date, true)}${o.due ? ` · due ${D(o.due, true)}` : ''}`}</span></td></tr>,
+            ...o.items.map((l) => (
+              <tr key={l.poLineId}><td><b>{l.name}</b><small className="muted" style={{ display: 'block' }}>{[l.code, l.make, l.uom].filter(Boolean).join(' · ')}</small></td>
+                <td className="r mono">{num(l.ordered)}</td><td className="r mono">{l.before ? num(l.before) : '—'}</td><td className="r mono"><b>{num(l.onInvoice)}</b></td>
+                <td className="r mono">{num(l.receivedTillNow)}</td><td className={`r mono${l.pending > 0.0005 ? ' warn-t' : ''}`}>{l.pending > 0.0005 ? num(l.pending) : 'complete'}</td></tr>
+            )),
+          ])}</tbody></table></div>
+        </Card>
         <Card flush title="Items" sub="At the rates the purchase order agreed">
           <DataTable tools={false} dense minw={860}
             cols={[{ k: 'i', label: 'Item', sub: 'c' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'u', label: 'Unit' }, { k: 'rate', label: 'Rate (₹)', al: 'r' },
@@ -143,7 +158,7 @@ export function InvoiceView() {
         <MoreTabs tabs={[
           { k: 'grn', label: 'Goods receipts', n: v.receipts.length, body: (
             <DataTable tools={false} dense rows={v.receipts.map((g) => ({ d: g.docNo, dt: D(g.date, true), po: g.po.docNo, at: g.place, by: g.by || '—',
-              t: amt(g.total), _key: g.id, onClick: () => nav(`/grns/${g.id}`) }))}
+              t: amt(g.total), _key: g.id, onClick: () => openDoc(`/grns/${g.id}`) }))}
               cols={[{ k: 'd', label: 'GRN', kind: 'code', sub: 'dt' }, { k: 'po', label: 'Order' }, { k: 'at', label: 'Received at', sub: 'by' }, { k: 't', label: 'Total (₹)', al: 'r' }]} />
           ) },
           { k: 'sup', label: 'Supplier', body: (

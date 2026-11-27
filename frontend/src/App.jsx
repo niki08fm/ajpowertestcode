@@ -20,6 +20,7 @@ import { Chooser } from './pages/Choose';
 import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
 
 import Login from './pages/Login';
+import { DocHost } from './components/DocPanel';
 
 
 
@@ -33,6 +34,7 @@ const ReconPage = lazy(() => import('./pages/Recons').then((m) => ({ default: m.
 const SiteAudit = lazy(() => import('./pages/Recons').then((m) => ({ default: m.SiteAudit })));
 const SiteBills = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.SiteBills })));
 const RaNew = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.RaNew })));
+const SupplierPending = lazy(() => import('./pages/procure/Pending'));
 const RaBillPage = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.RaBillPage })));
 /** An old address that now lives elsewhere, with its id carried over. */
 const ToRa = ({ to }) => { const p = useParams(); return <Navigate to={to(p)} replace />; };
@@ -149,6 +151,7 @@ export const SECTIONS = [
       { to: '/mgmt/docs', icon: 'receipt', label: 'Documents', head: true },
       { to: '/mgmt/fin', icon: 'wallet', label: 'Financials' },
       { to: '/invoices', icon: 'receipt', label: 'Supplier invoices' },
+      { to: '/pending-suppliers', icon: 'clock', label: 'Pending with suppliers' },
       { to: '/mgmt/projects', icon: 'building', label: 'Projects' },
       { to: '/site/progress', icon: 'trend', label: 'Progress', gm: true },
       { to: '/mgmt/material', icon: 'box', label: 'Material' },
@@ -239,6 +242,7 @@ export const SECTIONS = [
       { to: '/procure/prns', icon: 'clip', label: 'PRNs', badge: 'dec', tone: 'y', badgeSays: 'PRNs and store indents to decide' },
       { to: '/procure/cart', icon: 'cart', label: 'Cart', end: true, badge: 'cart', badgeSays: 'items to order' },
       { to: '/procure/orders', icon: 'receipt', label: 'Orders', badge: 'ord', tone: 'y', badgeSays: 'orders that need you' },
+      { to: '/pending-suppliers', icon: 'clock', label: 'Pending with suppliers' },
       { to: '/invoices', icon: 'wallet', label: 'Invoices' },
       { to: '/procure/stock', icon: 'box', label: 'Stock', more: true, badge: 'short', tone: 'r', badgeSays: 'items short for open PRNs' },
       { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true, badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for you to check' },
@@ -664,6 +668,7 @@ function Shell({ children }) {
             sites={board.sites.length ? board.sites : allSites} boqs={board.boqs} />
         )}
 
+        <DocHost />
         <main className="pg" id="main" tabIndex={-1}>
           <AppCtx.Provider value={inner}>
             {!reachable(sections, access, pathname)
@@ -974,6 +979,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/recons/:id" element={<ReconPage />} />
                 <Route path="/site/audit" element={<SiteAudit />} />
                 <Route path="/site/bills" element={<SiteBills />} />
+                <Route path="/pending-suppliers" element={<SupplierPending />} />
                 <Route path="/rabills/site/:siteId" element={<RaNew />} />
                 <Route path="/rabills/:id" element={<RaBillPage />} />
                 <Route path="/invoices/view" element={<InvoiceView />} />
