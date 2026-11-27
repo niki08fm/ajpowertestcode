@@ -485,6 +485,9 @@ describe('site reconciliation and stock audit', () => {
     const bare = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: counts({}) } });
     assert.equal(bare.status, 400, 'no reason for the difference');
     assert.match(bare.body.error.message, /should be at the site, the system holds/);
+    const vague = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: counts({ reason: 'OVER_ISSUED', note: 'used' }) } });
+    assert.equal(vague.status, 400, 'over-consumption needs a clear explanation');
+    assert.match(vague.body.error.message, /3 more was issued than billed/);
     const ok = await as(api, SITE_HEAD)(`/recons/${R.id}/submit`, { method: 'POST', body: { lines: counts({ reason: 'OVER_ISSUED', note: 'issued to the gang, not billed' }) } });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     assert.equal(ok.body.counts.done, 1, 'only the item where books, system and count agree');

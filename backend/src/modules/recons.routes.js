@@ -39,6 +39,7 @@ const REASONS = ['DAMAGED', 'MISSING', 'USED_NOT_BILLED', 'OVER_ISSUED', 'WRONG_
 /** What should be at the site by a line's books, in SQL and in JS. */
 const SHOULD_SQL = '(l.received + l.from_sites - l.to_sites - l.to_store - l.billed_use)';
 const E = 0.0005;
+const EXPLAIN = 15;   // an over-consumption needs a written explanation at least this long
 const clean = (counted, should, system) => Math.abs(counted - should) < E && Math.abs(counted - system) < E;
 const shouldOf = (l) => r3(N(l.received) + N(l.from_sites) - N(l.to_sites) - N(l.to_store) - N(l.billed_use));
 
@@ -310,6 +311,10 @@ router.post('/:id/submit', validate(countBody.partial()), wrap(async (req, res) 
         await run(`UPDATE site_recon_lines SET stage = 'DONE', reason = NULL, reason_note = NULL, done_at = NOW() WHERE id = ?`, [l.id], conn);
       } else {
         if (!l.reason) throw badRequest(`${l.name}: the books say ${should} should be at the site, the system holds ${r3(x.system)}, counted ${counted}. Give the reason.`);
+        const over = r3(should - x.system);   // issued more than billing used
+        if (over > E && String(l.reason_note || '').trim().length < EXPLAIN) {
+          throw badRequest(`${l.name}: ${over} more was issued than billed. Write clearly why it was issued (at least ${EXPLAIN} characters).`);
+        }
         differ += 1;
         await run(`UPDATE site_recon_lines SET stage = ? WHERE id = ?`, [next, l.id], conn);
       }

@@ -22,6 +22,8 @@ const N = (v) => Number(v) || 0;
 const q = (v, u) => (v == null ? '—' : `${num(v)}${u ? ` ${u}` : ''}`);
 const rs = (v) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 /** How a settled item ended: agreed with the books, or accepted by Management; and whether the site stock was set to the count. */
+/** an over-consumption needs a written explanation of at least this many characters */
+const EXPLAIN = 15;
 const off0 = (v) => v != null && Math.abs(v) > 0.0005;
 const isClean = (l) => !off0(l.overUse) && !off0(l.missing);
 const doneTag = (l) => (isClean(l) ? ['Agrees', 'done']
@@ -233,9 +235,9 @@ function ReconDoc({ id, back, onChange }) {
   if (mode === 'count' && view === 'COUNT') {
     table = (
       <div className="tw"><table className="t erp ask-t rc-t"><thead><tr>
-        <th>Item</th><th className="r">Should be (books)</th><th className="r">In the system</th><th className="r" style={{ width: '120px' }}>Counted</th>
-        <th className="r" title="Books − system: issued more than billing used">Consumed over bill</th><th className="r" title="System − counted: not there, not recorded">Missing</th>
-        <th style={{ width: '200px' }}>Reason</th><th>Note</th>
+        <th>Item</th><th className="r">Books</th><th className="r">System</th><th className="r" style={{ width: '100px' }}>Counted</th>
+        <th className="r" title="Books − system: issued more than billing used">Over bill</th><th className="r" title="System − counted: not there, not recorded">Missing</th>
+        <th style={{ width: '180px' }}>Reason</th><th style={{ minWidth: '260px' }}>Explanation</th>
       </tr></thead><tbody>
         {rowsOf.map((l) => {
           const v = val(l); const counted = v.counted === '' ? null : Number(v.counted);
@@ -255,7 +257,10 @@ function ReconDoc({ id, back, onChange }) {
                 <select className={`inp${v.reason ? '' : ' bad'}`} aria-label={`Reason for ${l.item.name}`} value={v.reason} onChange={(e) => setVal(l, { reason: e.target.value })}>
                   <option value="">Reason…</option>{REASONS.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                 </select>) : <span className="muted">{counted == null ? '' : 'Agrees'}</span>}</td>
-              <td>{off ? <input className="inp" placeholder="What happened (optional)" value={v.note} onChange={(e) => setVal(l, { note: e.target.value })} /> : null}</td>
+              <td>{off ? (l.overUse > 0.0005
+                ? <input className={`inp${v.note.trim().length >= EXPLAIN ? '' : ' bad'}`} placeholder={`Why ${num(l.overUse)} more was issued (required)`}
+                    aria-label={`Why more ${l.item.name} was issued`} value={v.note} onChange={(e) => setVal(l, { note: e.target.value })} />
+                : <input className="inp" placeholder="What happened (optional)" value={v.note} onChange={(e) => setVal(l, { note: e.target.value })} />) : null}</td>
             </tr>
           );
         })}
@@ -310,7 +315,7 @@ function ReconDoc({ id, back, onChange }) {
         <div className="gap"><Tag tone={st[1]}>{st[0]}</Tag>{d.round > 1 ? <span className="muted">{`Round ${d.round}`}</span> : null}</div>
         <DocTop items={[['Site', d.site.name], ['After bill', d.bill.docNo, D(d.bill.date, true)], ['Raised by', d.raisedBy || '—', D(d.raisedOn)],
           ['Items', `${d.counts.items}`, `${d.counts.done} settled`], ['Differences', `${d.counts.differences}`], ['PM · GM', `${d.pm || '—'} · ${d.gm || '—'}`]]} steps={steps} />
-        {mode === 'count' ? <Banner tone="info">{`Count every item physically and type what is there. Books = received − billed − sent to other sites − back to store + received from other sites. Consumed over bill = books − system; Missing = system − counted. Anything that does not agree needs a reason; it goes to the ${d.pm ? 'project manager' : 'GM'}, then up to Management.`}</Banner> : null}
+        {mode === 'count' ? <Banner tone="info">{`Count every item physically and type what is there. Books = received − billed − sent to other sites − back to store + received from other sites. Consumed over bill = books − system; Missing = system − counted. Anything that does not agree needs a reason, and anything consumed over the bill needs a clear written explanation; it goes to the ${d.pm ? 'project manager' : 'GM'}, then up to Management.`}</Banner> : null}
         {mode === 'sign' ? <Banner tone="info">{`${mine.length} ${mine.length === 1 ? 'difference waits' : 'differences wait'} for you. Accept passes an item on${signing === 'MGMT' ? ' and writes it off' : ''}; Send back returns it to the site to count again.`}</Banner> : null}
         {d.note ? <Banner tone="info">{`Billing: “${d.note}”`}</Banner> : null}
         <Chips items={chips.map(([k, label, n]) => ({ label, n, on: view === k, go: () => setShow(k) }))} />
