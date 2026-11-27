@@ -51,7 +51,7 @@ export default function Checkout() {
 function CheckoutBody({ data }) {
   const nav = useNavigate();
   const toast = useToast();
-  const { old, items: its, groups, store, sites, suppliers } = data;
+  const { old, items: its, groups, store, sites, suppliers, terms: houseTerms = [] } = data;
   const SUP = Object.fromEntries(suppliers.map((s) => [s.id, s]));
   const legacy = !!(old && old.status === 'APPROVED');
   const [f, setF0] = useState(() => {
@@ -63,9 +63,11 @@ function CheckoutBody({ data }) {
       terms[s.id] = { disc: String(o?.disc || 0), freight: String(o?.freight || 0), credit: String(o ? o.credit : s.credit || 30), days: String(o?.days || 7) };
     });
     return { sups, quotes, terms, qty: Object.fromEntries(its.map((it) => [it.key, String(it.qty)])), gst: Object.fromEntries(its.map((it) => [it.key, String(it.gst ?? 18)])),
-      chosen: old?.chosen || '', reason: old?.reason || '', direct: { ...(old?.plan?.direct || {}) }, notes: old?.plan?.notes || '' };
+      chosen: old?.chosen || '', reason: old?.reason || '', direct: { ...(old?.plan?.direct || {}) }, notes: old?.plan?.notes || '',
+      // the terms and conditions the order will carry; filled from the house terms when the step is first opened
+      tc: old?.plan?.terms ? old.plan.terms.map((x) => ({ ...x })) : null };
   });
-  const steps = legacy ? [['del', 'Delivery'], ['rev', 'Review and place']] : [['cmp', 'Compare quotes'], ['del', 'Delivery'], ['rev', 'Review and send']];
+  const steps = legacy ? [['del', 'Delivery'], ['tc', 'Terms & conditions'], ['rev', 'Review and place']] : [['cmp', 'Compare quotes'], ['del', 'Delivery'], ['tc', 'Terms & conditions'], ['rev', 'Review and send']];
   const [step, setStep] = useState(steps[0][0]);
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -219,7 +221,41 @@ function CheckoutBody({ data }) {
           </section>
         </div>
         <div className="card ad-sum"><b>Deliveries on this order</b>{places.map((pl) => <div key={pl} className="ck-row"><span>{placeName(pl)}</span><span className="muted">{whatFor(pl)}</span></div>)}</div>
-        <div className="pk-bar"><Btn onClick={() => (legacy ? nav('/procure/cart') : go('cmp'))}>Back</Btn><span className="sp" /><span className="muted">{plural(places.length, 'delivery address', 'delivery addresses')}</span><Btn kind="pri" onClick={() => go('rev')}>Next: review</Btn></div>
+        <div className="pk-bar"><Btn onClick={() => (legacy ? nav('/procure/cart') : go('cmp'))}>Back</Btn><span className="sp" /><span className="muted">{plural(places.length, 'delivery address', 'delivery addresses')}</span><Btn kind="pri" onClick={() => { if (!f.tc) setF({ tc: houseTerms.map((x) => ({ title: x.title, text: x.text.replace('{days}', String(N(t.credit) || 30)) })) }); go('tc'); }}>Next: terms & conditions</Btn></div>
+      </>
+    );
+  };
+  // the terms and conditions, written on every order: numbered, each a heading and its text
+  const tcList = f.tc || [];
+  const tcBad = !tcList.length ? 'An order needs its terms and conditions' : tcList.some((x) => !x.title.trim() || !x.text.trim()) ? 'Give every term a heading and its text' : '';
+  const tcStep = () => {
+    const put = (i, o) => setF({ tc: tcList.map((x, k) => (k === i ? { ...x, ...o } : x)) });
+    const move = (i, by) => { const n = tcList.slice(); const [x] = n.splice(i, 1); n.splice(i + by, 0, x); setF({ tc: n }); };
+    return (
+      <>
+        <Tip n={legacy ? 2 : 3} title="Write the terms and conditions">They print on the last page of the purchase order, numbered as here. They start from AJ Power’s standard terms: change any, take out what does not apply, and add what this order needs.</Tip>
+        <Card flush>
+          <ol className="tc-list">{tcList.map((x, i) => (
+            <li key={i} className="tc-row">
+              <span className="tc-n">{`${i + 1}.0`}</span>
+              <div className="tc-f">
+                <input className={`inp${x.title.trim() ? '' : ' bad'}`} placeholder="Heading, e.g. Payment" aria-label={`Term ${i + 1} heading`} value={x.title} maxLength={80} onChange={(e) => put(i, { title: e.target.value })} />
+                <textarea className={`inp${x.text.trim() ? '' : ' bad'}`} rows={2} placeholder="What the supplier agrees to" aria-label={`Term ${i + 1} text`} value={x.text} maxLength={800} onChange={(e) => put(i, { text: e.target.value })} />
+              </div>
+              <span className="tc-a">
+                <Btn kind="sm" disabled={!i} title="Move up" onClick={() => move(i, -1)}>↑</Btn>
+                <Btn kind="sm" disabled={i === tcList.length - 1} title="Move down" onClick={() => move(i, 1)}>↓</Btn>
+                <Btn kind="sm" title="Take this term out" onClick={() => setF({ tc: tcList.filter((_, k) => k !== i) })}>Remove</Btn>
+              </span>
+            </li>
+          ))}</ol>
+          <div className="gap tc-foot">
+            <Btn kind="sm" icon="plus" onClick={() => setF({ tc: [...tcList, { title: '', text: '' }] })}>Add a term</Btn>
+            <Btn kind="sm" onClick={() => setF({ tc: houseTerms.map((x) => ({ title: x.title, text: x.text.replace('{days}', String(N(t.credit) || 30)) })) })}>Start again from the standard terms</Btn>
+            <span className="sp" /><span className="muted">{`${tcList.length} ${tcList.length === 1 ? 'term' : 'terms'}`}</span>
+          </div>
+        </Card>
+        <div className="pk-bar"><Btn onClick={() => go('del')}>Back</Btn><span className="sp" />{tcBad ? <span className="warn-t">{tcBad}</span> : null}<Btn kind="pri" disabled={!!tcBad} onClick={() => go('rev')}>Next: review</Btn></div>
       </>
     );
   };
@@ -233,7 +269,7 @@ function CheckoutBody({ data }) {
       setBusy(true);
       try {
         if (legacy) {
-          const out = await api.post(`/procure/orders/${old.id}/place`, { direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes });
+          const out = await api.post(`/procure/orders/${old.id}/place`, { direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList });
           toast(out.message, 'ok'); setDone({ id: out.placed.map((p) => p.docNo).join(' and '), po: true });
         } else {
           const out = await api.post('/procure/orders', {
@@ -241,7 +277,7 @@ function CheckoutBody({ data }) {
             items: items.map((it) => ({ key: it.key, qty: it.qty })),
             sups: f.sups.map((s) => ({ supplierId: s, disc: N(f.terms[s].disc), freight: N(f.terms[s].freight), credit: N(f.terms[s].credit), days: N(f.terms[s].days),
               rates: Object.fromEntries(items.filter((it) => N(f.quotes[s][it.key]) > 0).map((it) => [it.key, N(f.quotes[s][it.key])])) })),
-            chosen: Number(f.chosen), reason: f.reason, direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes,
+            chosen: Number(f.chosen), reason: f.reason, direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList,
           });
           toast(out.message, 'ok'); setDone({ id: out.docNo });
         }
@@ -249,7 +285,7 @@ function CheckoutBody({ data }) {
     };
     return (
       <>
-        <Tip n={legacy ? 2 : 3} title={legacy ? 'Check the order and place it' : 'Check the order and send it for approval'}>{legacy ? `The rates are already approved. The order goes to ${poWho}.` : `Management signs the rates; the order then places itself and goes to ${poWho}.`}</Tip>
+        <Tip n={legacy ? 3 : 4} title={legacy ? 'Check the order and place it' : 'Check the order and send it for approval'}>{legacy ? `The rates are already approved. The order goes to ${poWho}.` : `Management signs the rates; the order then places itself and goes to ${poWho}.`}</Tip>
         <div className="ck-rev">
           <div className="ck-main">
             <Card title={sup.name || '—'} sub={`${sup.city || ''}${sup.gstin ? ` · GSTIN ${sup.gstin}` : ''}`}>
@@ -266,6 +302,9 @@ function CheckoutBody({ data }) {
             <Card title="Deliveries">{places.map((pl) => { const o = split[pl]; const isStore = Number(pl) === store?.id; return (
               <div key={pl} className="ck-del"><span className="ic"><Icon name={isStore ? 'store' : 'building'} size={18} /></span><span className="t"><b>{placeName(pl)}</b><small>{Object.keys(o.items).map((k) => `${q(o.items[k], itemOf(k).uom)} ${itemOf(k).name}`).join(', ')}</small>
                 <small className="muted">{`For ${Object.keys(o.for).map((k) => (k === 'stock' ? 'store stock' : k)).join(', ')} · received by ${isStore ? 'the central store' : 'the site'}`}</small></span></div>); })}</Card>
+            <Card title="Terms & conditions" sub="Printed on the last page of the purchase order" act={<Btn kind="sm" onClick={() => go('tc')}>Change</Btn>}>
+              <ol className="tc-sum">{tcList.map((x, i) => <li key={i}><b>{`${i + 1}.0 ${x.title}`}</b><span className="muted">{` — ${x.text}`}</span></li>)}</ol>
+            </Card>
             <Field label="Note to the supplier · optional"><Area value={f.notes} onChange={(v) => setF({ notes: v })} /></Field>
           </div>
           <aside className="ct-sum">
@@ -273,13 +312,13 @@ function CheckoutBody({ data }) {
             <div className="ck-row big"><span>Total incl. GST</span><b>{inr(total)}</b></div>
             <div className="ck-row"><span>Supplier</span><b>{sup.name}</b></div>
             <div className="ck-row"><span>Deliveries</span><b>{places.length}</b></div>
-            <Btn kind="pri" icon="send" disabled={busy} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn>
+            <Btn kind="pri" icon="send" disabled={busy || !!tcBad} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn>
             <ol className="ck-next">{legacy ? null : <li><b>Management checks the rates</b><small>both levels, by one or two people</small></li>}<li><b>The order is placed</b><small>{`and goes to ${poWho}`}</small></li><li><b>{`${sup.name} delivers`}</b><small>the store and the sites receive it</small></li></ol>
           </aside>
         </div>
-        <div className="pk-bar"><Btn onClick={() => go('del')}>Back</Btn><span className="sp" /><Btn kind="pri" icon="send" disabled={busy} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn></div>
+        <div className="pk-bar"><Btn onClick={() => go('tc')}>Back</Btn><span className="sp" /><Btn kind="pri" icon="send" disabled={busy || !!tcBad} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn></div>
       </>
     );
   };
-  return <div className="page-body">{stepper}{step === 'cmp' ? cmpStep() : step === 'del' ? delStep() : revStep()}</div>;
+  return <div className="page-body">{stepper}{step === 'cmp' ? cmpStep() : step === 'del' ? delStep() : step === 'tc' ? tcStep() : revStep()}</div>;
 }

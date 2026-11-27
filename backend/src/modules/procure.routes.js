@@ -25,6 +25,7 @@ const { log } = require('../lib/audit');
 const chain = require('../lib/approvals');
 const { instruct, centralStoreOf, freeStock } = require('../lib/dispatch');
 const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
+const { COMPANY, DEFAULT_TERMS, termsFor } = require('../lib/company');
 const P = require('../lib/procure');
 const { scopeOf } = require('../lib/access');
 
@@ -453,9 +454,13 @@ router.get('/checkout', validate(z.object({
   const siteIds = [...new Set(groups.flatMap((g) => g.parts.filter((p) => p.siteId).map((p) => p.siteId)))];
   const sites = siteIds.length ? await many(`SELECT s.id, s.name, s.location, u.name AS gm FROM sites s LEFT JOIN users u ON u.id = s.gm_user_id WHERE s.id IN (?)`, [siteIds]) : [];
   const suppliers = await many(`SELECT id, code, name, gstin, address, terms_days FROM suppliers WHERE status = 'ACTIVE' ORDER BY name`);
-  res.json({ old, branchId, items, groups, store, sites, suppliers: suppliers.map((s) => ({ id: s.id, code: s.code, name: s.name, gstin: s.gstin,
+  // the terms the order will carry: as last written on this request, or the house defaults ({days}: the chosen supplier's credit)
+  res.json({ old, branchId, items, groups, store, sites, terms: old?.plan?.terms || DEFAULT_TERMS, suppliers: suppliers.map((s) => ({ id: s.id, code: s.code, name: s.name, gstin: s.gstin,
     city: (s.address || '').split(',').map((x) => x.trim()).filter(Boolean).pop() || '', credit: N(s.terms_days) || 30 })) });
 }));
+
+/** The order's terms and conditions: numbered by their order, each a heading and its text. */
+const TERMS = z.array(z.object({ title: z.string().trim().min(1, 'Give each term a heading').max(80), text: z.string().trim().min(1, 'Write each term').max(800) })).min(1, 'An order needs its terms and conditions').max(30);
 
 const orderBody = z.object({
   cmpId: z.coerce.number().int().positive().optional(),
@@ -473,6 +478,7 @@ const orderBody = z.object({
   direct: z.record(z.boolean()).default({}),
   gst: z.record(z.coerce.number().min(0).max(28)).default({}),
   notes: z.string().trim().max(500).optional(),
+  terms: TERMS.optional(),
 });
 
 const landed = (items, s) => {
@@ -535,7 +541,7 @@ router.post('/orders', validate(orderBody), wrap(async (req, res) => {
     for (const id of prnIds) await run(`INSERT IGNORE INTO comparison_indents (comparison_id, indent_id) VALUES (?, ?)`, [c.id, id], conn);
     const gst = {};
     for (const it of items) gst[it.key] = b.gst[it.key] != null ? N(b.gst[it.key]) : 18;
-    const plan = { direct: Object.fromEntries(Object.entries(b.direct).filter(([, v]) => v)), gst, notes: b.notes || '', days: ch.days };
+    const plan = { direct: Object.fromEntries(Object.entries(b.direct).filter(([, v]) => v)), gst, notes: b.notes || '', days: ch.days, terms: b.terms || termsFor(ch.credit) };
     await run(`UPDATE comparisons SET status = 'DECIDED', chosen_supplier_id = ?, decided_note = ?, decided_at = NOW(), plan_json = ? WHERE id = ?`,
       [ch.supplierId, (b.reason || '').trim() || null, JSON.stringify(plan), c.id], conn);
     await chain.open(conn, { docType: 'COMPARISON', docId: c.id, docNo: c.doc_no, branchId, userId: req.user?.id, note: b.reason });
@@ -551,6 +557,7 @@ router.post('/orders/:id/place', validate(z.object({
   direct: z.record(z.boolean()).default({}),
   gst: z.record(z.coerce.number().min(0).max(28)).default({}),
   notes: z.string().trim().max(500).optional(),
+  terms: TERMS.optional(),
 })), wrap(async (req, res) => {
   mustBuy(req);
   const out = await tx(async (conn) => {
@@ -558,8 +565,9 @@ router.post('/orders/:id/place', validate(z.object({
     if (!c || c.status !== 'APPROVED') throw conflict('This comparison cannot be ordered now');
     const used = await one(`SELECT id FROM purchase_orders WHERE comparison_id = ? AND status <> 'CANCELLED'`, [c.id], conn);
     if (used) throw conflict('An order has already been placed from this comparison');
-    const cs = await one(`SELECT delivery_days FROM comparison_suppliers WHERE comparison_id = ? AND supplier_id = ?`, [c.id, c.chosen_supplier_id], conn);
-    const plan = { direct: Object.fromEntries(Object.entries(req.body.direct).filter(([, v]) => v)), gst: req.body.gst, notes: req.body.notes || '', days: N(cs?.delivery_days) || 7 };
+    const cs = await one(`SELECT delivery_days, credit_days FROM comparison_suppliers WHERE comparison_id = ? AND supplier_id = ?`, [c.id, c.chosen_supplier_id], conn);
+    const plan = { direct: Object.fromEntries(Object.entries(req.body.direct).filter(([, v]) => v)), gst: req.body.gst, notes: req.body.notes || '', days: N(cs?.delivery_days) || 7,
+      terms: req.body.terms || termsFor(cs?.credit_days) };
     await run(`UPDATE comparisons SET plan_json = ? WHERE id = ?`, [JSON.stringify(plan), c.id], conn);
     const placed = await P.placeOrders(conn, c.id, req.user);
     await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no, action: 'Ordered', detail: placed.map((p) => p.docNo).join(', '), user: req.user });
@@ -741,6 +749,57 @@ router.get('/orders/:key', wrap(async (req, res) => {
   res.json({ ...o, supplierInfo: sup, prns: prns.map((x) => ({ id: x.id, docNo: x.doc_no, site: x.site, by: x.by_name, raised: iso(x.indent_date), need: iso(x.needed_by),
     onOrder: Number(x.on_order), asked: Number(x.indented_qty) || 0, atSite: Number(x.at_site_qty) || 0, stage: x.stage })),
     history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
+}));
+
+/**
+ * The purchase order paper (28 Nov 2026): everything the PDF prints, for
+ * one order — every location's purchase order from one request to one
+ * supplier. The letterhead and Bill to are the branch's; Ship to is each
+ * location's; the terms are the ones written on the order. Received and
+ * pending are there for the status paper.
+ */
+router.get('/orders/:key/paper', wrap(async (req, res) => {
+  if (req.user && !['Procurement', 'Management', 'General Manager', 'Accounts'].includes(req.user.department)) throw forbidden('A purchase order carries rates');
+  const m = /^([CP])(\d+)$/.exec(req.params.key);
+  if (!m) throw notFound('No such order');
+  const pos = await many(
+    `SELECT po.id, po.doc_no, po.status, po.po_date, po.expected_date, po.freight, po.notes, po.terms_json, po.branch_id, po.supplier_id, po.comparison_id,
+            s.id AS place_id, s.name AS place, s.site_type, s.location, s.billing_address, c.doc_no AS cmp_no,
+            COALESCE(hu.name, ku.name) AS contact, COALESCE(hu.phone, ku.phone) AS contact_phone
+       FROM purchase_orders po JOIN sites s ON s.id = po.deliver_to_id LEFT JOIN comparisons c ON c.id = po.comparison_id
+       LEFT JOIN users hu ON hu.id = s.head_user_id LEFT JOIN users ku ON ku.id = s.keeper_user_id
+      WHERE ${m[1] === 'C' ? 'po.comparison_id = ?' : 'po.id = ?'} AND po.status <> 'CANCELLED'
+      ORDER BY s.site_type = 'STORE', s.name, po.id`, [Number(m[2])]);
+  if (!pos.length) throw notFound('This order has no purchase order yet — it is placed once its rates are approved');
+  const f = pos[0];
+  const [lines, sup, br, cs] = await Promise.all([
+    many(`SELECT * FROM v_po_line_status WHERE po_id IN (?) ORDER BY po_line_id`, [pos.map((p) => p.id)]),
+    one(`SELECT id, code, name, gstin, address, contact_name, contact_phone, email, terms_days FROM suppliers WHERE id = ?`, [f.supplier_id]),
+    one(`SELECT id, code, name, gstin, address, contact_name, contact_phone, email FROM branches WHERE id = ?`, [f.branch_id]),
+    f.comparison_id ? one(`SELECT discount_pct, credit_days, delivery_days FROM comparison_suppliers WHERE comparison_id = ? AND supplier_id = ?`, [f.comparison_id, f.supplier_id]) : null,
+  ]);
+  const line = (l) => ({ itemId: l.item_id, code: l.item_code, name: l.item_name, make: l.make_name || null, uom: l.uom, qty: r3(l.ordered_qty), rate: N(l.rate),
+    gstRate: N(l.gst_rate), basic: N(l.basic), gst: N(l.gst_amt), total: N(l.total), received: r3(l.received_qty), pending: r3(l.pending_qty) });
+  const terms = (typeof f.terms_json === 'string' ? JSON.parse(f.terms_json) : f.terms_json) || termsFor(cs?.credit_days || sup.terms_days);
+  const places = pos.map((p) => ({ poId: p.id, docNo: p.doc_no, status: p.status, date: iso(p.po_date), due: iso(p.expected_date), freight: N(p.freight),
+    place: { id: p.place_id, name: p.place, store: p.site_type === 'STORE', address: p.billing_address || p.location || '', contact: p.contact, phone: p.contact_phone },
+    lines: lines.filter((l) => l.po_id === p.id).map(line) }));
+  // the whole order, item by item, across every location
+  const sum = new Map();
+  for (const p of places) for (const l of p.lines) {
+    const k = `${l.itemId}|${l.make || ''}|${l.rate}|${l.gstRate}`;
+    const x = sum.get(k) || { ...l, qty: 0, basic: 0, gst: 0, total: 0, received: 0, pending: 0, places: 0 };
+    for (const f2 of ['qty', 'basic', 'gst', 'total', 'received', 'pending']) x[f2] = Math.round((x[f2] + l[f2]) * 1000) / 1000;
+    x.places += 1; sum.set(k, x);
+  }
+  res.json({
+    company: COMPANY,
+    branch: br,
+    supplier: { ...sup, address: sup.address || '' },
+    order: { key: req.params.key, no: f.cmp_no || f.doc_no, cmpNo: f.cmp_no || null, docNos: pos.map((p) => p.doc_no), date: iso(pos.reduce((a, p) => (iso(p.po_date) < a ? iso(p.po_date) : a), iso(f.po_date))),
+      approved: pos.every((p) => p.status === 'APPROVED'), discount: N(cs?.discount_pct), credit: N(cs?.credit_days) || N(sup.terms_days) || 30, notes: f.notes || '' },
+    summary: [...sum.values()], places, terms,
+  });
 }));
 
 /* ============================================================ suppliers */

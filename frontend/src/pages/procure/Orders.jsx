@@ -25,32 +25,6 @@ const locOf = (p) => {
 const apvOf = (p) => (p.approval?.steps || []).map((s) => ({ lv: s.level, role: s.role, who: s.by || s.who.join(' or ') || 'nobody active', at: s.at ? D(s.at, true) : s.state === 'WAITING' ? `waiting since ${D(p.approval.waitingSince, true)}` : '—',
   st: s.state === 'APPROVED' ? ['Signed', 'good'] : s.state === 'RETURNED' ? ['Sent back', 'bad'] : s.state === 'WAITING' ? ['Waiting', 'info'] : [`After level ${s.level - 1}`, 'none'] }));
 
-async function statusPdf(o, grns) {
-  const { PDF: P } = await import('../../lib/pdfWriter');
-  const doc = P.doc(); const no = orderNo(o);
-  const top = () => P.head(doc, 'PURCHASE ORDER STATUS', no, `As on ${D(todayIso(), true)}`); let y = top();
-  const locs = o.pos.map(locOf); const lines = locs.reduce((a, l) => a + l.n, 0); const done = locs.reduce((a, l) => a + l.done, 0);
-  y = P.kv(doc, y, [['Supplier', o.supplier], ['Placed', `${D(o.date, true)} · ${o.pos[0]?.by || '—'}`], ['Status', o.tag[0], P.TONE[PT[o.tag[1]] || 'none'][1]],
-    ['Expected', `${D(o.expected, true)}${o.late ? ` · ${o.late} days late` : ''}`], ['Against', o.cmp ? `Rate comparison ${o.cmp.docNo}` : 'Direct order'], ['Value incl. GST', inr(o.value)]]);
-  y = P.note(doc, y, o.who || o.tag[0], o.late ? 'bad' : o.pct >= 100 ? 'good' : o.pct ? 'warn' : 'info');
-  y = P.tiles(doc, y, [{ label: 'Received', value: `${o.pct}%`, tone: o.pct >= 100 ? 'good' : o.pct ? 'warn' : 'none' }, { label: 'Items fully received', value: `${done} of ${lines}`, tone: done === lines ? 'good' : 'none' },
-    { label: 'Locations', value: o.pos.length, tone: 'info' }, { label: 'Deliveries (GRNs)', value: grns.length, tone: 'info' }, { label: 'Late', value: o.late ? `${o.late} days` : 'No', tone: o.late ? 'bad' : 'good' }]) + 8;
-  if ((o.history || []).length) y = P.table(doc, { y, top, title: 'What has happened, oldest first', accent: '#6b7785', cols: [{ label: 'When', w: 62 }, { label: 'What happened', w: 150 }, { label: 'By', w: 90 }, { label: 'Detail', w: 221 }],
-    rows: o.history.filter((h) => h.at).map((h) => [D(h.at, true), h.title, h.by || '-', [h.sub, h.note ? `"${h.note}"` : ''].filter(Boolean).join(' - ') || '-']) }) + 8;
-  else o.pos.forEach((p) => {
-    y = P.table(doc, { y, top, title: `Approvals · ${p.docNo}`, cols: [{ label: 'Level', w: 38 }, { label: 'Who signs', w: 200 }, { label: 'Signed by / with', w: 120 }, { label: 'When', w: 100 }, { label: 'State', w: 65 }],
-      rows: apvOf(p).map((a) => [String(a.lv), a.role, a.who, a.at, P.chip(a.st[0], a.st[1])]), empty: 'Not sent for approval yet.' }) + 8;
-  });
-  y = P.table(doc, { y, top, title: 'By location', accent: '#1f4e9c', cols: [{ label: 'Location', w: 160 }, { label: 'How it goes', w: 150 }, { label: 'Items fully received', w: 70, al: 'r' }, { label: 'Received', w: 60, al: 'r' }, { label: 'State', w: 83 }],
-    rows: locs.map((l) => [l.p.place, l.p.placeKind === 'STORE' ? 'To the central store, then to sites' : 'Straight to site', `${l.done} of ${l.n}`, `${l.pct}%`, P.chip(l.state[0], l.state[1])]) });
-  const rows = [];
-  o.pos.forEach((p) => p.lines.forEach((l) => { const left = Math.max(0, l.qty - l.rcv); rows.push([p.place, l.code, l.name, l.uom, num(l.qty), l.rcv > 0.0005 ? { t: num(l.rcv), c: '#1e7b3a', b: true } : '-', left > 0.0005 ? { t: num(left), c: '#8a5a00', b: true } : '-', left < 0.0005 ? P.chip('Received', 'good') : l.rcv > 0.0005 ? P.chip('Part received', 'warn') : P.chip('Not yet', 'none')]); }));
-  y = P.table(doc, { y: y + 8, top, title: 'Items, location by location', cols: [{ label: 'Location', w: 96 }, { label: 'Item code', w: 62 }, { label: 'Item', w: 124 }, { label: 'Unit', w: 28 }, { label: 'Ordered', w: 46, al: 'r' }, { label: 'Received', w: 48, al: 'r' }, { label: 'To come', w: 44, al: 'r' }, { label: 'State', w: 75 }], rows });
-  P.table(doc, { y: y + 8, top, title: 'Deliveries received', accent: '#1e7b3a', cols: [{ label: 'GRN', w: 84 }, { label: 'Received on', w: 66 }, { label: 'Where', w: 106 }, { label: 'What came', w: 197 }, { label: 'Received by', w: 70 }],
-    rows: grns.map((g) => [g.docNo, D(g.date, true), g.place, g.what || '', g.by || '']), empty: 'Nothing has been delivered against this order yet.' });
-  doc.footer(P.pageFoot(`AJ Power Solutions · Status of purchase order ${no}`));
-  return doc.blob();
-}
 async function statusXlsx(o, grns) {
   const { XL } = await import('../../lib/xlsx');
   const T = (v, s) => ({ v, s: s || 'data' }); const tn = (t) => ({ good: 'good', warn: 'warn', bad: 'bad', info: 'info' }[t] || 'data');
@@ -85,7 +59,10 @@ export function useStatusDocs(toast) {
   return (o) => {
     const full = () => (o.history ? Promise.resolve(o) : api.get(`/procure/orders/${o.key}`));
     const name = `Order status ${orderNo(o)}`;
-    return [['Order status · PDF', () => save(name, async () => { const x = await full(); return statusPdf(x, x.grns); }, '.pdf')], ['Order status · Excel', () => save(name, async () => { const x = await full(); return statusXlsx(x, x.grns); }, '.xlsx')]];
+    // the purchase order itself, and its status: the same paper, with received and pending (lib/poPdf.js)
+    const paper = (status) => async () => { const [{ poPdf }, x] = await Promise.all([import('../../lib/poPdf'), api.get(`/procure/orders/${o.key}/paper`)]); return poPdf(x, { status }); };
+    return [...(o.pos.length ? [['Purchase order · PDF', () => save(`Purchase order ${orderNo(o)}`, paper(false), '.pdf')], ['Order status · PDF', () => save(name, paper(true), '.pdf')]] : []),
+      ['Order status · Excel', () => save(name, async () => { const x = await full(); return statusXlsx(x, x.grns); }, '.xlsx')]];
   };
 }
 

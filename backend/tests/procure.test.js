@@ -183,11 +183,14 @@ describe('procurement', () => {
     const keys = cart.groups.map((g) => g.key);
     const co = (await call(U.buyer)(`/procure/checkout?keys=${keys.join(',')}`)).body;
     assert.equal(co.items.length, 2);
+    assert.ok(co.terms.length >= 5 && co.terms.some((x) => /\{days\}/.test(x.text)), 'the house terms, with the credit days to fill in');
     const body = {
       items: co.items.map((it) => ({ key: it.key, qty: it.qty })),
       sups: [{ supplierId: s1.id, rates: Object.fromEntries(keys.map((k) => [k, 100])) }, { supplierId: s2.id, rates: Object.fromEntries(keys.map((k) => [k, 90])) }],
       chosen: s1.id, direct: { [S.site.id]: true }, gst: {}, notes: 'Deliver before noon',
+      terms: [{ title: 'Payment', text: '100% within 45 days of delivery' }, { title: 'Delivery schedule', text: 'Within 7 days of the order' }],
     };
+    assert.equal((await call(U.buyer)('/procure/orders', { method: 'POST', body: { ...body, reason: 'x', terms: [{ title: 'Payment', text: '' }] } })).status, 400, 'every term needs its text');
     const why = await call(U.buyer)('/procure/orders', { method: 'POST', body });
     assert.equal(why.status, 400, 'the dearer supplier needs a reason');
     const r = await call(U.buyer)('/procure/orders', { method: 'POST', body: { ...body, reason: 'Delivers in two days' } });
@@ -201,6 +204,13 @@ describe('procurement', () => {
     assert.equal(pos.length, 1, 'everything was for one site, sent straight there');
     assert.equal(pos[0].deliver_to_id, S.site.id);
     assert.equal(pos[0].status, 'SUBMITTED');
+    // the order's paper: the terms written on it, the supplier, the branch, and every location
+    const paper = (await call(U.buyer)(`/procure/orders/C${S.cmp}/paper`)).body;
+    assert.deepEqual(paper.terms.map((x) => x.title), ['Payment', 'Delivery schedule']);
+    assert.equal(paper.supplier.name, 'Deccan Electricals Buy');
+    assert.ok(paper.branch.name && paper.company.name === 'AJ Power Solutions');
+    assert.equal(paper.places.length, 1); assert.equal(paper.summary.length, 2);
+    assert.equal((await call(U.site)(`/procure/orders/C${S.cmp}/paper`)).status, 403, 'a site login does not read rates');
     const empty = (await call(U.buyer)('/procure/cart')).body;
     assert.equal(empty.groups.length, 0, 'ordered lines leave the cart');
     const f = await flow(S.prn, S.b);

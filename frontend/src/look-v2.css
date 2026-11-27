@@ -502,3 +502,14 @@ table.dp-lines td { vertical-align: top; }
 [data-shell="v2"] .sp-w + .sp-w { margin-top: 3px; }
 [data-shell="v2"] .sp-dl { display: grid; gap: 10px; }
 [data-shell="v2"] .sp-dl-r { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+/* Checkout: the order's terms and conditions */
+[data-shell="v2"] ol.tc-list { list-style: none; margin: 0; padding: 0; }
+[data-shell="v2"] .tc-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-2); align-items: start; }
+[data-shell="v2"] .tc-n { font-weight: 700; color: var(--brand); padding-top: 8px; font-variant-numeric: tabular-nums; }
+[data-shell="v2"] .tc-f { display: grid; gap: 6px; }
+[data-shell="v2"] .tc-f input.inp { font-weight: 600; max-width: 360px; }
+[data-shell="v2"] .tc-f textarea.inp { width: 100%; resize: vertical; }
+[data-shell="v2"] .tc-f .inp.bad { border-color: var(--red, #c0392b); }
+[data-shell="v2"] .tc-a { display: flex; gap: 4px; padding-top: 4px; }
+[data-shell="v2"] .tc-foot { padding: 12px 16px; }
+[data-shell="v2"] ol.tc-sum { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }

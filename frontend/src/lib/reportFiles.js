@@ -19,7 +19,7 @@ const subOk = (s) => s && String(s).length <= 16;
 export function reportPdf(title, sub, out, filters) {
   const cols = out.cols.filter((c) => !c.render); const wide = cols.length > 6; const W = wide ? 770 : 523;
   const d = P.doc({ landscape: wide });
-  const top = () => P.head(d, title.toUpperCase(), sub, `Printed ${today()}`);
+  const top = () => P.head(d, 'Report', title, `${sub ? `${sub}  -  ` : ''}printed ${today()}`);
   let y = top();
   if (filters && filters.length) { d.text(36, y - 4, `Showing: ${filters.join('  ·  ')}`, { size: 8, color: '#55606b', w: W }); y += 12; }
   if (out.tiles && out.tiles.length) y = P.tiles(d, y, out.tiles.map((t) => ({ label: t.label, value: t.value, tone: t.tone ? toneOf(t.tone) : null })), W);
@@ -91,7 +91,7 @@ export function pendingFiles(d, { kind, fmt, filters }) {
 
   if (fmt === 'pdf') {
     const doc = P.doc({ landscape: true }); const W = 770;
-    const top = () => P.head(doc, title.toUpperCase(), filters.length ? filters.join('  ·  ') : 'Everything pending', `Printed ${today()}`);
+    const top = () => P.head(doc, 'Report', 'Pending with suppliers', `${kind === 'detailed' ? 'Detailed' : 'Summary'}  -  ${filters.length ? filters.join('  ·  ') : 'everything pending'}  -  printed ${today()}`);
     let y = top();
     y = P.tiles(doc, y, tiles.map((t) => ({ label: t.label, value: t.value, tone: t.tone || null })), W);
     const ws = [3.2, 0.8, 1, 1, 1, 0.8, 0.9, 1.1, 1].concat(d.money ? [1.2] : []); const tw = ws.reduce((a, b) => a + b, 0);
