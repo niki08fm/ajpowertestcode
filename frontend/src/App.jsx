@@ -1,5 +1,5 @@
 import { lazy, Suspense, createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
-import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, setToken, getToken, whenSignedOut, setWrites } from './api';
 import {
   ToastHost, DialogHost, Loading, ErrorNote, Field, Modal, useToast, Status, useApi,
@@ -31,6 +31,11 @@ const ReconList = lazy(() => import('./pages/Recons').then((m) => ({ default: m.
 const ReconNew = lazy(() => import('./pages/Recons').then((m) => ({ default: m.ReconNew })));
 const ReconPage = lazy(() => import('./pages/Recons').then((m) => ({ default: m.ReconPage })));
 const SiteAudit = lazy(() => import('./pages/Recons').then((m) => ({ default: m.SiteAudit })));
+const SiteBills = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.SiteBills })));
+const RaNew = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.RaNew })));
+const RaBillPage = lazy(() => import('./pages/RaBill').then((m) => ({ default: m.RaBillPage })));
+/** An old address that now lives elsewhere, with its id carried over. */
+const ToRa = ({ to }) => { const p = useParams(); return <Navigate to={to(p)} replace />; };
 const Invoices = lazy(() => import('./pages/procure/Invoices'));
 const InvoiceView = lazy(() => import('./pages/procure/Invoices').then((m) => ({ default: m.InvoiceView })));
 const ApprovalPage = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.ApprovalPage })));
@@ -48,9 +53,7 @@ const MgmtConsol = lazy(() => import('./pages/mgmt/Consol'));
 const BillHome = lazy(() => import('./pages/billing/BillHome'));
 const BillProjects = lazy(() => import('./pages/billing/BillProjects'));
 const BillProject = lazy(() => import('./pages/billing/BillProjects').then((m) => ({ default: m.BillProject })));
-const BillSheet = lazy(() => import('./pages/billing/BillSheet'));
 const RaBills = lazy(() => import('./pages/billing/Bills'));
-const RaBill = lazy(() => import('./pages/billing/Bills').then((m) => ({ default: m.Bill })));
 const Sites = lazy(() => import('./pages/planning/Sites'));
 const NewSite = lazy(() => import('./pages/planning/NewSite'));
 const SiteDetail = lazy(() => import('./pages/planning/SiteDetail'));
@@ -189,12 +192,14 @@ export const SECTIONS = [
       { to: '/site/expenses', icon: 'wallet', label: 'Expenses', badge: 'expensesSentBack', tone: 'y', badgeSays: 'sent back to the site' },
       { to: '/site/transfers', icon: 'swap', label: 'Site transfers' },
       { to: '/site/audit', icon: 'check', label: 'Stock audit' },
+      { to: '/site/bills', icon: 'receipt', label: 'RA bills' },
       // reached from Site stock, Send to another site and Home, not the menu (design: MENUS.SITE)
       { to: '/site/issue', icon: 'send', label: 'Issue material', hidden: true, up: '/site/stock' },
       { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
       { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true, up: '/site/stock' },
       { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true, up: '/site/transfers' },
       { to: '/recons/', label: 'Stock audit', hidden: true, up: '/site/audit' },
+      { to: '/rabills/', label: 'RA bill', hidden: true, up: '/site/bills' },
       // an order delivering straight to the site, opened from its PRN
       { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/indents' },
     ],
@@ -262,6 +267,7 @@ export const SECTIONS = [
       { to: '/billing/projects', label: 'Billing overview', hidden: true, up: '/billing' },
       { to: '/billing/sheet', label: 'Bill sheet', hidden: true, up: '/billing' },
       { to: '/recons/', label: 'Stock audit', hidden: true, up: '/billing/recons' },
+      { to: '/rabills/', label: 'RA bill', hidden: true, up: '/billing/bills' },
     ],
   },
   {
@@ -404,7 +410,7 @@ export function menuFor(access) {
 // it is handed a link to (a PRN on a store's list, a challan on a bill, a GRN in a
 // report, anything waiting on it or received by it); the server still keeps a site's
 // PRNs to that site, and the page offers only the actions the login may take.
-const DOC = /^\/(indents|grns|challans|purchase-orders|site\/transfers|recons)\/\d+$/;
+const DOC = /^\/(indents|grns|challans|purchase-orders|site\/transfers|recons|rabills)\/\d+$/;
 // these carry rates and values, so a site login (quantities only) does not open them
 const MONEY_DOC = /^\/(comparisons|store\/losses)\/\d+$/;
 
@@ -967,6 +973,9 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing/recons/new" element={<ReconNew />} />
                 <Route path="/recons/:id" element={<ReconPage />} />
                 <Route path="/site/audit" element={<SiteAudit />} />
+                <Route path="/site/bills" element={<SiteBills />} />
+                <Route path="/rabills/site/:siteId" element={<RaNew />} />
+                <Route path="/rabills/:id" element={<RaBillPage />} />
                 <Route path="/invoices/view" element={<InvoiceView />} />
                 <Route path="/sites" element={<Sites />} />
                 <Route path="/sites/new" element={<NewSite />} />
@@ -1017,9 +1026,9 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing/home" element={<BillHome />} />
                 <Route path="/billing" element={<BillProjects />} />
                 <Route path="/billing/projects/:siteId" element={<BillProject />} />
-                <Route path="/billing/sheet/:siteId" element={<BillSheet />} />
+                <Route path="/billing/sheet/:siteId" element={<ToRa to={(p) => `/rabills/site/${p.siteId}`} />} />
                 <Route path="/billing/bills" element={<RaBills />} />
-                <Route path="/billing/bills/:id" element={<RaBill />} />
+                <Route path="/billing/bills/:id" element={<ToRa to={(p) => `/rabills/${p.id}`} />} />
                 <Route path="/billing/site/:siteId" element={<Navigate to="/billing" replace />} />
                 <Route path="/report-center" element={<ReportCenter />} />
                 <Route path="/report-center/trends" element={<Trends />} />

@@ -106,7 +106,8 @@ describe('logins', () => {
 
     const me = (await call('/auth/me', { token: T.gm })).body.access;
     assert.equal(me.overseer, true);
-    assert.ok(me.writes.filter(([, ok]) => ok).every(([w]) => /decide/.test(w)), 'a GM writes only approvals');
+    // signatures only — and, on an RA bill they are approving, their own quantity and a send-back
+    assert.ok(me.writes.filter(([, ok]) => ok).every(([w]) => /decide|rabills/.test(w)), 'a GM writes only approvals');
   });
 
   test('a site login sees its own sites and raises nothing elsewhere', async (t) => {

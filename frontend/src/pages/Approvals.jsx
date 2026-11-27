@@ -117,6 +117,7 @@ export function ApprovalPage() {
   const from = loc.state?.from || '/approvals';
   // a stock audit is signed item by item on its own page
   if (type === 'RECON') return <Navigate to={`/recons/${id}`} replace state={{ from }} />;
+  if (type === 'BILL') return <Navigate to={`/rabills/${id}`} replace state={{ from }} />;
   const back = { to: from, label: from.startsWith('/approvals') ? 'Approvals' : 'Back' };
   return (
     <ApprovalSheet page back={back} k={`${type}:${id}`} onClose={() => nav(from)}

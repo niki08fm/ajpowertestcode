@@ -32,7 +32,7 @@ const TABLES = [
   'comparison_indents', 'comparisons',
   'supplier_makes', 'suppliers',
   // billing
-  'bill_lines', 'bills',
+  'bill_event_lines', 'bill_events', 'bill_step_qty', 'bill_lines', 'bills',
   // transfer between sites, sourced by the store
   'tr_events', 'transfer_request_lines', 'transfer_requests',
   // site

@@ -8,6 +8,27 @@
 
 ## Billing Department
 
+### RA bills prepared by the site (Nov 2026 — supersedes the bill sheet below)
+
+`/rabills` (`modules/rabills.routes.js`, screens `pages/RaBill.jsx`):
+
+```
+SITE ──send──▶ BILLING ──approve──▶ GM ──approve──▶ MANAGEMENT ──approve──▶ RAISED
+     ◀─back───          ◀──back───     ◀──back────
+```
+
+- The site team (Site, PM) prepares the next RA bill; Billing may also start one (it then skips the site step).
+- Sheet columns, per WO line: Indented · On the way · **Received** · Previous RA · Billed till date · Left to bill · each step's own qty · Bill now.
+- **Received** = complete sets the site's material makes (`lib/lineFill.js`): billed quantities keep their
+  material first; the rest is shared by a linear programme for the most billing value, in complete sets,
+  capped at what each line indented; whole units for countable UOMs. Every leftover item is still allotted
+  (best fit → top to bottom → first line using it) and shown as "Next one waiting for …".
+- **Left to bill** = received − billed till date (no material behind a line: contract − billed). Bill now
+  defaults to it. No ceiling: past received / contract is flagged, never refused.
+- Each step's quantity is kept (`bill_step_qty`); every change (from → to), send-back (note ≥ 5 chars) and
+  approval is history (`bill_events`, `bill_event_lines`). Send-back is one step back; Management → GM uses
+  `approvals.stepBack`. Site logins see no money.
+
 ### Status: ✅ Fully built and working
 
 ---

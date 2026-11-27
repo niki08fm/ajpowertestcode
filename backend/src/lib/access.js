@@ -111,12 +111,19 @@ const WRITES = [
   // procurement
   [/^\/(procurement|procure|comparisons|purchase-orders|suppliers)(\/|$)/, [ROLES.PROCUREMENT]],
 
+  // RA bills: the site team prepares and sends; Billing, the GM and Management check, change, approve or send back
+  [/^\/rabills$/, [ROLES.SITE, ROLES.PM, ROLES.BILLING]],
+  [/^\/rabills\/\d+\/send$/, [ROLES.SITE, ROLES.PM]],
+  [/^\/rabills\/\d+\/(approve|back)$/, [ROLES.BILLING, ROLES.GM, ROLES.MANAGEMENT]],
+  [/^\/rabills\/\d+\/lines$/, [ROLES.SITE, ROLES.PM, ROLES.BILLING, ROLES.GM, ROLES.MANAGEMENT]],
+  [/^\/rabills\/\d+$/, [ROLES.SITE, ROLES.PM, ROLES.BILLING]],
+
   // billing
   [/^\/bills(\/|$)/, [ROLES.BILLING]],
 ];
 
 /** What a Site login that only keeps a store may not write (design/prototype: mustRole without KEEPER). */
-const KEEPER_NOT = [/^\/indents(\/|$)/, /^\/expenses(\/|$)/, /^\/transfers\/site\/\d+\/reorder$/, /^\/transfers\/ask$/];
+const KEEPER_NOT = [/^\/rabills(\/|$)/, /^\/indents(\/|$)/, /^\/expenses(\/|$)/, /^\/transfers\/site\/\d+\/reorder$/, /^\/transfers\/ask$/];
 
 /** Reads closed to everyone but the roles named. */
 const READS = [
@@ -193,6 +200,7 @@ const PATH_SITES = [
   /^\/transfers\/site\/(\d+)\//,
   /^\/work-orders\/site\/(\d+)$/,
   /^\/bills\/sheet\/(\d+)$/,
+  /^\/rabills\/sheet\/(\d+)$/,
 ];
 
 function namedSites(req) {

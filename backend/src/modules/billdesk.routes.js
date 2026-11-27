@@ -42,13 +42,15 @@ async function billsOf(siteIds) {
   if (!siteIds.length) return [];
   const rows = await many(
     `SELECT v.bill_id AS id, v.doc_no, v.ra_no, v.site_id, v.site_name, v.client_name, v.status, v.bill_date, v.created_at,
-            v.raised_at, v.bill_value AS value, ac.status AS chain, ac.level, ac.levels, ac.waiting_since,
+            v.raised_at, v.bill_value AS value, ac.status AS chain, ac.level, ac.levels, ac.waiting_since, bb.desk, bb.prepared_by,
             (SELECT e.note FROM approval_chain_events e WHERE e.chain_id = ac.id AND e.action = 'RETURNED' ORDER BY e.id DESC LIMIT 1) AS return_note
-       FROM v_bill_status v LEFT JOIN approval_chains ac ON ac.doc_type = 'BILL' AND ac.doc_id = v.bill_id
+       FROM v_bill_status v JOIN bills bb ON bb.id = v.bill_id LEFT JOIN approval_chains ac ON ac.doc_type = 'BILL' AND ac.doc_id = v.bill_id
       WHERE v.site_id IN (?) AND v.status <> 'CANCELLED' ORDER BY v.ra_no DESC`, [siteIds]);
   const out = [];
   for (const b of rows) {
-    const status = b.status === 'DRAFT' && b.chain === 'RETURNED' ? 'RETURNED' : b.status;
+    // a draft is with the site (preparing), sent back by the GM, from the site to check, or Billing's own
+    const status = b.status !== 'DRAFT' ? b.status : b.desk === 'SITE' ? 'AT_SITE' : b.chain === 'RETURNED' ? 'RETURNED'
+      : b.prepared_by ? 'TO_REVIEW' : 'DRAFT';
     let who = [];
     if (status === 'SUBMITTED') who = (await chain.trail('BILL', b.id))?.waitingOnNames || [];
     out.push({ id: b.id, docNo: b.doc_no, ra: b.ra_no, siteId: b.site_id, site: b.site_name, client: b.client_name, status,
@@ -60,11 +62,13 @@ async function billsOf(siteIds) {
 
 /** Where a project's next RA bill stands (design/prototype: billState). */
 function stateOf(bills) {
-  const open = bills.find((b) => ['DRAFT', 'RETURNED', 'SUBMITTED'].includes(b.status)) || null;
+  const open = bills.find((b) => ['DRAFT', 'RETURNED', 'SUBMITTED', 'AT_SITE', 'TO_REVIEW'].includes(b.status)) || null;
   const next = bills.reduce((m, b) => Math.max(m, Number(b.ra)), 0) + 1;
   const short = (b) => `RA-${b.ra}`;
   if (!open) return { k: 'ready', label: `Ready for RA-${next}`, tone: 'neutral', act: `Raise RA-${next}`, next };
   if (open.status === 'SUBMITTED') return { k: 'pending', label: `${short(open)} with approval`, tone: 'info', bill: open, act: null, next };
+  if (open.status === 'AT_SITE') return { k: 'pending', label: `${short(open)} being prepared at the site`, tone: 'neutral', bill: open, act: null, next };
+  if (open.status === 'TO_REVIEW') return { k: 'review', label: `${short(open)} from the site · to check`, tone: 'attention', bill: open, act: `Check ${short(open)}`, next: open.ra };
   return { k: open.status === 'RETURNED' ? 'returned' : 'draft', label: `${short(open)}${open.status === 'RETURNED' ? ' sent back' : ' draft'}`,
     tone: open.status === 'RETURNED' ? 'stopped' : 'attention', bill: open, act: `${open.status === 'RETURNED' ? 'Fix' : 'Continue'} ${short(open)}`, next: open.ra };
 }

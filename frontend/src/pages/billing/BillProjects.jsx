@@ -74,7 +74,7 @@ export function BillProject() {
       {head0(x.name)}
       <div className="page-body">
         <div className="bl-head"><KV items={[['Client', x.client || '—'], ['Work order', x.woNo || '—'], ['GM', x.gm || '—'], ['Site', x.location || '—']]} />{act}</div>
-        {st.k === 'pending' ? <Banner tone="info" act={<Btn kind="sm" onClick={() => nav(`/billing/bills/${st.bill.id}`)}>Open it</Btn>}><b>{st.bill.docNo}</b>{` is with ${(st.bill.who || []).join(' or ') || 'its approvers'}. The next bill can be raised once it is approved or sent back.`}</Banner> : null}
+        {st.k === 'pending' ? <Banner tone="info" act={<Btn kind="sm" onClick={() => nav(`/billing/bills/${st.bill.id}`)}>Open it</Btn>}><b>{st.bill.docNo}</b>{st.bill.status === 'AT_SITE' ? ' is being prepared at the site. It comes to Billing when the site sends it.' : ` is with ${(st.bill.who || []).join(' or ') || 'its approvers'}. The next bill can be raised once it is approved or sent back.`}</Banner> : null}
         <Tiles items={[{ label: 'Contract', value: M(x.contract), sub: `${x.woLines} work-order lines` }, { label: 'Indented till date', value: M(x.indVal), sub: `${x.indPct}% of the contract` },
           { label: 'Billed till date', value: M(x.billed), sub: `${pct(x.billed, x.contract)}% · ${x.raisedCount}${x.raisedCount === 1 ? ' bill raised' : ' bills raised'}` },
           { label: 'Left to bill', value: M(x.billable), sub: x.inBill ? `${M(x.inBill)} more is in an open bill` : 'indented, not billed yet', tone: 'attention' }]} />

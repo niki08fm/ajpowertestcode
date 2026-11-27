@@ -43,6 +43,7 @@ router.use('/desk',        require('../modules/desk.routes'));
 router.use('/grns',        require('../modules/grn.routes'));
 router.use('/invoices',    require('../modules/invoices.routes'));
 router.use('/recons',      require('../modules/recons.routes'));
+router.use('/rabills',     require('../modules/rabills.routes'));
 router.use('/site-store',  require('../modules/sitestore.routes'));
 router.use('/consumption', require('../modules/consumption.routes'));
 router.use('/tracking',    require('../modules/tracking.routes'));

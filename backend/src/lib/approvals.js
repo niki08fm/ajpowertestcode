@@ -313,8 +313,28 @@ async function trail(docType, docId, userId) {
   };
 }
 
+/**
+ * Send back one step (the RA bill, 28 Nov 2026): at level 2 the chain
+ * goes back to level 1 — Management to the GM — with level 1's
+ * signature cleared, since it is the GM's to look at again. At level 1
+ * it is an ordinary send-back (decide RETURNED), to whoever raised it.
+ */
+async function stepBack(conn, { docType, docId, userId, note }) {
+  const chain = await chainOf(docType, docId);
+  if (!chain || chain.status !== 'PENDING') throw conflict('This document is not waiting for approval');
+  if (!(await canSign(chain, userId))) throw conflict('This is not yours to send back at this level');
+  if (Number(chain.level) < 2) return decide(conn, { docType, docId, action: 'RETURNED', userId, note });
+  await run(
+    `UPDATE approval_chains SET level = 1, level1_by = NULL, level1_at = NULL, waiting_since = NOW() WHERE id = ?`,
+    [chain.id], conn);
+  await run(
+    `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
+     VALUES (?, 2, 'RETURNED', ?, ?)`, [chain.id, userId || null, note || null], conn);
+  return { done: false, returned: false, back: true, level: 2, levels: Number(chain.levels) };
+}
+
 /** Has this document cleared both levels? */
 const isApproved = async (docType, docId) =>
   (await chainOf(docType, docId))?.status === 'APPROVED';
 
-module.exports = { TYPES, LEVELS, open, decide, chainOf, canSign, approvers, trail, isApproved };
+module.exports = { TYPES, LEVELS, open, decide, stepBack, chainOf, canSign, approvers, trail, isApproved };
