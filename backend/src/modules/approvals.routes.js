@@ -160,7 +160,7 @@ const CHAINED = {
 };
 
 // Decided outside the Management chain's own table: the expense claim
-// (two levels, the GM then Management, kept on the claim itself) and the
+// (three desks, the GM, Accounts, then Management, kept on the claim itself) and the
 // transfer request (once, by the other site).
 const SINGLE = {
   EXPENSE: `
@@ -171,7 +171,7 @@ const SINGLE = {
            e.claimed_amount AS amount,
            CONCAT(COALESCE(c.name, 'Expense'), ' · ', LEFT(e.description, 60)) AS summary,
            0 AS flags,
-           s.gm_user_id AS approver_id, e.level AS level, 2 AS levels, e.level1_by AS level1_by
+           s.gm_user_id AS approver_id, e.level AS level, 3 AS levels, e.level1_by AS level1_by
       FROM site_expenses e
       JOIN sites s     ON s.id = e.site_id
       JOIN branches br ON br.id = e.branch_id
@@ -277,6 +277,12 @@ function mine(row, me) {
     if (level === 2) return Number(row.approver_id) === Number(me.id) || me.department === 'Management';
     return me.department === 'Management';
   }
+  // an expense claim: the site's GM, then Accounts, then Management
+  if (row.type === 'EXPENSE') {
+    if (level === 1) return row.approver_id ? Number(row.approver_id) === Number(me.id) : me.department === 'Management';
+    if (level === 2) return me.department === 'Accounts';
+    return me.department === 'Management';
+  }
   if (row.type === 'DAMAGE') {
     return level === 1 ? me.department === 'Procurement'
       : me.department === 'Management' && Number(row.level1_by || 0) !== Number(me.id);
@@ -311,8 +317,7 @@ const shape = (r) => {
     // rather than leaving somebody to wonder who else has seen it
     level,
     levels,
-    stage: levels < 2 ? null
-      : level === 1 ? 'Level 1 of 2' : 'Level 2 of 2',
+    stage: levels < 2 ? null : `Level ${level} of ${levels}`,
     signedFirstBy: r.level1_by ? Number(r.level1_by) : null,
   };
 };
@@ -338,6 +343,7 @@ function withWhom(r, users) {
   }
   if (r.type === 'SITE_TRANSFER') return { role: 'Procurement', who: users.filter((u) => u.department === 'Procurement').map((u) => u.name) };
   if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
+  if (r.type === 'EXPENSE' && level === 2) return { role: 'Accounts', who: users.filter((u) => u.department === 'Accounts').map((u) => u.name) };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
   if (r.type === 'PRN' && Number(r.levels) === 1) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
   if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
@@ -442,11 +448,12 @@ router.get('/decided',
 
     const single = await many(
       `SELECT * FROM (
-         SELECT 'EXPENSE' AS type, x.id, x.doc_no, s.name AS site_name, s.branch_id, e.action, e.note,
-                1 AS level, 1 AS levels, e.amount, e.created_at
+         SELECT 'EXPENSE' AS type, x.id, x.doc_no, s.name AS site_name, s.branch_id,
+                IF(e.action LIKE 'LEVEL_', 'APPROVED', e.action) AS action, e.note,
+                IF(e.action LIKE 'LEVEL_', CAST(RIGHT(e.action, 1) AS UNSIGNED), 3) AS level, 3 AS levels, e.amount, e.created_at
            FROM site_expense_events e JOIN site_expenses x ON x.id = e.expense_id
            JOIN sites s ON s.id = x.site_id
-          WHERE e.user_id = ? AND e.action IN ('APPROVED','REJECTED','RETURNED','PARTIAL')
+          WHERE e.user_id = ? AND e.action IN ('APPROVED','REJECTED','RETURNED','PARTIAL','LEVEL1','LEVEL2')
             AND e.created_at >= NOW() - INTERVAL ? DAY
          UNION ALL
          SELECT 'TRANSFER', r.id, r.doc_no, f.name, f.branch_id, e.action, e.note,

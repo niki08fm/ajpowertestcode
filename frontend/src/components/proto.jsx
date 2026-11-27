@@ -192,8 +192,8 @@ export const Inp = ({ id, value, onChange, placeholder, num, type = 'text', labe
     inputMode={num ? 'decimal' : undefined} aria-label={label} min={min} max={max} onChange={(e) => onChange(e.target.value)}
     style={w ? { width: w } : undefined} />
 );
-export const Area = ({ id, value, onChange, label }) => (
-  <textarea id={id} className="inp" rows="3" value={value || ''} aria-label={label} onChange={(e) => onChange(e.target.value)} />
+export const Area = ({ id, value, onChange, label, placeholder }) => (
+  <textarea id={id} className="inp" rows="3" value={value || ''} aria-label={label} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
 );
 export const Sel = ({ id, value, onChange, options, blank, label, disabled }) => (
   <select id={id} className="inp" value={value == null ? '' : value} aria-label={label} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
@@ -444,19 +444,20 @@ export function Bars({ legend, rows }) {
 
 /** The signatures on a document, level by level (design/prototype: UI.ChainView). trail: lib/approvals trail() */
 export function ChainView({ trail, steps: given, none }) {
-  const D2 = (d) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
+  // a moment (with its time) is read in the browser's own day; a bare date as it is
+  const D2 = (d) => (d ? (/T\d{2}:/.test(String(d)) || d instanceof Date ? new Date(d) : new Date(`${String(d).slice(0, 10)}T00:00:00`)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
   const waited = (d) => { if (!d) return ''; const n = Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / 864e5)); return n === 0 ? 'today' : n === 1 ? '1 day' : `${n} days`; };
   const steps = given || trail?.steps;
   if (!steps) return <p className="muted">{none || 'Not sent for approval yet.'}</p>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       {steps.map((s) => {
-        const state = s.state === 'APPROVED' ? `Signed${s.at ? ` ${D2(s.at)}` : ''}` : s.state === 'RETURNED' ? 'Sent back'
+        const state = s.state === 'APPROVED' ? `Signed${s.at ? ` ${D2(s.at)}` : ''}` : s.state === 'RETURNED' ? 'Sent back' : s.state === 'REJECTED' ? 'Rejected'
           : s.state === 'WAITING' ? `Waiting · ${waited(trail?.waitingSince)}` : trail?.status === 'APPROVED' ? 'Signed' : 'After that';
         return (
           <div key={s.level} className="chain"><span className="lvn">{s.level}</span>
             <span><b>{s.role}</b><small className="muted" style={{ display: 'block' }}>{s.by || (s.who || []).join(' or ') || 'Nobody active can sign'}</small></span>
-            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' ? 'stopped' : s.state === 'WAITING' ? 'info' : 'neutral'}>{state}</Tag></div>
+            <Tag tone={s.state === 'APPROVED' ? 'done' : s.state === 'RETURNED' || s.state === 'REJECTED' ? 'stopped' : s.state === 'WAITING' ? 'info' : 'neutral'}>{state}</Tag></div>
         );
       })}
       {(trail?.events || []).length ? (

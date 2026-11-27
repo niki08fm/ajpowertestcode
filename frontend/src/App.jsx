@@ -397,6 +397,11 @@ export function menuFor(access) {
         ...screens.slice(at),
         { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true, up: '/approvals' }];
     }
+    // Accounts checks the site expense claims between the GM and Management
+    if (access?.role === 'Accounts' && sec.id === 'accounts') {
+      screens = [{ to: '/approvals', icon: 'inbox', label: 'Expense approvals', head: true, end: true, badge: 'approvals', badgeSays: 'waiting for your decision' },
+        ...screens, { to: '/approvals/decided', icon: 'check', label: 'Decided by me', hidden: true, up: '/approvals' }];
+    }
     if (access?.role === 'Project Manager' && sec.id === 'site') {
       const at = screens.findIndex((x) => x.to === '/site/home') + 1;
       screens = [...screens.slice(0, at),

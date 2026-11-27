@@ -63,6 +63,9 @@ const WRITES = [
   [/^\/auth\//, ALL_ROLES],
   // signatures — a PRN is also its project manager's to sign
   [/^\/indents\/\d+\/decide$/, [...OVERSEERS, ROLES.PM]],
+  // an expense claim passes the GM, then Accounts, then Management; anyone on the way may comment
+  [/^\/expenses\/\d+\/decide$/, [...OVERSEERS, ROLES.ACCOUNTS]],
+  [/^\/expenses\/\d+\/comment$/, [...OVERSEERS, ROLES.ACCOUNTS, ROLES.SITE, ROLES.PM]],
   [/^\/(boq|indents|purchase-orders|bills|expenses)\/\d+\/decide$/, OVERSEERS],
   [/^\/comparisons\/\d+\/decide-approval$/, OVERSEERS],
   // logins

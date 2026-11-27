@@ -155,37 +155,56 @@ async function sheet(type, id, user) {
       rows: ls.map((l) => { const f = flag(l); return { d: `${l.ln}. ${l.desc}`, u: `${l.unit} · ${inr(l.rate)} a ${l.unit}${f ? ` · ${Q(f.by)} past the ${f.k}` : ''}`, i: Q(l.ind), pv: l.prev ? Q(l.prev) : '—', t: Q(l.till), q: Q(l.cur), qTone: f ? (f.k === 'contract' ? 'bad' : 'warn') : '', a: inr(l.cur * l.rate), _key: l.woLineId }; }) });
     out.open = `/billing/bills/${id}`;
   } else if (type === 'EXPENSE') {
-    const e = await one(`SELECT v.*, s.gm_user_id, gu.name AS gm, x.level, x.level1_amount, x.level1_note, x.level1_at, l1.name AS level1_by_name
+    const e = await one(`SELECT v.*, s.gm_user_id, gu.name AS gm, x.level, x.level1_amount, x.level1_note, x.level1_at, l1.name AS level1_by_name,
+                                x.level2_amount, x.level2_note, x.level2_at, l2.name AS level2_by_name
                            FROM v_site_expense v JOIN site_expenses x ON x.id = v.expense_id JOIN sites s ON s.id = v.site_id
-                           LEFT JOIN users gu ON gu.id = s.gm_user_id LEFT JOIN users l1 ON l1.id = x.level1_by WHERE v.expense_id = ?`, [id]);
+                           LEFT JOIN users gu ON gu.id = s.gm_user_id LEFT JOIN users l1 ON l1.id = x.level1_by
+                           LEFT JOIN users l2 ON l2.id = x.level2_by WHERE v.expense_id = ?`, [id]);
     if (!e) throw notFound('No such claim');
     out.docNo = e.doc_no; siteName = e.site_name;
-    out.kv = [['Project', e.site_name], ['Claimed by', e.raised_by_name || '—', iso(e.spent_on)], ['Category', e.category], ['Amount', inr(e.claimed_amount)]];
+    out.kv = [['Project', e.site_name], ['Claimed by', e.raised_by_name || '—', iso(e.spent_on)], ['Category', e.category], ['Claimed', inr(e.claimed_amount)]];
     if (e.paid_to) out.kv.push(['Paid to', e.paid_to]);
     if (e.bill_no) out.kv.push(['Bill number', e.bill_no]);
     out.text = e.description;
     out.photos = await many(`SELECT name, mime AS type, data AS src, added_on AS at FROM site_expense_photos WHERE expense_id = ? ORDER BY sort_no, id`, [id]);
-    // level 1 is the site's GM, level 2 is Management; a Management person may decide at either
+    // three desks: the site's GM, Accounts, then Management. A Management person may decide at any of them, and settles it there.
     pending = e.status === 'SUBMITTED';
     const lv = Number(e.level || 1);
-    const mgmt = await many(`SELECT name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`);
-    can = pending && (user?.department === 'Management' || (lv === 1 && Number(e.gm_user_id) === me));
-    waiting = !pending ? [] : lv === 1 && e.gm_user_id ? [e.gm || 'the GM'] : mgmt.map((u) => u.name);
-    out.level = lv; out.levels = 2;
+    const [mgmt, acc] = await Promise.all([
+      many(`SELECT name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`),
+      many(`SELECT name FROM users WHERE department = 'Accounts' AND is_active = 1 ORDER BY id`)]);
+    const isMgmt = user?.department === 'Management';
+    can = pending && (isMgmt || (lv === 1 && Number(e.gm_user_id) === me) || (lv === 2 && user?.department === 'Accounts'));
+    waiting = !pending ? [] : lv === 1 ? [e.gm || 'the GM'] : lv === 2 ? acc.map((u) => u.name) : mgmt.map((u) => u.name);
+    out.level = lv; out.levels = 3;
+    out.skips = can && isMgmt && lv < 3 ? (lv === 1 ? 'the GM and Accounts' : 'Accounts') : null;
+    out.next = lv === 1 ? 'Accounts' : lv === 2 ? 'Management' : null;
+    const fin = e.status === 'APPROVED' || e.status === 'REJECTED';
+    const stepState = (n) => (lv > n || (e.status === 'APPROVED' && n <= 3) ? 'APPROVED' : pending && lv === n ? 'WAITING'
+      : !pending && lv === n && !fin ? e.status : e.status === 'REJECTED' && lv === n ? 'REJECTED' : 'NOT_YET');
     out.chainSteps = [
-      { level: 1, role: 'General Manager', by: e.level1_by_name || e.gm || 'Management',
-        state: lv > 1 || e.status === 'APPROVED' ? 'APPROVED' : pending ? 'WAITING' : e.status, at: e.level1_at },
-      { level: 2, role: 'Management', by: e.status === 'APPROVED' ? (e.decided_by_name || 'Management') : mgmt.map((u) => u.name).join(' or '),
-        state: e.status === 'APPROVED' ? 'APPROVED' : pending && lv === 2 ? 'WAITING' : 'NOT_YET', at: e.status === 'APPROVED' ? e.decided_at : null },
+      { level: 1, role: 'General Manager', by: e.level1_by_name || e.gm || 'the GM', state: e.level1_at ? 'APPROVED' : stepState(1), at: e.level1_at },
+      { level: 2, role: 'Accounts', by: e.level2_by_name || acc.map((u) => u.name).join(' or ') || 'Accounts', state: e.level2_at ? 'APPROVED' : stepState(2), at: e.level2_at },
+      { level: 3, role: 'Management', by: fin ? (e.decided_by_name || 'Management') : mgmt.map((u) => u.name).join(' or '),
+        state: e.status === 'APPROVED' ? 'APPROVED' : e.status === 'REJECTED' && lv === 3 ? 'REJECTED' : pending && lv === 3 ? 'WAITING' : 'NOT_YET', at: fin ? e.decided_at : null },
     ];
-    out.trail = { waitingSince: lv === 2 ? e.level1_at : e.submitted_at, status: e.status };
-    if (e.level1_amount != null) {
-      out.kv.push(['Allowed by the GM', inr(e.level1_amount), e.level1_note || (N(e.level1_amount) < N(e.claimed_amount) ? 'cut at level 1' : 'in full')]);
-      // Management starts from what the GM allowed
-      out.allowed = N(e.level1_amount);
-      out.allowedNote = e.level1_note || null;
-    }
+    out.trail = { waitingSince: lv === 3 ? (e.level2_at || e.level1_at) : lv === 2 ? (e.level1_at || e.submitted_at) : e.submitted_at, status: e.status };
+    // every figure on the way, so the next desk starts from the last one allowed
+    out.steps = [
+      { k: 'claimed', label: 'Claimed by the site', amount: N(e.claimed_amount), by: e.raised_by_name || null },
+      e.level1_amount != null ? { k: 'gm', label: 'Allowed by the GM', amount: N(e.level1_amount), by: e.level1_by_name, note: e.level1_note, at: e.level1_at } : null,
+      e.level2_amount != null ? { k: 'acc', label: 'Allowed by Accounts', amount: N(e.level2_amount), by: e.level2_by_name, note: e.level2_note, at: e.level2_at } : null,
+      e.approved_amount != null ? { k: 'final', label: e.status === 'REJECTED' ? 'Refused' : 'Approved by Management', amount: N(e.approved_amount), by: e.decided_by_name, note: e.decision_note, at: e.decided_at } : null,
+    ].filter(Boolean);
+    const last = e.level2_amount ?? e.level1_amount;
+    if (last != null) { out.allowed = N(last); out.allowedNote = e.level2_note || e.level1_note || null; }
     out.amount = N(e.claimed_amount);
+    out.incoming = last != null ? N(last) : N(e.claimed_amount);
+    out.history = (await many(
+      `SELECT ev.id, ev.action, ev.amount, ev.note, ev.created_at AS at, u.name AS by_name, u.department AS dept
+         FROM site_expense_events ev LEFT JOIN users u ON u.id = ev.user_id WHERE ev.expense_id = ? ORDER BY ev.id`, [id]))
+      .map((h) => ({ ...h, amount: h.amount == null ? null : N(h.amount) }));
+    out.canComment = !!user && e.status !== 'DRAFT';
     out.open = '/site/expenses';
   } else if (type === 'DAMAGE') {
     const n = await one(`SELECT n.*, s.name AS store, u.name AS by_name FROM stock_loss_notes n JOIN sites s ON s.id = n.store_id LEFT JOIN users u ON u.id = n.reported_by WHERE n.id = ?`, [id]);
@@ -250,7 +269,7 @@ async function sheet(type, id, user) {
     throw notFound('No such kind of document');
   }
 
-  out.sub = `${siteName}${type === 'DAMAGE' || type === 'EXPENSE' ? ' · level ' + out.level + ' of 2' : trail && Number(trail.levels) > 1 ? ` · level ${trail.level} of ${trail.levels}` : ' · one signature'}`;
+  out.sub = `${siteName}${type === 'DAMAGE' || type === 'EXPENSE' ? ' · level ' + out.level + ' of ' + (out.levels || 2) : trail && Number(trail.levels) > 1 ? ` · level ${trail.level} of ${trail.levels}` : ' · one signature'}`;
   out.trail = trail || out.trail || null;
   out.can = can;
   // a Management person at level 1 of two may sign both at once; once done, the sheet says one person signed

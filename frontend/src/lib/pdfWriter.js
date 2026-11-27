@@ -128,11 +128,15 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
     var heads = cols.map(fitHead);
     var head = function () {
       var nl = Math.max.apply(null, heads.map(function (h) { return h.ls.length; })), hh = rh + 1 + (nl - 1) * (hs * 1.25);
-      d.rect(x0, y - 12, tw, hh, o.headFill || TINT);
-      d.line(x0, y - 12, x0 + tw, y - 12, INK, 1.1);
-      d.line(x0, y - 12 + hh, x0 + tw, y - 12 + hh, INK, 0.5);
+      // o.headFill + o.headColor: a filled heading (the purchase order's navy band, white letters)
+      if (o.headColor) d.rrect(x0, y - 12, tw, hh, { fill: o.headFill || INK, r: 2.5 });
+      else {
+        d.rect(x0, y - 12, tw, hh, o.headFill || TINT);
+        d.line(x0, y - 12, x0 + tw, y - 12, INK, 1.1);
+        d.line(x0, y - 12 + hh, x0 + tw, y - 12 + hh, INK, 0.5);
+      }
       var x = x0;
-      cols.forEach(function (c, ci) { var h = heads[ci]; h.ls.forEach(function (t, k) { d.text(c.al === 'r' ? x + c.w - 6 : x + 6, y - 0.5 + k * (hs * 1.25), t, { size: h.z, bold: true, align: c.al === 'r' ? 'r' : '', color: INK, track: h.tr }); }); x += c.w; });
+      cols.forEach(function (c, ci) { var h = heads[ci]; h.ls.forEach(function (t, k) { d.text(c.al === 'r' ? x + c.w - 6 : x + 6, y - 0.5 + k * (hs * 1.25), t, { size: h.z, bold: true, align: c.al === 'r' ? 'r' : '', color: o.headColor || INK, track: h.tr }); }); x += c.w; });
       y += hh + 2;
     };
     if (o.title) {
@@ -153,7 +157,7 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
       var nl = Math.max.apply(null, cells.map(function (z) { return z.lines.length; })), hh = rh + (nl - 1) * lh;
       if (y + hh - rh > d.H - 70) { d.line(x0, y - 12, x0 + tw, y - 12, INK, 0.8); d.add(); y = o.top ? o.top(d) : 50; head(); }
       var tone = o.tone ? o.tone(ri) : null;
-      if (tone) d.rect(x0, y - 12, tw, hh, tone); else if (ri % 2) d.rect(x0, y - 12, tw, hh, '#fafbfc');
+      if (tone) d.rect(x0, y - 12, tw, hh, tone); else if (ri % 2) d.rect(x0, y - 12, tw, hh, o.zebra || '#fafbfc');
       var x = x0;
       cols.forEach(function (c, ci) {
         var z = cells[ci], cell = z.cell, t = z.t, al = c.al === 'r';
@@ -180,7 +184,7 @@ const G = typeof window !== 'undefined' ? { claude: window.claude } : {};
       var x = x0; cols.forEach(function (c, ci) { var t = o.total[ci]; if (t) d.text(c.al === 'r' ? x + c.w - 6 : x + 6, y, t, { size: sz, bold: true, align: c.al === 'r' ? 'r' : '' }); x += c.w; });
       y += rh;
     }
-    d.line(x0, y - 12, x0 + tw, y - 12, INK, 0.9);
+    d.line(x0, y - 12, x0 + tw, y - 12, o.rule || INK, 0.9);
     return y + 6;
   };
   /* status colours shared by the PDFs and the Excel files: [tint behind, ink] — the ink stays dark enough to read in grey */

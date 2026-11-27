@@ -160,53 +160,97 @@ describe('expenses and the cost report', () => {
     assert.equal(r.canDecide, false);
   });
 
-  /* --------------------------------------------- two levels: the GM, then Management */
-  test('the GM signs level 1, Management settles it, and it is a cost only then', async (t) => {
+  /* --------------------------------------------- three desks: the GM, Accounts, then Management */
+  test('the GM, then Accounts, then Management: each allows an amount, and it is a cost only at the end', async (t) => {
     if (!live) return t.skip('no database');
     const as = (id) => (path, opts = {}) => api(path, { ...opts, headers: { 'X-User-Id': String(id) } });
+    const [[acct]] = await pool.query(`SELECT id FROM users WHERE department = 'Accounts' AND is_active = 1 LIMIT 1`);
+    const ACC = acct.id;
     // a site whose GM is Imran (3), who is not Management
     const site = (await api('/sites', { method: 'POST', body: {
-      name: 'Two Level Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 3 } })).body.id;
+      name: 'Three Desk Site', branchId: 1, clientId: 1, headUserId: 2, keeperUserId: 3, gmUserId: 3 } })).body.id;
     const made = await api('/expenses', { method: 'POST', body: {
       photos: [PH], siteId: site, categoryId: S.cat, spentOn: '2026-10-09',
       description: 'Crane hire', amount: 5000, send: true } });
     const id = made.body.id;
+    assert.equal((await api(`/expenses/${id}`)).body.head.level, 1, 'starts with the GM');
 
-    // not the site engineer's to decide
-    const ravi = await as(2)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
-    assert.equal(ravi.status, 409);
+    // not the site engineer's, nor Accounts', while it is with the GM
+    assert.equal((await as(2)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
+    assert.equal((await as(ACC)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
 
-    // the GM cuts it to 4,000: on to Management, still not a cost
+    // the GM cuts it to 4,000, with a reason: on to Accounts, still not a cost
+    const noWhy = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000 } });
+    assert.equal(noWhy.status, 400);
     const l1 = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000, note: 'one day less' } });
     assert.equal(l1.status, 200, JSON.stringify(l1.body));
     assert.equal(l1.body.done, false);
     assert.equal(l1.body.level, 2);
+    assert.equal(l1.body.next, 'Accounts');
     let one = (await api(`/expenses/${id}`)).body.head;
     assert.equal(one.status, 'SUBMITTED');
-    assert.equal(one.level, 2);
     assert.equal(one.level1_amount, 4000);
-    assert.equal(one.approved_amount, null, 'nothing is approved until Management decides');
+    assert.equal(one.approved_amount, null);
     assert.equal(Number((await api(`/costs/expense?siteId=${site}`)).body.totals.expense), 0);
 
-    // the GM has signed and may not sign again; the sheet shows both levels
-    const again = await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
-    assert.equal(again.status, 409);
-    const sheet = (await as(6)(`/approvals/sheet/EXPENSE/${id}`)).body;
-    assert.equal(sheet.level, 2);
-    assert.equal(sheet.can, true, 'Management may decide it now');
-    assert.equal(sheet.allowed, 4000);
-    const inbox = (await as(6)('/approvals')).body.rows.find((x) => x.type === 'EXPENSE' && x.id === id);
-    assert.ok(inbox, 'on Management\'s desk');
+    // the GM has signed and may not sign again; it is on Accounts' desk, off the GM's
+    assert.equal((await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409);
+    assert.ok((await as(ACC)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id && x.level === 2 && x.levels === 3), 'on Accounts\' desk');
     assert.ok(!(await as(3)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'off the GM\'s');
+    const sheet = (await as(ACC)(`/approvals/sheet/EXPENSE/${id}`)).body;
+    assert.equal(sheet.can, true);
+    assert.equal(sheet.incoming, 4000, 'Accounts starts from what the GM allowed');
+    assert.equal(sheet.levels, 3);
+    assert.deepEqual(sheet.chainSteps.map((x) => x.role), ['General Manager', 'Accounts', 'Management']);
 
-    // Management settles it at what the GM allowed
-    const l2 = await as(6)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4000, note: 'as allowed by the GM' } });
+    // anyone on the way comments without deciding; the site answers
+    const c1 = await as(ACC)(`/expenses/${id}/comment`, { method: 'POST', body: { note: 'Which day was dropped? Send the log sheet.' } });
+    assert.equal(c1.status, 201);
+    assert.equal((await as(2)(`/expenses/${id}/comment`, { method: 'POST', body: { note: 'Log sheet attached, it ran 2 days.' } })).status, 201);
+    assert.equal((await api(`/expenses/${id}`)).body.head.level, 2, 'a comment decides nothing');
+
+    // Accounts raises it back to 4,500 — up to the claim is allowed, past it is not
+    assert.equal((await as(ACC)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 5200, note: 'x' } })).status, 400);
+    const l2 = await as(ACC)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED', amount: 4500, note: 'log sheet shows a half day more' } });
     assert.equal(l2.status, 200, JSON.stringify(l2.body));
-    assert.equal(l2.body.done, true);
+    assert.equal(l2.body.level, 3);
     one = (await api(`/expenses/${id}`)).body.head;
-    assert.equal(one.status, 'APPROVED');
-    assert.equal(Number(one.approved_amount), 4000);
-    assert.equal(Number((await api(`/costs/expense?siteId=${site}`)).body.totals.expense), 4000);
+    assert.equal(one.level2_amount, 4500);
+    assert.equal(one.approved_amount, null);
+    assert.ok((await as(6)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'on Management\'s desk');
+    assert.ok(!(await as(ACC)('/approvals')).body.rows.some((x) => x.type === 'EXPENSE' && x.id === id), 'off Accounts\'');
+    const accDecided = (await as(ACC)('/approvals/decided')).body.rows.find((x) => x.type === 'EXPENSE' && x.id === id);
+    assert.ok(accDecided && accDecided.level === 2 && accDecided.amount === 4500, 'in what Accounts has decided');
+
+    // Management settles at what Accounts allowed (no amount given: the figure it came with)
+    const l3 = await as(6)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(l3.status, 200, JSON.stringify(l3.body));
+    assert.equal(l3.body.done, true);
+    assert.equal(l3.body.outcome, 'PART_APPROVED');
+    one = (await api(`/expenses/${id}`)).body;
+    assert.equal(one.head.status, 'APPROVED');
+    assert.equal(Number(one.head.approved_amount), 4500);
+    assert.deepEqual(one.events.map((e) => e.action), ['SUBMITTED', 'LEVEL1', 'COMMENT', 'COMMENT', 'LEVEL2', 'APPROVED']);
+    assert.equal(Number((await api(`/costs/expense?siteId=${site}`)).body.totals.expense), 4500);
+  });
+
+  test('Accounts may refuse a claim; it then costs nothing', async (t) => {
+    if (!live) return t.skip('no database');
+    const as = (id) => (path, opts = {}) => api(path, { ...opts, headers: { 'X-User-Id': String(id) } });
+    const [[acct]] = await pool.query(`SELECT id FROM users WHERE department = 'Accounts' AND is_active = 1 LIMIT 1`);
+    const site = (await pool.query(`SELECT id FROM sites WHERE name = 'Three Desk Site'`))[0][0].id;
+    const made = await api('/expenses', { method: 'POST', body: {
+      photos: [PH], siteId: site, categoryId: S.cat, spentOn: '2026-10-09', description: 'Tea and snacks', amount: 600, send: true } });
+    const id = made.body.id;
+    assert.equal((await as(3)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 200);
+    assert.equal((await as(acct.id)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'REJECTED' } })).status, 400, 'a reason is needed');
+    const r = await as(acct.id)(`/expenses/${id}/decide`, { method: 'POST', body: { action: 'REJECTED', note: 'not a site expense' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.status, 'REJECTED');
+    assert.equal(Number(r.body.cost), 0);
+    const sheet = (await as(6)(`/approvals/sheet/EXPENSE/${id}`)).body;
+    assert.equal(sheet.chainSteps[1].state, 'REJECTED');
+    assert.equal(sheet.can, false);
   });
 
   /* --------------------------------------------- refused and sent back */

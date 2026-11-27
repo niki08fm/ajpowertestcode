@@ -7,6 +7,7 @@ import { Btn, Card, Banner, Chips, Tiles, KV, Field, Inp, Area, Sel } from '../.
 import DataTable from '../../components/DataTable';
 import { PhotoPick, PhotoStrip } from '../../components/Photos';
 import { D, M, todayIso } from '../../lib/fmt';
+import { Thread } from '../Approvals';
 
 const inr = (n) => `${Number(n) < 0 ? '−₹' : '₹'}${Math.round(Math.abs(Number(n) || 0)).toLocaleString('en-IN')}`;
 const N = (v) => Number(v) || 0;
@@ -15,18 +16,20 @@ const decided = (e) => e.approved_amount != null;
 /** Where a claim is, as the prototype says it (ERP.expState). */
 export function expState(e) {
   if (e.status === 'DRAFT') return ['Draft', 'neutral'];
-  // two levels: the site's GM signs first, Management second
-  if (e.status === 'SUBMITTED') return Number(e.level) === 2 ? ['With Management · level 2 of 2', 'info'] : [`With ${e.gm_name || 'the GM'} · level 1 of 2`, 'info'];
+  // three desks: the site's GM, Accounts, then Management
+  if (e.status === 'SUBMITTED') {
+    const lv = Number(e.level);
+    return lv >= 3 ? ['With Management · level 3 of 3', 'info'] : lv === 2 ? ['With Accounts · level 2 of 3', 'info'] : [`With ${e.gm_name || 'the GM'} · level 1 of 3`, 'info'];
+  }
   if (e.status === 'RETURNED') return ['Sent back', 'stopped'];
   if (e.status === 'REJECTED') return ['Refused', 'stopped'];
   return e.outcome === 'PART_APPROVED' ? ['Part approved', 'done'] : ['Approved', 'done'];
 }
-const ACT = { SUBMITTED: 'Sent for approval', EDITED: 'Changed', WITHDRAWN: 'Pulled back', REJECTED: 'Refused', RETURNED: 'Sent back' };
 
 /**
  * Expenses (design/prototype: SCR.Expenses, ExpenseForm, ExpenseCard).
  * The site claims money spent that never touched a shelf, with a photo
- * of the bill; the GM of the site signs it first and Management second. Until it is decided it is
+ * of the bill; the GM of the site signs it first, then Accounts, then Management. Until it is decided it is
  * not a cost, and only what is allowed counts. The one site screen that
  * shows money.
  */
@@ -39,7 +42,7 @@ export default function Expenses() {
   const cats = useApi('/expenses/categories');
   const canRaise = canWrite('/expenses');
   const sites = (allSites || []).filter((s) => !siteId || s.id === Number(siteId));
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Expenses" sub="Money spent at the site, with a photo of the bill. The GM of the site decides each claim." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Expenses" sub="Money spent at the site, with a photo of the bill. The GM, Accounts and Management decide each claim." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data || !cats.data) return <>{head}<div className="page-body"><Loading what="the claims" /></div></>;
 
@@ -77,7 +80,7 @@ export default function Expenses() {
         {back.length ? <Banner tone="warn"><b>{`${back.length}${back.length === 1 ? ' claim' : ' claims'} sent back to you.`}</b> Open {back.length === 1 ? 'it' : 'each one'}, change it and send it again.</Banner> : null}
         <Chips items={[{ label: 'Open', n: list.length - done.length, on: tab === 'open', go: () => setTab('open') }, { label: 'Decided', n: done.length, on: tab === 'done', go: () => setTab('done') }]} />
         <Card flush foot={tab === 'open'
-          ? `${wait ? `${M(wait)} is waiting for approval. ` : ''}Drafts, claims waiting for the GM or Management, and claims sent back. Decided claims move to Decided.`
+          ? `${wait ? `${M(wait)} is waiting for approval. ` : ''}Drafts, claims waiting for the GM, Accounts or Management, and claims sent back. Decided claims move to Decided.`
           : `Allowed ${M(allowed)}${dis ? ` · disallowed ${M(dis)}` : ''}. What is allowed is what counts as cost; the Expense report in Reports has every claim.`}>
           <DataTable minw={980} rows={rows} filters={['st', 'cat']} empty="No claims yet."
             cols={[{ k: 'id', label: 'Claim', kind: 'code' }, { k: 'd', label: 'Spent on' }, { k: 'p', label: 'Site' }, { k: 'cat', label: 'Kind' }, { k: 'what', label: 'What for', sub: 'to' },
@@ -110,12 +113,12 @@ function ExpenseForm({ f, set, sites, cats, onSaved }) {
       } else {
         doc = (await api.post('/expenses', { ...body, siteId: Number(f.site), send })).docNo;
       }
-      toast(`${doc}${send ? ' sent for approval: the GM first, then Management.' : ' saved as a draft.'}`, 'ok');
+      toast(`${doc}${send ? ' sent for approval: the GM first, then Accounts, then Management.' : ' saved as a draft.'}`, 'ok');
       onSaved();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
   return (
-    <Modal wide title={f.id ? `Change ${f.docNo}` : 'New expense claim'} sub={f.status === 'RETURNED' ? `Sent back: ${f.back || ''}` : 'The GM of the site decides it. Only what is allowed counts as cost.'} onClose={() => set(null)}
+    <Modal wide title={f.id ? `Change ${f.docNo}` : 'New expense claim'} sub={f.status === 'RETURNED' ? `Sent back: ${f.back || ''}` : 'The GM, Accounts and Management decide it. Only what is allowed counts as cost.'} onClose={() => set(null)}
       footer={<>
         {photos.length ? null : <small className="muted">Attach the bill photo to send it</small>}
         <span className="sp" />
@@ -146,12 +149,21 @@ function ExpenseCard({ id, edit, onClose, onChanged }) {
   const toast = useToast();
   const nav = useNavigate();
   const r = useApi(`/expenses/${id}`, [id]);
+  const [say, setSay] = useState('');
+  const [busy, setBusy] = useState(false);
   if (!r.data) {
     return <Modal wide title="Expense claim" onClose={onClose}>{r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : <Loading what="the claim" />}</Modal>;
   }
   const { head: e, photos, events, mine } = r.data;
   const claimed = N(e.claimed_amount); const allowed = e.approved_amount == null ? null : N(e.approved_amount);
   const st = expState(e);
+  const comment = async () => {
+    setBusy(true);
+    try { await api.post(`/expenses/${id}/comment`, { note: say.trim() }); setSay(''); toast('Comment added.', 'ok'); r.reload(); } catch (x) { toast(x.message, 'bad'); }
+    setBusy(false);
+  };
+  const lv = Number(e.level);
+  const allowedSoFar = e.level2_amount ?? e.level1_amount;
   const pull = async () => {
     try { await api.post(`/expenses/${id}/withdraw`); toast(`${e.doc_no} pulled back. It is a draft again.`, 'ok'); r.reload(); onChanged(); } catch (x) { toast(x.message, 'bad'); }
   };
@@ -170,7 +182,8 @@ function ExpenseCard({ id, edit, onClose, onChanged }) {
         { label: 'Counts as cost', value: allowed == null ? '₹0' : inr(allowed) },
         { label: 'Disallowed', value: allowed == null ? '—' : inr(claimed - allowed) },
       ]} />
-      {e.status === 'SUBMITTED' ? <Banner tone="info">{Number(e.level) === 2 ? `${e.level1_by_name || 'The GM'} signed level 1${e.level1_amount != null && Number(e.level1_amount) < Number(e.claimed_amount) ? `, allowing ${M(e.level1_amount)}` : ''}. Now with Management. Until Management decides it is not a cost.` : `With ${e.gm_name || 'the GM'} for the first signature, then Management. Until it is decided it is not a cost.`}</Banner>
+      {e.status === 'SUBMITTED' ? <Banner tone="info">{lv === 1 ? `With ${e.gm_name || 'the GM'} first, then Accounts, then Management. Until Management decides it is not a cost.`
+        : `${lv === 3 ? 'Approved by the GM and Accounts' : `Approved by ${e.level1_by_name || 'the GM'}`}${allowedSoFar != null && Number(allowedSoFar) < claimed ? `, allowing ${M(allowedSoFar)} so far` : ''}. Now with ${lv === 3 ? 'Management' : 'Accounts'}${lv === 2 ? ', then Management' : ''}. Until Management decides it is not a cost.`}</Banner>
         : e.status === 'DRAFT' ? <Banner tone="info">A draft — not sent for approval.</Banner>
           : (e.status === 'RETURNED' || e.status === 'REJECTED' || e.outcome === 'PART_APPROVED') && e.decision_note
             ? <Banner tone={e.status === 'REJECTED' ? 'bad' : 'warn'}><b>{st[0]}.</b> “{e.decision_note}”</Banner> : null}
@@ -178,13 +191,8 @@ function ExpenseCard({ id, edit, onClose, onChanged }) {
       <div className="ph-field"><span className="lbl">Bill</span>
         <PhotoStrip list={photos} title={e.doc_no} empty={e.status === 'DRAFT' ? 'No photo yet — attach one before sending.' : 'No photo attached.'} /></div>
       <KV items={[['Claimed by', e.raised_by_name || '—'], e.paid_to ? ['Paid to', e.paid_to] : null, e.bill_no ? ['Bill number', e.bill_no] : null, e.note ? ['Note', e.note] : null]} />
-      <DataTable tools={false} empty="Not sent for approval yet."
-        rows={events.map((ev, i) => {
-          const a = ev.action === 'APPROVED' ? (N(ev.amount) < claimed ? 'Part approved' : 'Approved') : ACT[ev.action] || ev.action;
-          return { w: D(ev.created_at), a: [a, /Refused|back/i.test(a) ? 'stopped' : /Approved/.test(a) ? 'done' : 'info'],
-            m: ev.amount == null ? '—' : inr(ev.amount), b: ev.by_name || '—', n: ev.note || '—', _key: ev.id || i };
-        })}
-        cols={[{ k: 'w', label: 'When' }, { k: 'a', label: 'What happened', kind: 'tag' }, { k: 'm', label: 'Amount', al: 'r' }, { k: 'b', label: 'By' }, { k: 'n', label: 'Note' }]} />
+      {events.length ? <Thread list={events} claimed={claimed} can={r.data.canComment} say={say} setSay={setSay} busy={busy} send={comment} />
+        : <p className="muted">Not sent for approval yet.</p>}
     </Modal>
   );
 }

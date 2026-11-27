@@ -35,14 +35,14 @@ const ENDPOINT = {
 export const dW = (n) => (n <= 0 ? 'today' : `${n}${n === 1 ? ' day' : ' days'}`);
 /** Who sees amounts on a row (design/prototype: SCR.apMoney). */
 export const apMoney = (role) => (a) => role === 'Management' || role === 'General Manager'
-  || (a.type === 'EXPENSE' && (role === 'Project Manager' || role === 'Site')) || (a.type === 'BILL' && role === 'Billing')
+  || (a.type === 'EXPENSE' && (role === 'Project Manager' || role === 'Site' || role === 'Accounts')) || (a.type === 'BILL' && role === 'Billing')
   || ((a.type === 'PO' || a.type === 'COMPARISON') && role === 'Procurement');
 export const AP_COLS = [{ k: 'id', label: 'Document', kind: 'code', sub: 'type' }, { k: 'proj', label: 'Project', sub: 'by' }, { k: 'what', label: 'What' }, { k: 'amt', label: 'Amount', al: 'r' },
   { k: 'stage', label: 'Stage', render: (r) => <span><Tag tone="info">{r.stage[0]}</Tag><small>{r.with}</small></span> }, { k: 'age', label: 'Waiting', al: 'r' }];
 export const apRows = (list, money, open) => list.map((a) => ({
   id: a.docNo, type: TYPE[a.type], proj: a.site?.name || a.branch?.name, by: `${a.raisedBy || '—'} · ${D(a.raisedOn)}`, what: a.summary,
   amt: money(a) && a.amount != null ? M(a.amount) : '—', _s_amt: a.amount,
-  stage: [a.levels > 1 ? `Level ${a.level} of 2` : 'One signature', 'info'], with: `with ${(a.with?.who || []).join(' or ') || '—'}`,
+  stage: [a.levels > 1 ? `Level ${a.level} of ${a.levels}` : 'One signature', 'info'], with: `with ${(a.with?.who || []).join(' or ') || '—'}`,
   age: dW(a.daysWaiting), ageTone: a.daysWaiting > 2 ? 'bad' : '', _s_age: a.daysWaiting, _key: `${a.type}:${a.id}`, onClick: () => open(`${a.type}:${a.id}`),
 }));
 
@@ -137,6 +137,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
   const [note, setNote] = useState('');
   const [amt, setAmt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [say, setSay] = useState('');
   const shell = (title, body) => (page
     ? <><PageHead back={back} title={title} /><div className="page-body">{body}</div></>
     : <Sheet title={title} onClose={onClose}>{body}</Sheet>);
@@ -152,19 +153,26 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
   const n = note.trim();
+  const amtNow = amt === '' ? Number(d.incoming ?? d.amount) : Number(amt);
+  const comment = async () => {
+    setBusy(true);
+    try { await api.post(`/expenses/${id}/comment`, { note: say.trim() }); setSay(''); toast('Comment added.', 'ok'); r.reload(); } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+  };
   let foot = null;
   if (d.can) {
     if (type === 'EXPENSE') {
+      // each desk allows an amount: it starts at what the desk before allowed, and may be cut or raised back (never above the claim)
+      const a = amtNow; const ok = a > 0 && a <= d.amount + 0.004; const changed = Math.abs(a - d.incoming) > 0.004;
+      const onward = d.next && !d.skips;
       foot = (
         <>
-          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back')}>Send back</Btn>
-          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'refused')}>Refuse</Btn>
+          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'RETURNED', note: n }, 'sent back to the site')}>Send back</Btn>
+          <Btn kind="bad" disabled={!n || busy} onClick={() => run({ action: 'REJECTED', note: n }, 'refused')}>Reject</Btn>
           <span className="sp" />
-          <Btn disabled={!(Number(amt) > 0) || !n || busy} onClick={() => run({ action: 'APPROVED', amount: Number(amt), note: n }, 'part approved')}>Part approve</Btn>
-          {/* the GM signs level 1 and it goes to Management; Management settles it, starting from what the GM allowed */}
-          {d.allowed != null && d.allowed < d.amount
-            ? <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED', amount: d.allowed, note: n || d.allowedNote || 'As allowed by the GM' }, 'approved')}>{`Approve ${inr(d.allowed)}`}</Btn>
-            : <Btn kind="pri" disabled={busy} onClick={() => run({ action: 'APPROVED' }, access.role === 'Management' ? 'approved' : 'signed at level 1, now with Management')}>{access.role === 'Management' ? `Approve ${inr(d.amount)}` : `Sign level 1 · ${inr(d.amount)}`}</Btn>}
+          <Btn kind="pri" disabled={!ok || (changed && !n) || busy}
+            onClick={() => run({ action: 'APPROVED', amount: a, note: n || undefined }, onward ? `approved, now with ${d.next}` : 'approved')}>
+            {`${a < d.amount - 0.004 ? 'Part approve' : 'Approve'} ${ok ? inr(a) : ''}${onward ? ` · send to ${d.next}` : ''}`}</Btn>
         </>
       );
     } else if (type === 'DAMAGE') {
@@ -198,11 +206,29 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
           {d.plan.note ? <p className="muted" style={{ margin: '10px 0 0', fontSize: '13px' }}>{d.plan.note}</p> : null}
         </Card>
       ) : null}
+      {d.steps ? (
+        <Card title="The amount, desk by desk" sub="Each desk starts from what the one before allowed" flush>
+          <div className="tw"><table className="t erp ex-steps"><tbody>{d.steps.map((x) => (
+            <tr key={x.k}><td><b>{x.label}</b><small className="muted" style={{ display: 'block' }}>{[x.by, x.at ? new Date(x.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : null].filter(Boolean).join(' · ') || '—'}</small></td>
+              <td>{x.note ? `“${x.note}”` : <span className="muted">—</span>}</td>
+              <td className={`r mono${x.k !== 'claimed' && x.amount < d.amount - 0.004 ? ' warn-t' : ''}`}><b>{inr(x.amount)}</b></td></tr>
+          ))}</tbody></table></div>
+        </Card>
+      ) : null}
       {!['TRANSFER', 'SITE_TRANSFER'].includes(type) ? <div><span className="lbl">Signatures</span><div style={{ marginTop: '8px' }}><ChainView trail={d.trail} steps={d.chainSteps} /></div></div> : null}
+      {d.history ? <Thread list={d.history} claimed={d.amount} can={d.canComment} say={say} setSay={setSay} busy={busy} send={comment} /> : null}
       {d.can ? (
         <>
-          {type === 'EXPENSE' ? <Field label="Part approve: amount to allow (₹)"><Inp num value={amt} onChange={(v) => setAmt(v.replace(/[^0-9.]/g, ''))} /></Field> : null}
-          <Field label={type === 'EXPENSE' ? 'Reason · needed to cut, refuse or send back' : ['TRANSFER', 'SITE_TRANSFER'].includes(type) ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
+          {type === 'EXPENSE' && d.skips ? <Banner tone="warn">{`This claim is with ${d.level === 1 ? 'the GM' : 'Accounts'}. As Management you can decide it now; that settles it without ${d.skips}.`}</Banner> : null}
+          {type === 'EXPENSE' ? (
+            <div className="ex-dec">
+              <Field label="Amount to allow (₹)" hint={`Came to you at ${inr(d.incoming)} · claimed ${inr(d.amount)}. Less is a part approval; up to ${inr(d.amount)}.`}>
+                <Inp num value={amt === '' ? String(d.incoming) : amt} onChange={(v) => setAmt(v.replace(/[^0-9.]/g, ''))} />
+              </Field>
+              {amtNow > d.amount + 0.004 ? <small className="bad-t">{`More than the ${inr(d.amount)} claimed cannot be approved.`}</small> : null}
+            </div>
+          ) : null}
+          <Field label={type === 'EXPENSE' ? 'Reason · needed to change the amount, reject or send back' : ['TRANSFER', 'SITE_TRANSFER'].includes(type) ? 'Reason · needed to reject' : type === 'DAMAGE' ? 'Note · needed to refuse' : 'Note · needed to send back'}><Area value={note} onChange={setNote} /></Field>
         </>
       ) : (
         <Banner tone="info">{!d.pending ? (d.oneSigner ? 'Approved at both levels by one Management person.' : 'This has been decided.') : `Waiting on ${who}. You can read it; only they can sign at this level.`}</Banner>
@@ -222,5 +248,30 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
         {foot ? <div className="pk-bar ap-foot">{foot}</div> : null}
       </div>
     </>
+  );
+}
+
+const EV = { SUBMITTED: ['Sent for approval', 'info'], EDITED: ['Changed', 'neutral'], WITHDRAWN: ['Pulled back', 'neutral'], LEVEL1: ['Approved by the GM', 'done'],
+  LEVEL2: ['Approved by Accounts', 'done'], APPROVED: ['Approved by Management', 'done'], REJECTED: ['Rejected', 'stopped'], RETURNED: ['Sent back to the site', 'stopped'], COMMENT: ['Comment', 'info'] };
+/** An expense claim's comments and decisions, oldest first, with a box to add a comment. */
+export function Thread({ list, claimed, can, say, setSay, busy, send }) {
+  return (
+    <Card title="Comments and decisions" sub={`${list.length} ${list.length === 1 ? 'entry' : 'entries'} · everyone on the way sees them`}>
+      <ol className="ex-thread">{list.map((h) => {
+        const [t, tone] = EV[h.action] || [h.action, 'neutral'];
+        const part = h.amount != null && ['LEVEL1', 'LEVEL2', 'APPROVED'].includes(h.action) && h.amount < claimed - 0.004;
+        return (
+          <li key={h.id} className={h.action === 'COMMENT' ? 'is-c' : ''}>
+            <div className="ex-th-h"><b>{h.by_name || '—'}</b><small className="muted">{`${h.dept ? `${h.dept} · ` : ''}${new Date(h.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`}</small>
+              <span className="sp" /><Tag tone={part ? 'attention' : tone}>{part ? t.replace('Approved', 'Part approved') : t}</Tag>{h.amount != null && h.action !== 'COMMENT' ? <b className="mono">{inr(h.amount)}</b> : null}</div>
+            {h.note ? <p>{h.note}</p> : null}
+          </li>
+        );
+      })}</ol>
+      {can ? (
+        <div className="ex-say"><Area value={say} onChange={setSay} placeholder="Write a comment — it does not decide the claim" />
+          <Btn disabled={busy || say.trim().length < 2} onClick={send}>Add comment</Btn></div>
+      ) : null}
+    </Card>
   );
 }
