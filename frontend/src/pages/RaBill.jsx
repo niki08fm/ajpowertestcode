@@ -25,7 +25,6 @@ const q3 = (v) => Math.round((Number(v) || 0) * 1000) / 1000;
 const n0 = (v) => (v == null ? '—' : Math.abs(v) < E ? '—' : num(v));
 const numOnly = (v) => String(v).replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
 const STEP = { SITE: 'Site', BILLING: 'Billing', GM: 'GM', MGMT: 'Management' };
-const STEP_SHORT = { SITE: 'Site', BILLING: 'Billing', GM: 'GM', MGMT: 'Mgmt' };
 const WHERE = { SITE: ['With the site', 'neutral'], BILLING: ['With Billing', 'info'], GM: ['With the GM', 'info'], MGMT: ['With Management', 'info'], DONE: ['Raised', 'done'], CANCELLED: ['Cancelled', 'neutral'] };
 const BACK_TO = { BILLING: 'the site', GM: 'Billing', MGMT: 'the GM' };
 const NEXT = { SITE: 'Send to Billing', BILLING: 'Approve · send to the GM', GM: 'Approve · send to Management', MGMT: 'Approve · raise the bill' };
@@ -130,7 +129,6 @@ function RaDoc({ sh, reload }) {
   const total = sh.money ? sh.lines.reduce((t, l) => t + q3(q[l.woLineId] || 0) * (l.rate || 0), 0) : null;
   const on = sh.lines.filter((l) => q3(q[l.woLineId] || 0) > E).length;
   const past = sh.lines.filter((l) => { const v = q3(q[l.woLineId] || 0); return v > E && v > l.left + E; });
-  const mySide = isNew ? (sh.money ? 'BILLING' : 'SITE') : stage;
 
   const go = async (what) => {
     setBusy(true);
@@ -173,11 +171,11 @@ function RaDoc({ sh, reload }) {
         {isNew && edit ? <Banner tone="info">Every line starts at what is left to bill: received in complete sets, less billed till date. Change what you need, then save or send.</Banner> : null}
         {!isNew && !edit && stage !== 'DONE' ? <Banner tone="info">{`This bill is ${(WHERE[stage] || [''])[0].toLowerCase()}. You can read it; it is theirs to change.`}</Banner> : null}
         {edit ? (
-          <div className="gap rb-tools"><span className="muted">{`Your quantity is “Bill now”${sh.steps.length && !isNew ? '; the other columns are what each step put on the line' : ''}.`}</span><span className="sp" />
+          <div className="gap rb-tools"><span className="muted">{isNew ? 'Bill now starts at what is left to bill.' : 'Bill now is the bill as it stands; what anyone changed, before and after, is in the history below.'}</span><span className="sp" />
             <Btn kind="sm" onClick={() => { const o = {}; for (const l of sh.lines) if (l.left > E) o[l.woLineId] = String(q3(l.left)); setQ(o); }}>Fill what is left to bill</Btn>
             <Btn kind="sm" onClick={() => setQ({})}>Clear</Btn></div>
         ) : null}
-        <Card flush><Sheet sh={sh} q={edit ? q : null} setQ={setQ} mySide={mySide} /></Card>
+        <Card flush><Sheet sh={sh} q={edit ? q : null} setQ={setQ} /></Card>
         {sh.beyond?.length ? <Banner tone="info">{`At the site but on no line of this work order: ${sh.beyond.map((b) => `${num(b.qty)} ${b.uom || ''} ${b.name || ''}`.trim()).join(', ')}.`}</Banner> : null}
         {edit ? (
           <div className="gap ask-foot">
@@ -211,11 +209,10 @@ function RaDoc({ sh, reload }) {
 }
 
 /* ------------------------------------------------------------------ the sheet */
-function Sheet({ sh, q, setQ, mySide }) {
+function Sheet({ sh, q, setQ }) {
   const [open, setOpen] = useState({});
   const prevName = sh.prev ? `RA-${sh.prev.ra}` : null;
-  // the steps that put a quantity on the bill, other than the one typing now
-  const cols = sh.steps.filter((s) => !(q && s === mySide));
+  // one quantity column: what each step changed is in the history, line by line, before and after
   const rate = sh.money;
   const val = (l) => (q ? q3(q[l.woLineId] || 0) : l.cur);
   return (
@@ -223,7 +220,6 @@ function Sheet({ sh, q, setQ, mySide }) {
       <tr>
         <th>Line</th><th className="r">Indented</th><th className="r">On the way</th><th className="r">Received</th>
         <th className="r">{prevName ? `Previous · ${prevName}` : 'Previous RA'}</th><th className="r">Billed till date</th><th className="r">Left to bill</th>
-        {cols.map((s) => <th key={s} className="r rb-step">{STEP_SHORT[s]}</th>)}
         <th className="r rb-now">{q ? 'Bill now' : `RA-${sh.ra}`}</th>{rate ? <th className="r">Amount</th> : null}
       </tr>
     </thead><tbody>
@@ -245,8 +241,6 @@ function Sheet({ sh, q, setQ, mySide }) {
               <td className="r mono">{n0(l.prev)}</td>
               <td className="r mono">{n0(l.till)}</td>
               <td className={`r mono${l.left < -E ? ' rb-bad' : ''}`}>{l.left < -E ? `${num(-l.left)} over` : n0(l.left)}</td>
-              {cols.map((s, i) => { const m = l.marks[s]; const p = i ? l.marks[cols[i - 1]] : null;
-                return <td key={s} className={`r mono rb-step${m != null && p != null && Math.abs(m - p) > E ? ' rb-chg' : ''}`}>{m == null ? '—' : num(m)}</td>; })}
               <td className="r rb-now">{q ? (
                 <span className="rb-in">
                   <input className={`inp num${overC ? ' bad' : over ? ' warn' : ''}`} inputMode="decimal" placeholder="0" value={q[l.woLineId] || ''} aria-label={`Bill now, line ${l.ln}`}
@@ -257,7 +251,7 @@ function Sheet({ sh, q, setQ, mySide }) {
               {rate ? <td className="r mono">{v > E ? inr(v * l.rate) : '—'}</td> : null}
             </tr>
             {o ? (
-              <tr className="rb-sub"><td colSpan={8 + cols.length + (rate ? 1 : 0)}>
+              <tr className="rb-sub"><td colSpan={8 + (rate ? 1 : 0)}>
                 <table className="rb-items"><thead><tr><th>Item on this line</th><th className="r">Per {l.unit}</th><th className="r">Indented</th><th className="r">Allotted here</th><th className="r">In complete sets</th><th className="r">Waiting for</th></tr></thead>
                   <tbody>{l.items.map((it) => (
                     <tr key={it.itemId}><td>{it.name}<small className="muted">{` ${it.code}`}</small></td><td className="r mono">{`${num(it.perUnit)} ${it.uom}`}</td><td className="r mono">{num(it.indented)}</td>
