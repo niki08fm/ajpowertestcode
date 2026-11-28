@@ -44,6 +44,8 @@ const TYPES = {
   PRN:        { label: 'PRN',             firstLevel: 'GM' },
   PO:         { label: 'Purchase order',  firstLevel: 'GM' },
   BILL:       { label: 'Bill',            firstLevel: 'GM' },
+  // the work order amendment (migration 050): quantity changes and new lines, with their BOQ items
+  AMENDMENT:  { label: 'WO amendment',    firstLevel: 'GM' },
   // no single site behind it: procurement compares rates for whatever
   // is on the buy list, which may span several
   COMPARISON: { label: 'Rate comparison', firstLevel: 'MANAGEMENT' },

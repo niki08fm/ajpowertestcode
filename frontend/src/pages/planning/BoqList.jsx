@@ -489,7 +489,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
             <Status tone={words.tone} label={words.label} hint={words.hint} lg />
             {onHistory && <button className="btn" onClick={onHistory}>History</button>}
             {k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`) && (
-              <button className="btn" style={{ borderColor: 'var(--ink)' }} onClick={onAmend}>Amend</button>
+              <button className="btn" style={{ borderColor: 'var(--ink)' }} onClick={onAmend}>
+                {data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}
+              </button>
             )}
           </span>
         )}
@@ -545,7 +547,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                         <Fragment key={lid}>
                           <tr className="wo-row">
                             <td className="sn"><b>{w.sno}</b></td><td />
-                            <td><b>{w.description}</b><small>Work order line</small></td>
+                            <td><b>{w.description}</b><small>{w.added_by ? `Work order line · added by ${w.added_by}` : 'Work order line'}</small></td>
                             <td>{w.uom}</td><td />
                             <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
                             <td className="r mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
@@ -776,7 +778,7 @@ export default BoqList;
  * Makes in order of preference. The first picked is Preference 1, then 2,
  * 3 … A PRN takes Preference 1 unless the site picks another of these.
  */
-function MakePrefs({ options, value, onChange }) {
+export function MakePrefs({ options, value, onChange }) {
   const name = (id) => options.find((o) => o.id === Number(id))?.name || 'Make';
   const left = options.filter((o) => !value.includes(o.id));
   return (
@@ -799,7 +801,7 @@ function MakePrefs({ options, value, onChange }) {
     </div>
   );
 }
-function MakeList({ makes }) {
+export function MakeList({ makes }) {
   if (!makes || !makes.length) return <span className="muted">Any</span>;
   return <span className="mkp">{makes.map((m) => <span key={m.id} className="mkp-c ro" title={`Preference ${m.pref}`}><b>{m.pref}</b>{m.name}</span>)}</span>;
 }

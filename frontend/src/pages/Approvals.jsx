@@ -19,9 +19,10 @@ import { M, D, inr } from '../lib/fmt';
  * the document's own call, so its history records it exactly as if it had
  * been decided on its own page.
  */
-export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', RECON: 'Stock audit', DAMAGE: 'Damage / missing note' };
+export const TYPE = { PRN: 'PRN', BOQ: 'BOQ', AMENDMENT: 'WO amendment', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', RECON: 'Stock audit', DAMAGE: 'Damage / missing note' };
 const ENDPOINT = {
   BOQ: (id) => `/boq/${id}/decide`,
+  AMENDMENT: (id) => `/boq/amendments/${id}/decide`,
   PRN: (id) => `/indents/${id}/decide`,
   // the comparison's own /decide picks the winner; this approves that choice
   COMPARISON: (id) => `/comparisons/${id}/decide-approval`,

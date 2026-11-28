@@ -387,6 +387,9 @@ describe('billing', () => {
       reason: 'client added twenty more light points',
       lines: [{ boqWoLineId, qty: 20 }] } });
     assert.equal(am.status, 201);
+    // the site's GM, then Management sign it; only then does the line move
+    const signed = await signOff(api, `/boq/amendments/${am.body.amendmentId}/decide`);
+    assert.equal(signed.status, 200, JSON.stringify(signed.body));
 
     const sheet = (await api(`/bills/sheet/${S.site}`)).body;
     const l = sheet.lines.find((x) => x.wo_line_id === S.wl2);

@@ -31,6 +31,15 @@ const api = (path, opts = {}) =>
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   }).then(async (r) => ({ status: r.status, body: await r.json() }));
 
+// A work order amendment goes to the site's GM, then Management, as two signatures.
+// Returns the decision, with 201 standing for "sent and applied", so the checks read as before.
+const amend = async (boqId, body) => {
+  const r = await api(`/boq/${boqId}/amendments`, { method: 'POST', body });
+  if (r.status !== 201) return r;
+  const d = await signOff(api, `/boq/amendments/${r.body.amendmentId}/decide`);
+  return { ...d, status: d.status === 200 ? 201 : d.status, sent: r };
+};
+
 before(async () => {
   // a suite that empties tables must never be pointed at a working
   // database. Belt and braces: the name is forced above, and checked
@@ -281,12 +290,23 @@ describe('planning and site', () => {
     assert.equal(over.lines.length, 1);
     assert.equal(Number(over.lines[0].over_qty), 1);
 
-    const r = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: {
+    const sent = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: {
       reason: 'extra points on the east riser, approved by client',
       lines: [{ boqWoLineId: S.bwl1, qty: 1 }] } });
+    assert.equal(sent.status, 201);
+    assert.match(sent.body.docNo, /^WAM\//);
+    // nothing moves until it is approved
+    assert.equal(Number((await api(`/boq/${S.boqId}`)).body.woLines[0].qty), 10, 'not before the approvers sign');
+    assert.equal((await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: {
+      reason: 'a second one while the first waits', lines: [{ boqWoLineId: S.bwl1, qty: 1 }] } })).status, 409, 'one at a time');
+    const first = await signOnce(api, `/boq/amendments/${sent.body.amendmentId}/decide`);
+    assert.equal(first.body.done, false, 'the GM signs first');
+    assert.equal(Number((await api(`/boq/${S.boqId}`)).body.woLines[0].qty), 10, 'and still nothing moves');
+    const r = await as(api, MANAGEMENT)(`/boq/amendments/${sent.body.amendmentId}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.done, true);
     assert.equal(r.body.state, 'LOCKED');
     assert.equal(r.body.overLines, 0);
-    assert.equal(r.body.lines[0].items, 4, 'all four items recomputed off one number');
 
     // BOQ qty moved too, which the per-item amendment never did
     const sheet = (await api(`/boq/${S.boqId}`)).body;
@@ -303,9 +323,9 @@ describe('planning and site', () => {
 
   test('amending the same line twice accumulates instead of drifting', async (t) => {
     if (!live) return t.skip('no database');
-    await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: {
+    await amend(S.boqId, {
       reason: 'a second variation on the same line',
-      lines: [{ boqWoLineId: S.bwl1, qty: 2 }] } });
+      lines: [{ boqWoLineId: S.bwl1, qty: 2 }] });
     const sheet = (await api(`/boq/${S.boqId}`)).body;
     assert.equal(Number(sheet.woLines[0].qty), 13, '10 + 1 + 2');
     assert.ok(sheet.woLines[0].items.every((i) => Number(i.boq_qty) === 13));
@@ -314,9 +334,9 @@ describe('planning and site', () => {
 
   test('a cut is allowed, but not one that leaves nothing', async (t) => {
     if (!live) return t.skip('no database');
-    const ok = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: {
+    const ok = await amend(S.boqId, {
       reason: 'client trimmed the scope on this line',
-      lines: [{ boqWoLineId: S.bwl1, qty: -2 }] } });
+      lines: [{ boqWoLineId: S.bwl1, qty: -2 }] });
     assert.equal(ok.status, 201);
     const sheet = (await api(`/boq/${S.boqId}`)).body;
     assert.equal(Number(sheet.woLines[0].qty), 11, '13 less the 2 cut away');
@@ -362,6 +382,74 @@ describe('planning and site', () => {
     assert.ok(h[0].reason.length > 4);
   });
 
+  test('a new work-order line comes with its BOQ items, and goes for approval with the quantity changes', async (t) => {
+    if (!live) return t.skip('no database');
+    const find = async (q) => (await api(`/items/search?q=${encodeURIComponent(q)}`)).body[0].id;
+    const box = await find('metal box'); const plate = await find('front plate');
+    const before = (await api(`/boq/${S.boqId}`)).body;
+    const lines0 = before.woLines.length;
+
+    // a new line needs its items, and an estimate unless it is RA
+    const noItems = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: { reason: 'client added the lobby',
+      newLines: [{ description: 'Lobby light points', uom: 'pts', qty: 6, supplyRate: 400, instRate: 150, estQty: 6, items: [] }] } });
+    assert.equal(noItems.status, 400);
+    const noEst = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body: { reason: 'client added the lobby',
+      newLines: [{ description: 'Lobby light points', uom: 'pts', qty: 6, supplyRate: 400, instRate: 150, items: [{ itemId: box, itemQty: 1 }] }] } });
+    assert.equal(noEst.status, 400);
+    assert.match(noEst.body.error.message, /estimate/);
+
+    const body = { reason: 'client added the lobby and two more points on line 2, letter of 20/11',
+      lines: [{ boqWoLineId: S.bwl2 || before.woLines[1].boq_wo_line_id, qty: 2 }],
+      newLines: [{ description: 'Lobby light points', uom: 'pts', qty: 6, supplyRate: 400, instRate: 150, estQty: 7,
+        items: [{ itemId: box, itemQty: 1 }, { itemId: plate, itemQty: 2, estQty: 15 }] }] };
+    const sent = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const am = (await api(`/boq/amendments/${sent.body.amendmentId}`)).body;
+    assert.equal(am.status, 'SUBMITTED');
+    assert.equal(am.newLines.length, 1);
+    assert.equal(am.newLines[0].value, 6 * 550);
+    assert.deepEqual(am.newLines[0].items.map((i) => i.est), [7, 15], 'an item follows the line estimate unless typed over');
+
+    // on the approval sheet, as one document
+    const sheet = (await as(api, GM)(`/approvals/sheet/AMENDMENT/${am.id}`)).body;
+    assert.equal(sheet.typeName, 'WO amendment');
+    assert.equal(sheet.can, true);
+    assert.ok(sheet.tables.some((x) => x.title === 'Quantity changes'));
+    assert.ok(sheet.tables.some((x) => /^New line 1/.test(x.title)));
+    assert.ok((await as(api, GM)('/approvals')).body.rows.some((x) => x.type === 'AMENDMENT' && x.id === am.id));
+    assert.ok(!(await as(api, MANAGEMENT)('/approvals')).body.rows.some((x) => x.type === 'AMENDMENT' && x.id === am.id), 'Management after the GM');
+
+    // sent back: Planning changes it and sends it again, the same document
+    const back = await as(api, GM)(`/boq/amendments/${am.id}/decide`, { method: 'POST', body: { action: 'RETURNED', note: 'the lobby needs a socket too' } });
+    assert.equal(back.status, 200);
+    const open = (await api(`/boq/${S.boqId}/amend-sheet`)).body.open;
+    assert.equal(open.status, 'RETURNED');
+    assert.match(open.returned.note, /socket/);
+    body.newLines[0].items.push({ itemId: await find('6/16a socket'), itemQty: 1 });
+    const again = await api(`/boq/${S.boqId}/amendments`, { method: 'POST', body });
+    assert.equal(again.status, 201);
+    assert.equal(again.body.docNo, sent.body.docNo, 'the same amendment, sent again');
+    assert.equal((await api(`/boq/${S.boqId}`)).body.woLines.length, lines0, 'nothing added yet');
+
+    const done = await signOff(api, `/boq/amendments/${am.id}/decide`);
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    assert.equal(done.body.status, 'APPROVED');
+
+    const after = (await api(`/boq/${S.boqId}`)).body;
+    assert.equal(after.woLines.length, lines0 + 1, 'the new line is on the work order and the BOQ');
+    const nl = after.woLines[after.woLines.length - 1];
+    assert.equal(nl.description, 'Lobby light points');
+    assert.equal(Number(nl.qty), 6);
+    assert.equal(nl.items.length, 3);
+    const p = nl.items.find((i) => i.item_id === plate);
+    assert.equal(Number(p.boq_qty), 12, 'item qty 2 x 6');
+    assert.equal(Number(p.est_qty), 15, 'its own estimate, as typed');
+    assert.equal(Number(after.woLines[1].qty), Number(before.woLines[1].qty) + 2, 'and line 2 moved by 2');
+    const h = (await api(`/boq/${S.boqId}/amendments`)).body;
+    assert.equal(h[0].status, 'APPROVED');
+    assert.equal(h[0].added[0].description, 'Lobby light points');
+  });
+
   test('returning an indent makes it editable again', async (t) => {
     if (!live) return t.skip('no database');
     // either level may send it back, and it goes all the way back —
@@ -395,7 +483,8 @@ describe('planning and site', () => {
   test('the indent sheet is the BOQ sheet, grouped by work order line', async (t) => {
     if (!live) return t.skip('no database');
     const s = (await api(`/indents/boq/${S.boqId}/sheet`)).body;
-    assert.equal(s.woLines.length, 2);
+    assert.equal(s.woLines.length, 3, 'the two contracted lines, and the one the amendment added');
+    assert.equal(s.woLines[2].description, 'Lobby light points', 'the site can raise a PRN on the new line');
     assert.equal(s.woLines[0].items.length, 4, 'items sit under their work order line');
     const first = s.woLines[0].items[0];
     assert.ok('item_indented_qty' in first, 'what has already been ordered for the item');

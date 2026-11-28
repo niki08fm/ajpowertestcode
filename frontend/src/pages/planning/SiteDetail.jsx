@@ -285,17 +285,19 @@ function AmendmentsSheet({ site, boqId, onClose }) {
   const r = useApi(boqId ? `/boq/${boqId}/amendments` : null, [boqId]);
   const list = r.data || [];
   return (
-    <Modal full title={`Amendments · ${site.name}`} sub="Every change to the BOQ after it was approved, before → after" onClose={onClose}>
+    <Modal full title={`Work order amendments · ${site.name}`} sub="Every change to the work order and its BOQ after it was approved: quantities before → after, and new lines" onClose={onClose}>
       {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty>
         : r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the amendments" />
           : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was approved.</Empty></Card>
             : list.map((a) => (
-              <Card key={a.id} title={a.reason} sub={`${a.by || '—'} · ${D(a.at, true)}`} flush>
+              <Card key={a.id} title={`${a.docNo ? `${a.docNo} · ` : ''}${a.reason}`}
+                sub={`${a.by || '—'} · ${D(a.at, true)} · ${a.status === 'APPROVED' ? 'approved' : a.status === 'RETURNED' ? 'sent back to Planning' : 'with its approvers'}`} flush>
                 <DataTable minw={640} rows={a.lines.map((l, i) => ({
                   line: l.kind === 'WO_LINE' ? `Line ${l.sno} · ${l.description}` : `${l.itemCode} · ${l.itemName}`,
                   from: l.from != null ? `${num(l.from)} ${l.uom || ''}` : '—', to: l.to != null ? `${num(l.to)} ${l.uom || ''}` : '—',
-                  by: `+${num(l.qty)}`, _key: i,
-                }))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
+                  by: `${Number(l.qty) > 0 ? '+' : '−'}${num(Math.abs(Number(l.qty)))}`, _key: i,
+                })).concat((a.added || []).map((x, i) => ({ line: `${x.sno ? `Line ${x.sno}` : 'New line'} · ${x.description} (new, ${x.items} BOQ ${x.items === 1 ? 'item' : 'items'})`,
+                  from: '—', to: `${num(x.qty)} ${x.uom}`, by: `+${num(x.qty)}`, _key: `n${i}` })))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
               </Card>
             ))}
     </Modal>

@@ -80,6 +80,29 @@ const CHAINED = {
              ON v.work_order_id = b.work_order_id
      WHERE ac.doc_type = 'BOQ' AND ac.status = 'PENDING'`,
 
+  AMENDMENT: `
+    SELECT 'AMENDMENT' AS type, a.id, a.doc_no, b.site_id, s.name AS site_name, s.code AS site_code,
+           b.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
+           DATE(a.submitted_at) AS raised_on, NULL AS needed_by,
+           ac.waiting_since,
+           (SELECT SUM(nl.qty * (nl.supply_rate + nl.inst_rate)) FROM boq_amendment_new_lines nl WHERE nl.amendment_id = a.id) AS amount,
+           CONCAT(b.doc_no,
+                  IF((SELECT COUNT(*) FROM boq_amendment_lines al WHERE al.amendment_id = a.id) > 0,
+                     CONCAT(' · ', (SELECT COUNT(*) FROM boq_amendment_lines al WHERE al.amendment_id = a.id), ' quantity ',
+                            IF((SELECT COUNT(*) FROM boq_amendment_lines al WHERE al.amendment_id = a.id) = 1, 'change', 'changes')), ''),
+                  IF((SELECT COUNT(*) FROM boq_amendment_new_lines nl WHERE nl.amendment_id = a.id) > 0,
+                     CONCAT(' · ', (SELECT COUNT(*) FROM boq_amendment_new_lines nl WHERE nl.amendment_id = a.id), ' new ',
+                            IF((SELECT COUNT(*) FROM boq_amendment_new_lines nl WHERE nl.amendment_id = a.id) = 1, 'line', 'lines')), '')) AS summary,
+           0 AS flags,
+           s.gm_user_id AS approver_id, ac.level, ac.levels, ac.level1_by
+      FROM approval_chains ac
+      JOIN boq_amendments a ON a.id = ac.doc_id
+      JOIN boqs b       ON b.id = a.boq_id
+      JOIN sites s      ON s.id = b.site_id
+      JOIN branches br  ON br.id = b.branch_id
+      LEFT JOIN users ru ON ru.id = a.created_by
+     WHERE ac.doc_type = 'AMENDMENT' AND ac.status = 'PENDING'`,
+
   PRN: `
     SELECT 'PRN' AS type, i.id, i.doc_no, i.site_id, s.name AS site_name, s.code AS site_code,
            i.branch_id, br.name AS branch_name, ru.name AS raised_by_name,

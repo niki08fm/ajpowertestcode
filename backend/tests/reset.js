@@ -41,9 +41,10 @@ const TABLES = [
   'consumption_lines', 'consumptions',
   'indent_events', 'indent_lines', 'indents',
   // planning
-  'boq_amendment_lines', 'boq_amendments',
-  'boq_line_makes', 'boq_lines', 'boq_wo_lines', 'boqs',
-  'work_order_drafts', 'work_order_lines', 'work_orders',
+  'boq_amendment_new_items', 'boq_amendment_new_lines', 'boq_amendment_lines',
+  'boq_line_makes', 'boq_lines', 'boq_wo_lines',
+  // a line added by an amendment names it, and an amendment names its BOQ
+  'work_order_drafts', 'work_order_lines', 'boq_amendments', 'boqs', 'work_orders',
   'site_team', 'sites',
 ];
 

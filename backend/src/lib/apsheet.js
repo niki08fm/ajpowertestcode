@@ -20,14 +20,14 @@ const money = (n) => {
   return v < 0 ? `−${s}` : s;
 };
 const policy = (b) => (!b ? '—' : !Number(b.over_allow) ? 'Hard stop at the estimate' : N(b.over_pct) > 0 ? `Warn, up to ${N(b.over_pct)}% over the estimate` : 'No limit');
-const TYPE = { BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
+const TYPE = { AMENDMENT: 'WO amendment', BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
 
 async function sheet(type, id, user) {
   const me = Number(user?.id || 0);
   const out = { type, typeName: TYPE[type], id: Number(id), kv: [], banners: [], tables: [], text: null, plan: null, photos: null, open: null };
   let trail = null; let can = false; let pending = false; let siteName = ''; let waiting = [];
 
-  if (['BOQ', 'PRN', 'COMPARISON', 'PO', 'BILL'].includes(type)) {
+  if (['BOQ', 'PRN', 'COMPARISON', 'PO', 'BILL', 'AMENDMENT'].includes(type)) {
     trail = await chain.trail(type, id, me);
     pending = trail?.status === 'PENDING';
     can = !!trail?.canApprove;
@@ -90,6 +90,29 @@ async function sheet(type, id, user) {
           q: q ? `${Q(q)} ${l.uom}` : 'RA', e: q ? Q(e) : 'RA', pc: q ? `${Math.round((e / q) * 100)}%` : '—', pcTone: q && e < q * 0.7 ? 'warn' : '', _key: l.id };
       }) });
     out.open = `/boq?open=${id}`;
+  } else if (type === 'AMENDMENT') {
+    // quantity changes and new lines with their BOQ items, as one document
+    const am = await require('../modules/boq.routes').amendmentOf(id);
+    out.docNo = am.docNo; siteName = am.site.name;
+    const value = am.newLines.reduce((a, l) => a + l.value, 0) + am.lines.reduce((a, l) => a + l.qty * l.rate, 0);
+    out.kv = [['Project', am.site.name], ['BOQ', am.boqNo], ['Work order', am.workOrder.clientWoNo || am.workOrder.docNo],
+      ['Raised by', am.by || '—', iso(am.submittedAt || am.at)], ['Contract value it moves', money(value)]];
+    out.text = am.reason;
+    if (am.lines.length) {
+      out.tables.push({ title: 'Quantity changes', sub: 'The BOQ items under each line recompute on their own: item qty × the line', minw: 520,
+        cols: [{ k: 'd', label: 'Work-order line', sub: 'n' }, { k: 'f', label: 'Now', al: 'r' }, { k: 'c', label: 'Change', al: 'r' }, { k: 't', label: 'Becomes', al: 'r' }],
+        rows: am.lines.map((l) => ({ d: `${l.sno}. ${l.description}`, n: `${l.items} BOQ ${l.items === 1 ? 'item follows' : 'items follow'}`,
+          f: `${Q(l.from)} ${l.uom}`, c: `${l.qty > 0 ? '+' : '−'}${Q(Math.abs(l.qty))}`, cTone: l.qty < 0 ? 'warn' : '', t: `${Q(l.to)} ${l.uom}`, _key: l.id })) });
+    }
+    for (const [n, nl] of am.newLines.entries()) {
+      out.tables.push({ title: `New line ${n + 1}: ${nl.description}`,
+        sub: `${nl.qty ? `${Q(nl.qty)} ${nl.uom}` : `RA, rate only (${nl.uom})`} · supply ${inr(nl.supplyRate)} + installation ${inr(nl.instRate)} a unit · ${money(nl.value)} · estimate ${nl.qty ? Q(nl.estQty) : '—'}`,
+        minw: 520,
+        cols: [{ k: 'i', label: 'BOQ item', sub: 'c' }, { k: 'q', label: 'Item qty', al: 'r' }, { k: 'b', label: 'BOQ qty', al: 'r' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'm', label: 'Makes' }],
+        rows: nl.items.map((i) => ({ i: i.name, c: i.code, q: Q(i.itemQty), b: nl.qty ? `${Q(i.boqQty)} ${i.uom}` : 'RA', e: nl.qty ? Q(i.est) : '—',
+          m: i.makes.map((m, k) => `${k + 1}. ${m.name}`).join('  ') || 'any', _key: `${nl.id}-${i.itemId}` })) });
+    }
+    out.open = `/boq?open=${am.boqId}`;
   } else if (type === 'COMPARISON') {
     const c = await one(`SELECT c.*, sp.name AS chosen FROM comparisons c LEFT JOIN suppliers sp ON sp.id = c.chosen_supplier_id WHERE c.id = ?`, [id]);
     if (!c) throw notFound('No such rate comparison');
