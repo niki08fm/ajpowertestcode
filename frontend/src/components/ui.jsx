@@ -5,6 +5,41 @@ import { Icon } from './icons';
 import { CardFold } from './proto';
 import { iconForTone, statusTone, toneOfChildren } from '../vocab';
 
+/**
+ * A long description on one line (28 Nov 2026): a work-order line is the
+ * client's whole paragraph, and printed in full it pushes every row down
+ * the screen. Shown on one line ending in "…"; a click opens it in full
+ * and a second click folds it again. Nothing happens to text that fits.
+ * In a table cell it takes the cell's width rather than widening the
+ * column (width 0, min-width 100%).
+ */
+export function Clamp({ text, children, bold, className = '' }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const body = children ?? text;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return undefined;
+    const check = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    check();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [body, open]);
+  if (body == null || body === '') return null;
+  const toggle = (e) => { if (!cut && !open) return; e.stopPropagation(); setOpen((o) => !o); };
+  const As = bold ? 'b' : 'span';
+  return (
+    <As ref={ref} className={`clamp${open ? ' open' : ''}${cut || open ? ' can' : ''} ${className}`.trim()}
+      title={cut && !open ? (typeof body === 'string' ? `${body}\n\nClick to read it all` : 'Click to read it all') : undefined}
+      role={cut || open ? 'button' : undefined} tabIndex={cut || open ? 0 : undefined} aria-expanded={cut || open ? open : undefined}
+      onClick={toggle} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && (cut || open)) { e.preventDefault(); toggle(e); } }}>
+      {body}
+    </As>
+  );
+}
+
 /* --------------------------------------------------------- toasts */
 const ToastCtx = createContext(() => {});
 export const useToast = () => useContext(ToastCtx);

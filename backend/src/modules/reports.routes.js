@@ -255,7 +255,7 @@ const REPORTS = [
       return {
         tiles: [{ label: 'Items past the estimate', value: rows.length },
           { label: 'Past the limit', value: hard, sub: 'Planning must amend these', tone: hard ? 'stopped' : '' }],
-        cols: [col('proj', 'Project'), col('line', 'BOQ line', { sub: 'item' }), col('est', 'Estimate', { al: 'r' }),
+        cols: [col('proj', 'Project'), col('line', 'BOQ line', { sub: 'item', clamp: true }), col('est', 'Estimate', { al: 'r' }),
           col('ind', 'Indented', { al: 'r' }), col('past', 'Past by', { al: 'r' }), col('pct', '%', { al: 'r' }),
           col('st', 'State', { kind: 'tag' }), col('pol', 'Rule')],
         rows,

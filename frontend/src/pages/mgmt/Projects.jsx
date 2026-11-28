@@ -76,7 +76,7 @@ function WoSheet({ siteId, onClose }) {
       footer={r.data ? <><DocMenu kind="" label="Download" items={woDocs(r.data, true, toast)} /><span className="sp" /><Btn onClick={onClose}>Close</Btn></> : null}>
       {r.error ? <ErrorNote error={r.error} /> : !r.data ? <Loading what="the work order" /> : (
         <DataTable tools={r.data.lines.length > 8} minw={640}
-          cols={[{ k: 'sno', label: 'Sl no' }, { k: 'd', label: 'Description' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'r', label: 'Rate', al: 'r', sub: 'rs' }, { k: 'v', label: 'Value', al: 'r' }]}
+          cols={[{ k: 'sno', label: 'Sl no' }, { k: 'd', label: 'Description', clamp: true }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'r', label: 'Rate', al: 'r', sub: 'rs' }, { k: 'v', label: 'Value', al: 'r' }]}
           rows={r.data.lines.map((l) => ({ sno: l.sno, d: l.description, q: `${num(l.qty)} ${l.uom}`, r: inr(Number(l.supply_rate) + Number(l.inst_rate)), rs: `supply ${inr(l.supply_rate)} · install ${inr(l.inst_rate)}`, v: inr(l.line_total), _key: l.id }))} />
       )}
     </Modal>
@@ -226,7 +226,7 @@ export function Project() {
           <Card title="BOQ against what moved" sub={`${x.boqNo || 'No BOQ'} · allowance ${d.boq?.overAllow ? (d.boq.overPct ? `${d.boq.overPct}%` : 'no limit') : '0%'} over the estimate`} flush
             act={x.boqId ? <Btn kind="sm" icon="grid" onClick={() => setDoc('boq')}>Open the BOQ</Btn> : null}>
             <DataTable minw={760} empty="The BOQ is not prepared yet."
-              cols={[{ k: 'd', label: 'Line' }, { k: 'est', label: 'Estimate', al: 'r' }, { k: 'ind', label: 'Indented', al: 'r' }, { k: 'rx', label: 'At site', al: 'r' }, { k: 'iss', label: 'Issued', al: 'r' }, { k: 'use', label: 'Indented vs estimate', kind: 'bar' }]}
+              cols={[{ k: 'd', label: 'Line', clamp: true }, { k: 'est', label: 'Estimate', al: 'r' }, { k: 'ind', label: 'Indented', al: 'r' }, { k: 'rx', label: 'At site', al: 'r' }, { k: 'iss', label: 'Issued', al: 'r' }, { k: 'use', label: 'Indented vs estimate', kind: 'bar' }]}
               rows={d.flow.map((l) => ({ d: `${l.ln}. ${l.desc}`, est: `${num(l.est)} ${l.uom}`, ind: `${num(l.ind)} ${l.uom}`, indTone: l.over ? 'bad' : '', rx: `${num(l.rx)} ${l.uom}`, iss: `${num(l.cons)} ${l.uom}`, use: [pct(l.ind, l.est), `${pct(l.ind, l.est)}%${l.over ? ' · over' : ''}`], _key: l.woLineId }))} />
           </Card>
         ) : null}

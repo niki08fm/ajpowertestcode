@@ -870,7 +870,7 @@ const MORE_REPORTS = [
         tiles: [{ label: 'Not yet billed', value: M(tot), sub: 'at work-order rates', money: 'billing' },
           { label: 'Lines', value: ws.length, sub: plural(new Set(ws.map((w) => w.siteId)).size, 'project') }],
         chart: byP.length ? { title: 'Unbilled by project', unit: '₹ lakh', horizontal: true, series: ['Unbilled'], groups: byP } : null,
-        cols: [col('proj', 'Project'), col('line', 'Work-order line'), col('used', 'Used', { al: 'r' }), col('billed', 'Billed', { al: 'r' }), col('inb', 'In a bill', { al: 'r' }),
+        cols: [col('proj', 'Project'), col('line', 'Work-order line', { clamp: true }), col('used', 'Used', { al: 'r' }), col('billed', 'Billed', { al: 'r' }), col('inb', 'In a bill', { al: 'r' }),
           col('q', 'Not billed', { al: 'r' }), col('val', 'Value', { al: 'r', money: 'billing' })],
         rows: ws.map((w) => ({ proj: name.get(Number(w.siteId)) || '—', line: `${w.w.ln}. ${w.w.desc}`, used: q(w.used, w.w.uom), billed: q(w.billed, w.w.uom),
           inb: z(w.inBill, w.w.uom), q: q(w.q, w.w.uom), qTone: 'warn', val: M(w.val), _s_val: w.val, _go: go(w.siteId), _key: `${w.siteId}:${w.w.woLineId}` })),

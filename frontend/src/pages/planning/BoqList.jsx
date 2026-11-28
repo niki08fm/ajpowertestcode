@@ -7,7 +7,7 @@ import { NewItem } from './Items';
 import { api, qty, qtyRa, canWrite, plural } from '../../api';
 import {
   useApi, Card, Loading, ErrorNote, Modal, Field, ItemPicker, useToast, Banner, Code,
-  Status, useDialog,
+  Status, useDialog, Clamp,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import DataTable from '../../components/DataTable';
@@ -547,7 +547,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                         <Fragment key={lid}>
                           <tr className="wo-row">
                             <td className="sn"><b>{w.sno}</b></td><td />
-                            <td><b>{w.description}</b><small>{w.added_by ? `Work order line · added by ${w.added_by}` : 'Work order line'}</small></td>
+                            <td className="clamp-td"><Clamp bold text={w.description} /><small>{w.added_by ? `Work order line · added by ${w.added_by}` : 'Work order line'}</small></td>
                             <td>{w.uom}</td><td />
                             <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
                             <td className="r mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
@@ -588,8 +588,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                         <tr className="wo-row">
                           <td className="sn"><b>{w.sno}</b></td>
                           <td />
-                          <td>
-                            <b>{w.description}</b>
+                          <td className="clamp-td">
+                            <Clamp bold text={w.description} />
                             <small>
                               Work order line ·{' '}
                               {ready
@@ -700,7 +700,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                     <button className="btn pri" onClick={addNext}>+ Add the next work order line</button>
                     <span style={{ color: 'var(--muted)', fontSize: 13 }}>
-                      Next: <b style={{ color: 'var(--ink)', fontWeight: 600 }}>{pending[0].description}</b> · {plural(pending.length, 'line')} left to add
+                      Next: <Clamp bold className="clamp-in" text={pending[0].description} /> · {plural(pending.length, 'line')} left to add
                     </span>
                   </div>
                 ) : <Status tone="done" label="Every work order line is on the BOQ" />}

@@ -3,8 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api, money, qtyRa, canWrite, plural } from '../../api';
 import {
-  useApi, Card as OldCard, Loading, ErrorNote, Code, Modal, Field, useToast, useDialog,
-} from '../../components/ui';
+  useApi, Card as OldCard, Loading, ErrorNote, Code, Modal, Field, useToast, useDialog, Clamp } from '../../components/ui';
 import { Btn, Card, Banner, Chips, Empty, Stats } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
@@ -297,7 +296,7 @@ function AmendmentsSheet({ site, boqId, onClose }) {
                   from: l.from != null ? `${num(l.from)} ${l.uom || ''}` : '—', to: l.to != null ? `${num(l.to)} ${l.uom || ''}` : '—',
                   by: `${Number(l.qty) > 0 ? '+' : '−'}${num(Math.abs(Number(l.qty)))}`, _key: i,
                 })).concat((a.added || []).map((x, i) => ({ line: `${x.sno ? `Line ${x.sno}` : 'New line'} · ${x.description} (new, ${x.items} BOQ ${x.items === 1 ? 'item' : 'items'})`,
-                  from: '—', to: `${num(x.qty)} ${x.uom}`, by: `+${num(x.qty)}`, _key: `n${i}` })))} cols={[{ k: 'line', label: 'Line' }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
+                  from: '—', to: `${num(x.qty)} ${x.uom}`, by: `+${num(x.qty)}`, _key: `n${i}` })))} cols={[{ k: 'line', label: 'Line', clamp: true }, { k: 'from', label: 'Before', al: 'r' }, { k: 'to', label: 'After', al: 'r' }, { k: 'by', label: 'Change', al: 'r' }]} />
               </Card>
             ))}
     </Modal>
@@ -443,7 +442,7 @@ function WorkOrderLines({ siteId, onChanged }) {
               {wo.lines.map((l) => (
                 <tr key={l.id}>
                   <td className="mono">{l.sno}</td>
-                  <td>{l.description}</td>
+                  <td className="clamp-td"><Clamp text={l.description} /></td>
                   <td style={{ color: 'var(--muted)' }}>{l.uom}</td>
                   <td className="rt mono">{qtyRa(l.qty)}</td>
                   <td className="rt mono">{money(l.supply_rate)}</td>

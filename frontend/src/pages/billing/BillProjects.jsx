@@ -88,7 +88,7 @@ export function BillProject() {
         {x.live ? (
           <Card title="Line by line" sub="Quantities, in each line's own unit" flush>
             <DataTable tools={false} minw={760}
-              cols={[{ k: 'd', label: 'Line', sub: 'u' }, { k: 'c', label: 'Contract', al: 'r' }, { k: 'i', label: 'Indented till date', al: 'r' }, { k: 't', label: 'Billed till date', al: 'r' }, { k: 'l', label: 'Left to bill', al: 'r' }]}
+              cols={[{ k: 'd', label: 'Line', sub: 'u', clamp: true }, { k: 'c', label: 'Contract', al: 'r' }, { k: 'i', label: 'Indented till date', al: 'r' }, { k: 't', label: 'Billed till date', al: 'r' }, { k: 'l', label: 'Left to bill', al: 'r' }]}
               rows={lines.map((l) => ({ d: `${l.ln}. ${l.desc}`, u: `${l.unit} · ${inr(l.rate)} a ${l.unit}`, c: bq(l.contract), i: bq(l.ind), t: bq(l.till),
                 l: l.left > 0.0005 ? bq(l.left) : l.left < -0.0005 ? `${bq(-l.left)} over` : '—', lTone: l.left < -0.0005 ? 'bad' : l.left > 0.0005 ? 'warn' : '', _key: l.woLineId }))} />
           </Card>

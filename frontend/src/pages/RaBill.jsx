@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { PageHead, useApp } from '../App';
 import { api } from '../api';
-import { useApi, Loading, ErrorNote, useToast, Modal } from '../components/ui';
+import { useApi, Loading, ErrorNote, useToast, Modal, Clamp } from '../components/ui';
 import { Btn, Card, Banner, Tag, DocTop, Empty } from '../components/proto';
 import DataTable from '../components/DataTable';
 import { D, inr, num } from '../lib/fmt';
@@ -231,7 +231,7 @@ function Sheet({ sh, q, setQ }) {
             <tr className={v > E ? 'on' : ''}>
               <td><div className="rb-d">
                 <button type="button" className="rb-x" aria-expanded={o} aria-label={`Material on line ${l.ln}`} onClick={() => setOpen({ ...open, [l.woLineId]: !o })} disabled={l.noMaterial}>{l.noMaterial ? '' : o ? '▾' : '▸'}</button>
-                <span><b>{`${l.ln}. ${l.desc}`}</b><small>{`${l.unit} · contract ${num(l.contract)}${rate ? ` · ${inr(l.rate)} a ${l.unit}` : ''}`}</small>
+                <span className="rb-dt"><Clamp bold text={`${l.ln}. ${l.desc}`} /><small>{`${l.unit} · contract ${num(l.contract)}${rate ? ` · ${inr(l.rate)} a ${l.unit}` : ''}`}</small>
                   {l.waiting.length ? <small className="rb-wait">{`Next one waiting for ${l.waiting.map((w) => `${num(w.qty)} ${w.uom || ''} ${w.name}`.replace(/\s+/g, ' ')).join(', ')}`}</small> : null}
                   {l.aheadBy > E ? <small className="rb-bad">{`Billed ${num(l.aheadBy)} ${l.unit} ahead of the material received`}</small> : null}</span>
               </div></td>
@@ -306,7 +306,7 @@ function Change({ h, onClose }) {
       </tr></thead><tbody>{h.lines.map((x) => {
         const d = x.from == null ? null : Math.round((x.to - x.from) * 1000) / 1000;
         return (
-          <tr key={x.woLineId}><td><b>{`${x.ln}. ${x.desc}`}</b><small className="muted" style={{ display: 'block' }}>{x.unit}</small></td>
+          <tr key={x.woLineId}><td className="clamp-td"><Clamp bold text={`${x.ln}. ${x.desc}`} /><small className="muted" style={{ display: 'block' }}>{x.unit}</small></td>
             {first ? null : <td className="r mono">{x.from == null ? 'not on the bill' : num(x.from)}</td>}
             <td className="r mono"><b>{x.to > E ? num(x.to) : 'taken off'}</b></td>
             {first ? null : <td className={`r mono ${d == null ? '' : d < 0 ? 'rb-bad' : 'rb-up'}`}>{d == null ? 'added' : `${d > 0 ? '+' : '−'}${num(Math.abs(d))}`}</td>}</tr>

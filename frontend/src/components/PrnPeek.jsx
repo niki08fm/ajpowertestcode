@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { qty, dmy, plural } from '../api';
-import { useApi, Loading, ErrorNote, Modal, Stat, Code, Status } from './ui';
+import { useApi, Loading, ErrorNote, Modal, Stat, Code, Status, Clamp } from './ui';
 import { prnStage } from '../vocab';
 
 /**
@@ -139,7 +139,7 @@ export function PrnPeek({ id, onClose }) {
                       <Fragment key={g.sno}>
                         <tr className="wo-row">
                           <td className="sn">{g.sno}</td>
-                          <td colSpan={5}><b>{g.description}</b></td>
+                          <td colSpan={5} className="clamp-td"><Clamp bold text={g.description} /></td>
                         </tr>
                         {g.lines.map((l) => {
                           const now = asked[l.boq_line_id];

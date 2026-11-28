@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
-import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
+import { useApi, Loading, ErrorNote, Modal, useToast, Clamp } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel, Tag } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
@@ -257,7 +257,7 @@ export default function PrnForm() {
                 return [
                   <tr key={`w${w.wo_line_id}`} className="wo-row">
                     <td className="sn"><b>{w.sno}</b></td><td />
-                    <td><b>{w.description}</b><small>{`Work order line · ${mineRows.length} ${mineRows.length === 1 ? 'item' : 'items'}`}</small></td>
+                    <td className="clamp-td"><Clamp bold text={w.description} /><small>{`Work order line · ${mineRows.length} ${mineRows.length === 1 ? 'item' : 'items'}`}</small></td>
                     <td>{w.uom}</td><td className="r mono"><b>{ra(w.effective_qty, isRa)}</b></td><td className="r mono">{ra(w.effective_est, isRa)}</td><td />
                     <td><input className="inp num" style={{ fontWeight: 600 }} placeholder="Qty" inputMode="decimal" title="Type once here and every item under it follows"
                       aria-label={`Quantity for work order line ${w.sno}; fills every item under it`} value={wv} onChange={(e) => setWo(w, clean(e.target.value))} /></td>

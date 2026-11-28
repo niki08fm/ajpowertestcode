@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../App';
 import { api, withBranch } from '../api';
-import { useApi, Loading, ErrorNote, useToast } from '../components/ui';
+import { useApi, Loading, ErrorNote, useToast, Clamp } from '../components/ui';
 import { Card, Chips, Tag, Btn, KV, Banner, Field, Inp, Area, Sheet, ChainView, DocTop } from '../components/proto';
 import DataTable from '../components/DataTable';
 import { PhotoStrip } from '../components/Photos';
@@ -199,7 +199,7 @@ export function ApprovalSheet({ k, onClose, onDone, onOpen, page, back }) {
       {d.photos ? <div className="ph-field"><span className="lbl">Bill · check the amount against it</span><PhotoStrip list={d.photos} title={d.docNo} empty="No photo — this claim was sent before bill photos were required." /></div> : null}
       {d.banners.map((b, i) => <Banner key={i} tone={b.tone}>{b.text}</Banner>)}
       {d.tables.map((t, i) => (
-        <Card key={i} title={t.title} sub={t.sub} flush><DataTable tools={!!t.tools && t.rows.length > 5} cols={t.cols} rows={t.rows} minw={t.minw} /></Card>
+        <Card key={i} title={t.title} sub={t.sub} flush>{t.lead ? <Clamp bold className="clamp-lead" text={t.lead} /> : null}<DataTable tools={!!t.tools && t.rows.length > 5} cols={t.cols} rows={t.rows} minw={t.minw} /></Card>
       ))}
       {d.plan ? (
         <Card title={d.plan.title} sub={d.plan.sub}>

@@ -82,7 +82,7 @@ async function sheet(type, id, user) {
     ]);
     out.kv = [['Project', b.site], ['Work order', b.client_wo_no || b.wo_no], ['Past the estimate', policy(b)], ['Contract value', money(val?.v)]];
     out.tables.push({ title: 'The BOQ, line by line', sub: 'Items making up each work-order line, with item qty and estimate', minw: 560,
-      cols: [{ k: 'd', label: 'Line', sub: 'its' }, { k: 'q', label: 'WO qty', al: 'r' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'pc', label: 'Estimate vs WO', al: 'r' }],
+      cols: [{ k: 'd', label: 'Line', sub: 'its', clamp: true }, { k: 'q', label: 'WO qty', al: 'r' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'pc', label: 'Estimate vs WO', al: 'r' }],
       rows: wl.map((l) => {
         const cs = comps.filter((c) => Number(c.boq_wo_line_id) === Number(l.bwl_id));
         const e = N(l.est); const q = N(l.qty);
@@ -100,12 +100,12 @@ async function sheet(type, id, user) {
     out.text = am.reason;
     if (am.lines.length) {
       out.tables.push({ title: 'Quantity changes', sub: 'The BOQ items under each line recompute on their own: item qty × the line', minw: 520,
-        cols: [{ k: 'd', label: 'Work-order line', sub: 'n' }, { k: 'f', label: 'Now', al: 'r' }, { k: 'c', label: 'Change', al: 'r' }, { k: 't', label: 'Becomes', al: 'r' }],
+        cols: [{ k: 'd', label: 'Work-order line', sub: 'n', clamp: true }, { k: 'f', label: 'Now', al: 'r' }, { k: 'c', label: 'Change', al: 'r' }, { k: 't', label: 'Becomes', al: 'r' }],
         rows: am.lines.map((l) => ({ d: `${l.sno}. ${l.description}`, n: `${l.items} BOQ ${l.items === 1 ? 'item follows' : 'items follow'}`,
           f: `${Q(l.from)} ${l.uom}`, c: `${l.qty > 0 ? '+' : '−'}${Q(Math.abs(l.qty))}`, cTone: l.qty < 0 ? 'warn' : '', t: `${Q(l.to)} ${l.uom}`, _key: l.id })) });
     }
     for (const [n, nl] of am.newLines.entries()) {
-      out.tables.push({ title: `New line ${n + 1}: ${nl.description}`,
+      out.tables.push({ title: `New line ${n + 1}`, lead: nl.description,
         sub: `${nl.qty ? `${Q(nl.qty)} ${nl.uom}` : `RA, rate only (${nl.uom})`} · supply ${inr(nl.supplyRate)} + installation ${inr(nl.instRate)} a unit · ${money(nl.value)} · estimate ${nl.qty ? Q(nl.estQty) : '—'}`,
         minw: 520,
         cols: [{ k: 'i', label: 'BOQ item', sub: 'c' }, { k: 'q', label: 'Item qty', al: 'r' }, { k: 'b', label: 'BOQ qty', al: 'r' }, { k: 'e', label: 'Estimate', al: 'r' }, { k: 'm', label: 'Makes' }],
@@ -174,7 +174,7 @@ async function sheet(type, id, user) {
     }
     const prevName = sh?.prev ? `RA-${sh.prev.ra}` : null;
     out.tables.push({ title: 'Lines', sub: `Quantities in each line’s unit · billed till date is every bill raised before RA-${b.ra_no}`, minw: 820,
-      cols: [{ k: 'd', label: 'Line', sub: 'u' }, { k: 'i', label: 'Indented till date', al: 'r' }, { k: 'pv', label: prevName ? `Previous · ${prevName}` : 'Previous bill', al: 'r' }, { k: 't', label: 'Billed till date', al: 'r' }, { k: 'q', label: 'This bill', al: 'r' }, { k: 'a', label: 'Amount', al: 'r' }],
+      cols: [{ k: 'd', label: 'Line', sub: 'u', clamp: true }, { k: 'i', label: 'Indented till date', al: 'r' }, { k: 'pv', label: prevName ? `Previous · ${prevName}` : 'Previous bill', al: 'r' }, { k: 't', label: 'Billed till date', al: 'r' }, { k: 'q', label: 'This bill', al: 'r' }, { k: 'a', label: 'Amount', al: 'r' }],
       rows: ls.map((l) => { const f = flag(l); return { d: `${l.ln}. ${l.desc}`, u: `${l.unit} · ${inr(l.rate)} a ${l.unit}${f ? ` · ${Q(f.by)} past the ${f.k}` : ''}`, i: Q(l.ind), pv: l.prev ? Q(l.prev) : '—', t: Q(l.till), q: Q(l.cur), qTone: f ? (f.k === 'contract' ? 'bad' : 'warn') : '', a: inr(l.cur * l.rate), _key: l.woLineId }; }) });
     out.open = `/billing/bills/${id}`;
   } else if (type === 'EXPENSE') {

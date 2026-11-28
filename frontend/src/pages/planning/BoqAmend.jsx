@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, qty, qtyRa, dmy, plural } from '../../api';
 import {
-  useApi, Card, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast, Code, Status, ItemPicker,
+  useApi, Card, Empty, Loading, ErrorNote, Modal, Field, Banner, useToast, Code, Status, ItemPicker, Clamp,
 } from '../../components/ui';
 import { Icon } from '../../components/icons';
 import { MakePrefs, MakeList } from './BoqList';
@@ -202,8 +202,8 @@ export function AmendSheet({ boqId, onClose, onDone }) {
                     <tr className="wo-row">
                       <td className="sn"><b>{w.sno}</b></td>
                       <td />
-                      <td>
-                        <b>{w.description}</b>
+                      <td className="clamp-td">
+                        <Clamp bold text={w.description} />
                         <small>
                           Work order line · {plural(w.item_count, 'item')}
                           {Number(w.var_qty) !== 0
@@ -367,15 +367,16 @@ export function AmendmentView({ am }) {
           <div className="tw"><table>
             <thead><tr><th style={{ width: 62 }}>Sl no</th><th>Line</th><th style={{ width: 76 }}>Unit</th><th className="rt" style={{ width: 90 }}>Now</th><th className="rt" style={{ width: 100 }}>Change</th><th className="rt" style={{ width: 90 }}>Becomes</th></tr></thead>
             <tbody>{am.lines.map((l) => (
-              <tr key={l.id}><td className="sn">{l.sno}</td><td><b>{l.description}</b><small>{`${plural(l.items, 'BOQ item')} ${l.items === 1 ? 'follows' : 'follow'}`}</small></td><td>{l.uom}</td>
+              <tr key={l.id}><td className="sn">{l.sno}</td><td className="clamp-td"><Clamp bold text={l.description} /><small>{`${plural(l.items, 'BOQ item')} ${l.items === 1 ? 'follows' : 'follow'}`}</small></td><td>{l.uom}</td>
                 <td className="rt mono">{qty(l.from)}</td><td className="rt mono"><b>{`${l.qty > 0 ? '+' : '−'}${qty(Math.abs(l.qty))}`}</b></td><td className="rt mono"><b>{qty(l.to)}</b></td></tr>
             ))}</tbody>
           </table></div>
         </Card>
       ) : null}
       {am.newLines.map((nl, n) => (
-        <Card key={nl.id} title={`New line ${n + 1}: ${nl.description}`}
+        <Card key={nl.id} title={`New line ${n + 1}`}
           sub={`${nl.qty ? `${qty(nl.qty)} ${nl.uom}` : `RA, rate only (${nl.uom})`} · supply ₹${nl.supplyRate.toLocaleString('en-IN')} + installation ₹${nl.instRate.toLocaleString('en-IN')} a unit · line value ₹${Math.round(nl.value).toLocaleString('en-IN')}${nl.qty ? ` · estimate ${qty(nl.estQty)}` : ''}`}>
+          <Clamp bold className="clamp-lead" text={nl.description} />
           <div className="tw"><table>
             <thead><tr><th style={{ width: 110 }}>Item code</th><th>BOQ item</th><th style={{ width: 70 }}>Unit</th><th className="rt" style={{ width: 88 }}>Item qty</th><th className="rt" style={{ width: 92 }}>BOQ qty</th><th className="rt" style={{ width: 92 }}>Estimate</th><th style={{ width: 170 }}>Make</th></tr></thead>
             <tbody>{nl.items.map((i) => (
@@ -509,8 +510,8 @@ export function BoqHistory({ boqId, onClose }) {
                   {a.lines.map((l, n) => (
                     <tr key={n}>
                       <td className="sn">{l.sno}</td>
-                      <td>{l.kind === 'WO_LINE'
-                        ? <b>{l.description}</b>
+                      <td className="clamp-td">{l.kind === 'WO_LINE'
+                        ? <Clamp bold text={l.description} />
                         : <>{l.itemName}<small><Code>{l.itemCode}</Code> · recorded before amendments moved to the work order line</small></>}
                       </td>
                       <td>{l.uom || ''}</td>
@@ -526,7 +527,7 @@ export function BoqHistory({ boqId, onClose }) {
                   {(a.added || []).map((x, n) => (
                     <tr key={`n${n}`}>
                       <td className="sn">{x.sno || 'new'}</td>
-                      <td><b>{x.description}</b><small>New line · {plural(x.items, 'BOQ item')}</small></td>
+                      <td className="clamp-td"><Clamp bold text={x.description} /><small>New line · {plural(x.items, 'BOQ item')}</small></td>
                       <td>{x.uom}</td>
                       <td className="rt mono">—</td>
                       <td className="rt"><span className="mono" style={{ fontWeight: 600 }}>{`+${qty(x.qty)}`}</span></td>

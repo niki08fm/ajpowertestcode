@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
-import { useApi, Loading, ErrorNote, Modal } from '../../components/ui';
+import { useApi, Loading, ErrorNote, Modal, Clamp } from '../../components/ui';
 import { Card, Chips, Empty, Banner } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { D, num } from '../../lib/fmt';
@@ -64,7 +64,7 @@ export default function Progress() {
               {rows.map((x) => (
                 <tr key={x.woLineId}>
                   <td className="sn"><b>{x.ln}</b></td>
-                  <td>{x.desc}{x.over ? <small className="warn-t">past the estimate</small> : null}</td>
+                  <td className="clamp-td"><Clamp text={x.desc} />{x.over ? <small className="warn-t">past the estimate</small> : null}</td>
                   {ST.map((s) => {
                     const c = cell(x[s[0]], x[BASE[s[0]]]);
                     return (

@@ -283,7 +283,7 @@ const amend = {
     }
     return {
       tiles,
-      cols: [col('proj', 'Project'), col('line', 'BOQ line', { sub: 'item' }), col('est', 'Estimate', { al: 'r' }),
+      cols: [col('proj', 'Project'), col('line', 'BOQ line', { sub: 'item', clamp: true }), col('est', 'Estimate', { al: 'r' }),
         col('ind', 'Asked for', { al: 'r' }), col('past', 'Past by', { al: 'r' }), col('pc', '%', { al: 'r' }),
         col('st', 'State', { kind: 'tag' }), col('pol', 'Rule')],
       rows: L.map((c) => ({

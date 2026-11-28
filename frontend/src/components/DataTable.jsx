@@ -3,6 +3,7 @@ import { useRo } from './proto';
 import { Icon } from './icons';
 import { money } from '../api';
 import { statusTone } from '../vocab';
+import { Clamp } from './ui';
 
 /**
  * The smart table of the redesign (a Fiori-style list report): search and
@@ -60,6 +61,11 @@ export function Cell({ c, r }) {
     return <span className="cbar"><span className={`bar ${p >= 100 ? 'ok' : ''}`}><i style={{ width: `${p}%` }} /></span><small>{v[1]}</small></span>;
   }
   const t = r[`${c.k}Tone`];
+  // a long description: one line, a click opens it in full
+  if (c.clamp) {
+    const cl = <Clamp text={v} bold={c.clamp === 'b'} className={TONE[t] || ''} />;
+    return sub ? <span className="cell2">{cl}{sub}</span> : cl;
+  }
   const main = c.kind === 'code' ? <span className="code">{v}</span> : t ? <span className={TONE[t] || ''}>{v}</span> : v;
   return sub ? <span className="cell2">{main}{sub}</span> : main;
 }
@@ -151,7 +157,7 @@ export default function DataTable({ cols, rows: all0 = [], tools, filters, empty
   const tr = (r, i, k = '') => (
     <tr key={`${r._key ?? i}${k}`} className={r.onClick ? 'go' : ''} onClick={r.onClick} tabIndex={r.onClick ? 0 : undefined}
       onKeyDown={r.onClick ? (e) => { if (e.key === 'Enter') r.onClick(); } : undefined}>
-      {shown.map((c, j) => <td key={j} className={c.al === 'r' ? 'r' : ''} data-l={c.label}><Cell c={c} r={r} /></td>)}
+      {shown.map((c, j) => <td key={j} className={`${c.al === 'r' ? 'r' : ''}${c.clamp ? ' clamp-td' : ''}`.trim() || undefined} data-l={c.label}><Cell c={c} r={r} /></td>)}
       {anyGo && <td className="chev">{r.onClick ? '›' : ''}</td>}
     </tr>
   );

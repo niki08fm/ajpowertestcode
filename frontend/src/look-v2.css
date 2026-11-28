@@ -543,3 +543,19 @@ table.dp-lines td { vertical-align: top; }
 .am-val { display: flex; flex-direction: column; align-items: flex-end; padding-top: 4px; gap: 10px; white-space: nowrap; }
 .am-val b { font-size: 15px; }
 @media (max-width: 1100px) { .am-new-f { grid-template-columns: 1fr; } .am-new-nums { grid-template-columns: repeat(3, 1fr); } }
+
+/* a long description on one line, a click opens it in full (28 Nov 2026) */
+.clamp { display: block; width: 0; min-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clamp.can { cursor: pointer; }
+.clamp.can:hover { color: var(--brand, #0f766e); }
+.clamp.can:focus-visible { outline: 2px solid var(--brand, #0f766e); outline-offset: 2px; border-radius: 3px; }
+.clamp.open { white-space: normal; overflow: visible; text-overflow: clip; }
+td.clamp-td { min-width: 240px; }
+/* a cell with a line under it: the line stays on its own row */
+.cell2 > .clamp + small, .clamp + small { display: block; }
+/* inside a flex row (RA bill line, "Next: …"), the description takes what room is left */
+[data-shell="v2"] .rb-d > .rb-dt { flex: 1; min-width: 0; }
+.clamp.clamp-in { display: inline-block; vertical-align: bottom; width: auto; min-width: 0; max-width: 52ch; color: var(--ink); font-weight: 600; }
+.clamp.clamp-in.open { display: inline; }
+.clamp.clamp-lead { padding: 10px 16px 6px; width: auto; min-width: 0; }
+.clamp.open:hover { color: inherit; }
