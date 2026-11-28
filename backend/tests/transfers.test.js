@@ -197,6 +197,13 @@ describe('sourcing a PRN from another site', () => {
     const short = await mine();
     assert.equal(short?.kind, 'SHORT_DELIVERY', 'signed for less than was sent');
     assert.match(short.detail, /5 of 20 signed for/);
+    assert.match(short.detail, /short: .+ 15 /, 'naming the item short and by how much');
+
+    // anything received short goes to Procurement too: it is Procurement that chases or buys again
+    const [[proc]] = await pool.query(`SELECT id FROM users WHERE department = 'Procurement' AND is_active = 1 ORDER BY id LIMIT 1`);
+    const forProc = (await as(api, proc.id)('/alerts')).body.rows.find((r) => r.key === `dc-${S.dc}`);
+    assert.equal(forProc?.kind, 'SHORT_DELIVERY', 'Procurement hears of the short delivery');
+    assert.match(forProc.detail, /short: /);
   });
 
   test('to B it is simply its own PRN arriving', async (t) => {

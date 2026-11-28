@@ -380,7 +380,10 @@ describe('procurement', () => {
       assert.ok(row, 'Management is told');
       assert.equal(row.kind, 'SUPPLIER_SHORT');
       assert.match(row.detail, /still to come/);
+      assert.match(row.detail, /short: .+ 30 /, 'naming the item short and by how much');
       assert.equal(row.link, `/purchase-orders/${S.po}`);
+      const [[proc]] = await pool.query(`SELECT id FROM users WHERE department = 'Procurement' AND is_active = 1 ORDER BY id LIMIT 1`);
+      assert.ok((await as(api, proc.id)('/alerts')).body.rows.some((x) => x.key === `pos-${S.po}`), 'and Procurement');
       assert.ok(!(await api('/alerts')).body.rows.some((r) => r.kind === 'SUPPLIER_SHORT'), 'but not Planning');
     } finally { await pool.query('UPDATE purchase_orders SET expected_date = ? WHERE id = ?', [was.expected_date, S.po]); }
   });

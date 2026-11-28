@@ -14,11 +14,16 @@ const { ROLES } = require('../lib/access');
  *
  *   Challan not signed for  dispatched, and the site has entered nothing
  *                           a day later                       Management,
- *   Short delivery          the site signed for less than was sent  GM, Store
+ *   Short delivery          the site signed for less than was sent  Management, GM,
+ *                                                             Store, Procurement
  *   PRN past needed-by      approved, and not all of it at site by the
  *                           date the site asked for           Management, GM, Store
  *   PRN not ordered         past its needed-by date and some of it on
  *                           no purchase order yet             Procurement
+ *   Anything received short goes to Procurement too (28 Nov 2026): it is
+ *   Procurement that chases the supplier or buys again, so each short alert
+ *   names the items short and by how much.
+ *
  *   Supplier delivered short  a PO part received, the rest not yet in,
  *                           before its date                   Management, Procurement, GM
  *   Supplier delivery late  a PO past its expected date, not fully
@@ -31,6 +36,8 @@ const { ROLES } = require('../lib/access');
 
 const WHO = {
   challans: [ROLES.MANAGEMENT, ROLES.GM, ROLES.STORE],
+  // a challan signed for short: Procurement hears of it as well (only the short ones)
+  shortDc: [ROLES.PROCUREMENT],
   prns: [ROLES.MANAGEMENT, ROLES.GM, ROLES.STORE],
   unordered: [ROLES.PROCUREMENT],
   pos: [ROLES.MANAGEMENT, ROLES.PROCUREMENT, ROLES.GM],
@@ -47,7 +54,19 @@ async function alertsFor(req) {
   const siteBranch = new Map((await many(`SELECT id, branch_id FROM sites`))
     .map((s) => [Number(s.id), Number(s.branch_id)]));
 
-  if (WHO.challans.includes(role)) {
+  // the items short on each document, by name and quantity, for the alert's detail
+  const shortItems = (rows) => {
+    const m = new Map();
+    for (const r of rows) {
+      const k = Number(r.doc_id);
+      if (!m.has(k)) m.set(k, []);
+      m.get(k).push(`${r.item_name} ${Number(r.short_qty)} ${r.uom}`);
+    }
+    return (id) => { const ls = m.get(Number(id)) || []; return ls.length ? ` · short: ${ls.slice(0, 4).join(', ')}${ls.length > 4 ? ` + ${ls.length - 4} more` : ''}` : ''; };
+  };
+
+  const procShort = WHO.shortDc.includes(role);
+  if (WHO.challans.includes(role) || procShort) {
     const dcs = await many(
       `SELECT dc_id, doc_no, state, dc_date, dispatched_at, from_name, to_name, to_site_id,
               sent_qty, acked_qty, in_transit_qty, days_out,
@@ -56,9 +75,15 @@ async function alertsFor(req) {
         WHERE (state = 'IN_TRANSIT' AND dispatched_at <= NOW() - INTERVAL 1 DAY)
            OR state = 'PART_ACK'
         ORDER BY dispatched_at`);
+    const part = dcs.filter((d) => d.state === 'PART_ACK').map((d) => d.dc_id);
+    const shortOf = shortItems(part.length ? await many(
+      `SELECT dc_id AS doc_id, item_name, uom, in_transit_qty AS short_qty FROM v_dc_line_status
+        WHERE dc_id IN (?) AND in_transit_qty > 0.0005 ORDER BY dc_id, item_name`, [part]) : []);
     for (const d of dcs) {
       if (scope && !scope.has(Number(d.to_site_id))) continue;
       const short = d.state === 'PART_ACK';
+      // Procurement: only what was received short, not a challan still waiting to be signed for
+      if (procShort && !short) continue;
       out.push({
         key: `dc-${d.dc_id}`,
         kind: short ? 'SHORT_DELIVERY' : 'NOT_SIGNED',
@@ -67,7 +92,7 @@ async function alertsFor(req) {
           ? `${d.doc_no} short delivered at ${d.to_name}`
           : `${d.doc_no} not signed for at ${d.to_name}`,
         detail: short
-          ? `${Number(d.acked_qty)} of ${Number(d.sent_qty)} signed for · ${Number(d.in_transit_qty)} not received`
+          ? `${Number(d.acked_qty)} of ${Number(d.sent_qty)} signed for · ${Number(d.in_transit_qty)} not received${shortOf(d.dc_id)}`
           : `Dispatched from ${d.from_name} ${Math.floor(Number(d.hours_out) / 24)} day(s) ago · nothing entered by the site`,
         since: d.dispatched_at,
         link: `/challans/${d.dc_id}`,
@@ -189,6 +214,9 @@ async function alertsFor(req) {
         WHERE v.status = 'APPROVED' AND v.pending_qty > 0 AND v.received_qty > 0
           AND (v.expected_date IS NULL OR v.expected_date >= CURDATE())
         ORDER BY last_grn`);
+    const shortOf = shortItems(short.length ? await many(
+      `SELECT po_id AS doc_id, item_name, uom, pending_qty AS short_qty FROM v_po_line_status
+        WHERE po_id IN (?) AND pending_qty > 0.0005 ORDER BY po_id, item_name`, [short.map((p) => p.po_id)]) : []);
     for (const p of short) {
       const sites = String(p.for_sites || '').split(',').filter(Boolean).map(Number);
       if (scope && !(sites.some((id) => scope.has(id)) || (p.deliver_to_id && scope.has(Number(p.deliver_to_id)) && !sites.length))) continue;
@@ -197,7 +225,7 @@ async function alertsFor(req) {
         kind: 'SUPPLIER_SHORT',
         tone: 'attention',
         title: `${p.doc_no}: ${p.supplier_name} delivered short at ${p.deliver_to_name}`,
-        detail: `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received · ${Number(p.pending_qty)} still to come`
+        detail: `${Number(p.received_qty)} of ${Number(p.ordered_qty)} received · ${Number(p.pending_qty)} still to come${shortOf(p.po_id)}`
           + (p.expected_date ? ` · due ${new Date(`${String(p.expected_date instanceof Date ? p.expected_date.toISOString() : p.expected_date).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}` : ''),
         since: p.last_grn || p.expected_date,
         link: `/purchase-orders/${p.po_id}`,
