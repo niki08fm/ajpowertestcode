@@ -8,6 +8,7 @@ const { log } = require('../lib/audit');
 const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
 const chain = require('../lib/approvals');
 const { plural } = require('../lib/words');
+const { lockStore, freeStock } = require('../lib/dispatch');
 
 /**
  * Sourcing a PRN from another site.
@@ -46,7 +47,8 @@ const shape = (r) => ({
   daysLate: Number(r.days_late),
   decidedAt: r.decided_at, decideNote: r.decide_note,
   decidedBy: r.decided_by_name, raisedBy: r.raised_by_name,
-  // TI: a site asked for it itself, and Procurement approves it first
+  // TI: a site asked for it itself, and Procurement approves it first;
+  // STORES (ST): one central store sends to another, with Procurement's approval
   origin: r.origin || 'STORE',
   procAt: r.proc_at || null, procNote: r.proc_note || null, procBy: r.proc_by_name || null,
 });
@@ -157,6 +159,88 @@ router.post('/ask',
     res.status(201).json(shape(await one(`SELECT * FROM v_tr_status WHERE tr_id = ?`, [out.id])));
   }));
 
+/* ================================================ store to store (ST) */
+/**
+ * One central store sends stock to another (6 Dec 2026). The store that
+ * sends raises it, with what and how much; Procurement approves it or
+ * says why not; then the sending store packs it on a challan and the
+ * other store signs for it. From the moment it is raised the quantity
+ * is held at the sending store — not free to promise to a PRN — until it
+ * leaves or the transfer is closed.
+ */
+router.post('/stores',
+  validate(z.object({
+    fromStoreId: z.coerce.number().int().positive(),    // the store that sends
+    toStoreId: z.coerce.number().int().positive(),      // the store that receives
+    requestDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    neededBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
+    note: z.string().trim().min(3, 'Say why it is going').max(400),
+    lines: lineList,
+  })),
+  wrap(async (req, res) => {
+    const b = req.body;
+    if (b.fromStoreId === b.toStoreId) throw badRequest('A store cannot send to itself');
+    const from = await one(`SELECT * FROM sites WHERE id = ? AND site_type = 'STORE' AND status = 'ACTIVE'`, [b.fromStoreId]);
+    const to = await one(`SELECT * FROM sites WHERE id = ? AND site_type = 'STORE' AND status = 'ACTIVE'`, [b.toStoreId]);
+    if (!from || !to) throw badRequest('Choose two central stores');
+    const lines = mergeLines(b.lines);
+
+    const out = await tx(async (conn) => {
+      await lockStore(conn, from.id);
+      // only what is free: not held for PRNs, not under review, not promised to another store
+      const free = await freeStock(conn, from.id, lines.map((l) => l.itemId));
+      // the same item in two makes draws on one shelf
+      const perItem = new Map();
+      for (const l of lines) perItem.set(l.itemId, round3((perItem.get(l.itemId) || 0) + l.qty));
+      for (const l of [...perItem].map(([itemId, qty]) => ({ itemId, qty }))) {
+        const f = free.get(l.itemId) || { free: 0 };
+        if (l.qty > f.free + 0.0005) {
+          const it = await one(`SELECT code, name FROM items WHERE id = ?`, [l.itemId], conn);
+          throw conflict(`${it.code} — ${it.name}: ${from.name} has ${round3(f.free)} free, so ${l.qty} cannot be sent`,
+            { itemId: l.itemId, available: f.free });
+        }
+      }
+      const docNo = await nextDocNo(conn, 'ST', b.requestDate);
+      const r = await run(
+        `INSERT INTO transfer_requests
+           (doc_no, origin, branch_id, store_id, from_site_id, to_site_id, indent_id,
+            request_date, needed_by, status, note, raised_by)
+         VALUES (?, 'STORES', ?, ?, ?, ?, NULL, ?, ?, 'PENDING', ?, ?)`,
+        [docNo, from.branch_id, from.id, from.id, to.id, b.requestDate, b.neededBy || null, b.note,
+         req.user?.id || null], conn);
+      for (const l of lines) {
+        const item = await one(`SELECT uom_id FROM items WHERE id = ?`, [l.itemId], conn);
+        if (!item) throw badRequest('One of those items is not in the master');
+        await run(
+          `INSERT INTO transfer_request_lines (tr_id, item_id, make_id, uom_id, qty, remark)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [r.insertId, l.itemId, l.makeId, item.uom_id, l.qty, l.remark || null], conn);
+      }
+      await run(`INSERT INTO tr_events (tr_id, action, user_id, note) VALUES (?, 'RAISED', ?, ?)`,
+        [r.insertId, req.user?.id || null, b.note], conn);
+      await log(conn, { entity: 'TR', entityId: r.insertId, docNo, action: 'Raised',
+        detail: `${from.name} to send ${plural(lines.length, 'item')} to ${to.name} · with Procurement for approval`, user: req.user });
+      return { id: r.insertId, docNo };
+    });
+    const v = await one(`SELECT * FROM v_tr_status WHERE tr_id = ?`, [out.id]);
+    res.status(201).json({ ...shape(v), message: `${out.docNo} is with Procurement for approval. Nothing leaves until they approve it.` });
+  }));
+
+/** What a store can send to another: its free stock, item by item. */
+router.get('/stores/:storeId/free', wrap(async (req, res) => {
+  const store = await one(`SELECT id, name FROM sites WHERE id = ? AND site_type = 'STORE'`, [req.params.storeId]);
+  if (!store) throw notFound('No such store');
+  const rows = await many(
+    `SELECT b.item_id, it.code, it.name, u.code AS uom, b.qty AS shelf,
+            COALESCE(h.held_qty, 0) + COALESCE(rv.review_qty, 0) AS held
+       FROM v_stock_balance b JOIN items it ON it.id = b.item_id JOIN uoms u ON u.id = it.uom_id
+       LEFT JOIN v_store_held h ON h.item_id = b.item_id AND h.store_id = b.site_id
+       LEFT JOIN v_store_review rv ON rv.item_id = b.item_id AND rv.store_id = b.site_id
+      WHERE b.site_id = ? AND b.qty > 0.0005 ORDER BY it.name`, [store.id]);
+  res.json({ store, items: rows.map((r) => ({ itemId: r.item_id, code: r.code, name: r.name, uom: r.uom,
+    shelf: Number(r.shelf), held: Number(r.held), free: Math.max(round3(Number(r.shelf) - Number(r.held)), 0) })) });
+}));
+
 /* -------------------------------------------- Procurement approves a TI */
 router.post('/:id/approve',
   validate(z.object({
@@ -168,18 +252,24 @@ router.post('/:id/approve',
     if (!r) throw notFound('No such request');
     if (r.status !== 'PENDING') throw conflict(`${r.doc_no} is not waiting for Procurement`);
     const ok = req.body.action === 'APPROVED';
-    if (!ok && !req.body.note) throw badRequest('Say why — the site that asked sees this');
+    const stores = r.origin === 'STORES';
+    if (!ok && !req.body.note) throw badRequest(stores ? 'Say why — the store that raised it sees this' : 'Say why — the site that asked sees this');
     await tx(async (conn) => {
+      // a store transfer was raised by the store that sends, so approved it is ready to send;
+      // a TI still waits for the site asked to accept it
       await run(
-        `UPDATE transfer_requests SET status = ?, proc_at = NOW(), proc_by = ?, proc_note = ? WHERE id = ?`,
-        [ok ? 'SUBMITTED' : 'REJECTED', req.user?.id || null, req.body.note || null, r.id], conn);
+        `UPDATE transfer_requests SET status = ?, proc_at = NOW(), proc_by = ?, proc_note = ?
+                ${stores && ok ? ', decided_at = NOW(), decided_by = ?' : ''} WHERE id = ?`,
+        stores && ok
+          ? ['ACCEPTED', req.user?.id || null, req.body.note || null, req.user?.id || null, r.id]
+          : [ok ? 'SUBMITTED' : 'REJECTED', req.user?.id || null, req.body.note || null, r.id], conn);
       await run(`INSERT INTO tr_events (tr_id, action, user_id, note) VALUES (?, ?, ?, ?)`,
         [r.id, ok ? 'APPROVED' : 'DECLINED', req.user?.id || null, req.body.note || null], conn);
       await log(conn, { entity: 'TR', entityId: r.id, docNo: r.doc_no,
         action: ok ? 'Approved' : 'Rejected', detail: req.body.note, user: req.user });
     });
     const v = await one(`SELECT * FROM v_tr_status WHERE tr_id = ?`, [r.id]);
-    res.json({ ...shape(v), message: ok ? `${r.doc_no} approved. It is now with ${v.from_name}.` : `${r.doc_no} rejected.` });
+    res.json({ ...shape(v), message: ok ? (stores ? `${r.doc_no} approved. ${v.from_name} can send it to ${v.to_name}.` : `${r.doc_no} approved. It is now with ${v.from_name}.`) : `${r.doc_no} rejected.` });
   }));
 
 /* ==================================================== the store asks */
@@ -381,11 +471,14 @@ router.get('/',
     storeId: z.coerce.number().int().positive().optional(),
     state: z.string().trim().max(20).optional(),
     show: z.enum(['OPEN', 'ALL']).default('OPEN'),
-    origin: z.enum(['STORE', 'SITE']).optional(),
+    origin: z.enum(['STORE', 'SITE', 'STORES']).optional(),
+    // a store's own store transfers: the ones it sends and the ones it receives
+    storeOf: z.coerce.number().int().positive().optional(),
   }), 'query'),
   wrap(async (req, res) => {
     const where = [];
     const params = [];
+    if (req.query.storeOf) { where.push('(v.from_site_id = ? OR v.to_site_id = ?)'); params.push(req.query.storeOf, req.query.storeOf); }
     for (const [k, col] of [['branchId', 'branch_id'], ['fromSiteId', 'from_site_id'],
       ['toSiteId', 'to_site_id'], ['storeId', 'store_id'], ['state', 'state']]) {
       if (req.query[k]) { where.push(`v.${col} = ?`); params.push(req.query[k]); }

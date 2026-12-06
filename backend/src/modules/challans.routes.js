@@ -5,7 +5,7 @@ const { many, one, run, tx } = require('../config/db');
 const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
-const { conflict, notFound, badRequest } = require('../lib/errors');
+const { conflict, notFound, badRequest, forbidden } = require('../lib/errors');
 const { plural } = require('../lib/words');
 const { lockStore, readyFor, fulfil, centralStoreOf } = require('../lib/dispatch');
 
@@ -366,10 +366,22 @@ router.post('/',
     const from = await one(`SELECT * FROM sites WHERE id = ?`, [b.fromSiteId]);
     const to = await one(`SELECT * FROM sites WHERE id = ?`, [b.toSiteId]);
     if (!from || !to) throw badRequest('No such site');
-    // a store sends to every branch it serves; site to site stays within a branch
-    if (from.branch_id !== to.branch_id) {
+    // store to store: only against a store transfer Procurement approved (ST), whatever the branches
+    if (from.site_type === 'STORE' && to.site_type === 'STORE') {
+      if (!b.lines.every((l) => l.trId)) {
+        throw badRequest('A store sends to another store only against a store transfer that Procurement has approved');
+      }
+    } else if (from.branch_id !== to.branch_id) {
+      // a store sends to every branch it serves; and to any site, of any branch, what Procurement
+      // told it to send for that site's PRNs (6 Dec 2026: Procurement chooses the store).
+      // Site to site stays within a branch.
       const serving = from.site_type === 'STORE' ? await centralStoreOf(null, to.branch_id) : null;
-      if (!serving || Number(serving.id) !== Number(from.id)) throw badRequest('Those are in different branches');
+      const instructed = from.site_type === 'STORE' && b.lines.every((l) => l.indentId);
+      if (!instructed && (!serving || Number(serving.id) !== Number(from.id))) {
+        throw badRequest(from.site_type === 'STORE'
+          ? `${to.name} is in another branch: ${from.name} sends there only what Procurement told it to, PRN by PRN`
+          : 'Those are in different branches');
+      }
     }
 
     const out = await tx(async (conn) => {
@@ -469,6 +481,11 @@ router.post('/:id/acknowledge',
         ? 'This challan has not left the store yet'
         : `This challan is ${dc.status.toLowerCase()}`);
     }
+    // the one it is addressed to signs for it: a store for a store, the site's team for a site
+    const dest = await one(`SELECT site_type, name FROM sites WHERE id = ?`, [dc.to_site_id]);
+    const role = req.access?.role;
+    if (role === 'Store' && dest?.site_type !== 'STORE') throw forbidden(`${dest?.name || 'The site'} signs for its own deliveries`);
+    if (['Site', 'Project Manager'].includes(role) && dest?.site_type === 'STORE') throw forbidden(`${dest.name} signs for what comes to it`);
 
     await tx(async (conn) => {
       const ack = await run(

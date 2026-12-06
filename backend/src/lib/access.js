@@ -86,7 +86,8 @@ const WRITES = [
   [/^\/transfers\/\d+\/approve$/, [ROLES.PROCUREMENT]],
   [/^\/transfers\/\d+\/cancel$/, [ROLES.SITE, ROLES.PM, ROLES.STORE, ROLES.PROCUREMENT]],
   [/^\/transfers\/site\/\d+\/reorder$/, [ROLES.SITE, ROLES.PM]],
-  [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE, ROLES.PM]],
+  // a site signs for what comes to it; a central store for what another store sends it (ST, 6 Dec 2026)
+  [/^\/challans\/\d+\/acknowledge$/, [ROLES.SITE, ROLES.PM, ROLES.STORE]],
   // Choosing another source for an approved PRN belongs to Procurement.
   [/^\/transfers$/, [ROLES.PROCUREMENT]],
   [/^\/(indents|consumption|expenses)(\/|$)/, [ROLES.SITE, ROLES.PM]],

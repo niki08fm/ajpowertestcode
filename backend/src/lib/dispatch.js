@@ -74,10 +74,21 @@ async function freeStock(conn, storeId, itemIds) {
   }]));
 }
 
+/** Every central store that can be asked to send: one per branch, Hyderabad, Pune, Bengaluru … */
+function activeStores(conn) {
+  return many(
+    `SELECT st.id, st.name, st.code, st.branch_id, br.name AS branch, st.is_central
+       FROM sites st JOIN branches br ON br.id = st.branch_id
+      WHERE st.site_type = 'STORE' AND st.status = 'ACTIVE'
+      ORDER BY st.is_central DESC, br.name, st.id`, [], conn);
+}
+
 /**
  * Procurement's "send from the store". All the lines or none of them.
- * Each is capped by the PRN item's still-to-decide and by the central
- * store's free stock.
+ * Each line may name the store that sends it (6 Dec 2026: every branch
+ * has its own central store, and Procurement chooses); a line that names
+ * none goes to the store serving the PRN's branch, as before. Each is
+ * capped by the PRN item's still-to-decide and by that store's free stock.
  */
 async function instruct(conn, lines, user) {
   const ids = [...new Set(lines.map((l) => Number(l.indentId)))];
@@ -86,24 +97,41 @@ async function instruct(conn, lines, user) {
   if (prns.length !== ids.length) throw badRequest('One of those PRNs does not exist');
   const notOk = prns.find((p) => p.status !== 'APPROVED');
   if (notOk) throw conflict(`${notOk.doc_no} is not approved`);
-  const branches = [...new Set(prns.map((p) => p.branch_id))];
-  const servers = await Promise.all(branches.map((b) => centralStoreOf(conn, b)));
-  if (servers.some((s) => !s)) throw badRequest('There is no store to send from yet — Planning adds one under Stores');
-  if (new Set(servers.map((s) => s.id)).size > 1) throw badRequest('Those PRNs are served by different stores');
-  const central = servers[0];
-  const store = await lockStore(conn, central.id);
 
-  // several lines for the same PRN item are one decision
+  // the store each line goes to: the one named, else the PRN branch's own
+  const serving = new Map();
+  for (const b of [...new Set(prns.map((p) => p.branch_id))]) serving.set(b, await centralStoreOf(conn, b));
+  const withStore = lines.map((l) => {
+    const prn = prns.find((p) => p.id === Number(l.indentId));
+    const sid = l.storeId ? Number(l.storeId) : serving.get(prn.branch_id)?.id;
+    if (!sid) throw badRequest('There is no store to send from yet — Planning adds one under Stores');
+    return { ...l, storeId: sid };
+  });
+
+  // lock the stores in id order, so two decisions cannot deadlock or promise the same stock
+  const stores = new Map();
+  for (const sid of [...new Set(withStore.map((l) => l.storeId))].sort((a, b) => a - b)) {
+    const st = await lockStore(conn, sid);
+    const live = await one(`SELECT status FROM sites WHERE id = ?`, [sid], conn);
+    if (live.status !== 'ACTIVE') throw badRequest(`${st.name} is not in use`);
+    stores.set(sid, st);
+  }
+
+  // several lines for the same PRN item from the same store are one decision
   const want = new Map();
-  for (const l of lines) {
-    const k = `${Number(l.indentId)}:${Number(l.itemId)}`;
+  for (const l of withStore) {
+    const k = `${l.storeId}:${Number(l.indentId)}:${Number(l.itemId)}`;
     want.set(k, round3((want.get(k) || 0) + Number(l.qty)));
   }
-  const free = await freeStock(conn, store.id, [...new Set(lines.map((l) => Number(l.itemId)))]);
-  const promised = new Map();
-  const made = [];
+  // and a PRN item cannot be sent more, from all stores together, than it still has to decide
+  const perItem = new Map();
   for (const [k, qty] of want) {
-    const [indentId, itemId] = k.split(':').map(Number);
+    const ik = k.split(':').slice(1).join(':');
+    perItem.set(ik, round3((perItem.get(ik) || 0) + qty));
+  }
+  const flowOf = new Map();
+  for (const [ik, qty] of perItem) {
+    const [indentId, itemId] = ik.split(':').map(Number);
     const prn = prns.find((p) => p.id === indentId);
     const f = await one(
       `SELECT item_code, item_name, MIN(make_id) AS make_id, MIN(to_decide_qty) AS to_decide_qty
@@ -116,29 +144,47 @@ async function instruct(conn, lines, user) {
         `${f.item_code} — ${f.item_name}: ${prn.doc_no} has ${round3(room)} still to decide, `
         + `so ${qty} cannot be sent from the store.`, { indentId, itemId, available: room });
     }
-    const total = round3((promised.get(itemId) || 0) + qty);
-    const fr = free.get(itemId) || { free: 0 };
+    flowOf.set(ik, f);
+  }
+
+  const free = new Map();
+  for (const [sid] of stores) {
+    free.set(sid, await freeStock(conn, sid, [...new Set(withStore.filter((l) => l.storeId === sid).map((l) => Number(l.itemId)))]));
+  }
+  const promised = new Map();
+  const made = [];
+  for (const [k, qty] of want) {
+    const [storeId, indentId, itemId] = k.split(':').map(Number);
+    const prn = prns.find((p) => p.id === indentId);
+    const store = stores.get(storeId);
+    const f = flowOf.get(`${indentId}:${itemId}`);
+    const pk = `${storeId}:${itemId}`;
+    const total = round3((promised.get(pk) || 0) + qty);
+    const fr = free.get(storeId).get(itemId) || { free: 0 };
     if (total > fr.free + 0.0005) {
       throw conflict(
         `${f.item_code} — ${f.item_name}: ${store.name} has ${round3(fr.free)} free, `
-        + `so ${total} cannot be promised.`, { itemId, available: fr.free });
+        + `so ${total} cannot be promised.`, { storeId, itemId, available: fr.free });
     }
-    promised.set(itemId, total);
+    promised.set(pk, total);
     const r = await run(
       `INSERT INTO dispatch_instructions (branch_id, store_id, site_id, indent_id, item_id, make_id,
                                           qty, source, created_by)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCUREMENT', ?)`,
       [prn.branch_id, store.id, prn.site_id, indentId, itemId, f.make_id, qty, user?.id || null], conn);
-    made.push({ id: r.insertId, indentId, itemId, qty });
+    made.push({ id: r.insertId, indentId, itemId, qty, storeId });
   }
   for (const p of prns) {
-    const mine = made.filter((m) => m.indentId === p.id);
-    if (mine.length) {
-      await log(conn, { entity: 'PRN', entityId: p.id, docNo: p.doc_no, action: 'Sent from store',
-        detail: `${mine.length} item(s) · to ${store.name}`, user });
+    for (const [sid, st] of stores) {
+      const mine = made.filter((m) => m.indentId === p.id && m.storeId === sid);
+      if (mine.length) {
+        await log(conn, { entity: 'PRN', entityId: p.id, docNo: p.doc_no, action: 'Sent from store',
+          detail: `${mine.length} item(s) · to ${st.name}`, user });
+      }
     }
   }
-  return { store: { id: store.id, name: store.name }, made };
+  const first = stores.values().next().value;
+  return { store: { id: first.id, name: first.name }, stores: [...stores.values()].map((s) => ({ id: s.id, name: s.name })), made };
 }
 
 /**
@@ -221,5 +267,5 @@ async function fulfil(conn, dcLineId, storeId, indentId, itemId, qty) {
 }
 
 module.exports = {
-  round3, lockStore, centralStoreOf, branchesServedBy, servingStoreSql, freeStock, instruct, releaseForGrn, readyFor, fulfil,
+  round3, lockStore, centralStoreOf, activeStores, branchesServedBy, servingStoreSql, freeStock, instruct, releaseForGrn, readyFor, fulfil,
 };

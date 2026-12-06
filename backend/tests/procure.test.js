@@ -294,4 +294,130 @@ describe('procurement', () => {
     assert.equal(it.body.places.find((p) => p.id === S.store).q, 10);
     for (const p of ['/procure/counts', '/procure/home', '/procure/suppliers']) assert.equal((await call(U.buyer)(p)).status, 200, p);
   });
+
+  /* ---------------------------------------------- a central store in every branch (6 Dec 2026) */
+  test('Procurement sees every central store and chooses which sends: Pune sends to a Hyderabad site', async (t) => {
+    if (!live) return t.skip('no database');
+    const [d] = await itemIds(4).then((x) => x.slice(3));
+    S.d = d;
+    const r = await call(U.plan)('/sites/stores', { method: 'POST', body: { name: 'Pune Central Store', branchId: 3, keeperUserId: U.store } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    S.pune = r.body.id;
+    await shelve(S.store, d, 2);
+    await shelve(S.pune, d, 20);
+    const site = await siteWithBoq('Hyderabad site, Pune stock', [{ itemId: d, qty: 100 }]);
+    S.hydSite = site;
+    const prn = await approvedPrn(site, [{ itemId: d, qty: 10 }]);
+    S.punePrn = prn;
+
+    // the decide sheet: every central store, its own marked, and what each has free
+    const sh = (await call(U.buyer)(`/procure/prns/${prn}`)).body;
+    assert.ok(sh.stores.some((x) => x.id === S.store && x.own), 'the Hyderabad store is the site\'s own');
+    assert.ok(sh.stores.some((x) => x.id === S.pune && !x.own && /Pune/.test(x.branch)), 'and Pune\'s is there too');
+    const at = sh.lines[0].at;
+    assert.equal(at.find((x) => x.storeId === S.store).free, 2);
+    assert.equal(at.find((x) => x.storeId === S.pune).free, 20);
+
+    // more than Pune has free cannot be promised
+    const over = await call(U.buyer)(`/procure/prns/${prn}/decide`, { method: 'POST', body: { lines: [{ itemId: d, from: [{ storeId: S.pune, qty: 21 }] }] } });
+    assert.equal(over.status, 409);
+    // nor more than the PRN still has to decide, across the stores together
+    const tooMuch = await call(U.buyer)(`/procure/prns/${prn}/decide`, { method: 'POST', body: { lines: [{ itemId: d, from: [{ storeId: S.store, qty: 2 }, { storeId: S.pune, qty: 9 }] }] } });
+    assert.equal(tooMuch.status, 409);
+
+    // 2 from Hyderabad, 8 from Pune
+    const ok = await call(U.buyer)(`/procure/prns/${prn}/decide`, { method: 'POST', body: { lines: [{ itemId: d, from: [{ storeId: S.store, qty: 2 }, { storeId: S.pune, qty: 8 }] }] } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.match(ok.body.message, /from Pune Central Store/);
+    const [ins] = await pool.query(`SELECT store_id, qty FROM dispatch_instructions WHERE indent_id = ? ORDER BY store_id`, [prn]);
+    assert.deepEqual(ins.map((x) => [x.store_id, Number(x.qty)]), [[S.store, 2], [S.pune, 8]].sort((a, b) => a[0] - b[0]));
+
+    // the PRN is in the Pune store's own queue, ready to pack
+    const q = (await call(U.store)(`/storeops/queue?storeId=${S.pune}`)).body;
+    const row = (q.prns || q).find((x) => x.prn.id === prn);
+    assert.ok(row, 'Pune sees the Hyderabad PRN');
+    assert.equal(row.lines[0].ready, 8);
+
+    // Pune sends to the Hyderabad site what it was told to, PRN by PRN — nothing else, and not more
+    const loose = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: site.id, dcDate: today(), dispatch: true, lines: [{ itemId: d, qty: 8 }] } });
+    assert.equal(loose.status, 400, 'a line with no PRN cannot cross to another branch\'s site');
+    const more = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: site.id, dcDate: today(), dispatch: true, lines: [{ indentId: prn, itemId: d, qty: 9 }] } });
+    assert.equal(more.status, 409);
+    const dc = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: site.id, dcDate: today(), dispatch: true, lines: [{ indentId: prn, itemId: d, qty: 8 }] } });
+    assert.equal(dc.status, 201, JSON.stringify(dc.body));
+    const [[bal]] = await pool.query(`SELECT COALESCE(SUM(qty), 0) AS q FROM stock_movements WHERE site_id = ? AND item_id = ?`, [S.pune, d]);
+    assert.equal(Number(bal.q), 12, 'it left Pune');
+  });
+
+  test('one store sends to another only with Procurement\'s approval; the other store signs for it', async (t) => {
+    if (!live) return t.skip('no database');
+    const d = S.d;
+    // more than Pune has free cannot be offered
+    const big = await call(U.store)('/transfers/stores', { method: 'POST', body: {
+      fromStoreId: S.pune, toStoreId: S.store, requestDate: today(), note: 'Hyderabad is short', lines: [{ itemId: d, qty: 13 }] } });
+    assert.equal(big.status, 409);
+    assert.equal((await call(U.store)('/transfers/stores', { method: 'POST', body: {
+      fromStoreId: S.pune, toStoreId: S.pune, requestDate: today(), note: 'x', lines: [{ itemId: d, qty: 1 }] } })).status, 400, 'not to itself');
+
+    const st = await call(U.store)('/transfers/stores', { method: 'POST', body: {
+      fromStoreId: S.pune, toStoreId: S.store, requestDate: today(), neededBy: inDays(3), note: 'Hyderabad is short for the towers', lines: [{ itemId: d, qty: 5 }] } });
+    assert.equal(st.status, 201, JSON.stringify(st.body));
+    assert.match(st.body.docNo, /^ST\//);
+    assert.equal(st.body.state, 'APPROVAL');
+    assert.equal(st.body.origin, 'STORES');
+    // held at Pune from now: not free to promise to a PRN
+    const free = (await call(U.store)(`/transfers/stores/${S.pune}/free`)).body.items.find((x) => x.itemId === d);
+    assert.equal(free.free, 7, '12 on the shelf, 5 held for the transfer');
+
+    // nothing can leave before Procurement approves
+    const early = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: S.store, dcDate: today(), dispatch: true, lines: [{ trId: st.body.id, itemId: d, qty: 5 }] } });
+    assert.equal(early.status, 409);
+
+    // with Procurement, on its own sheet
+    const inbox = (await call(U.buyer)('/approvals')).body.rows;
+    assert.ok(inbox.some((x) => x.type === 'STORE_TRANSFER' && x.id === st.body.id), 'in Procurement\'s approvals');
+    const sheet = (await call(U.buyer)(`/approvals/sheet/STORE_TRANSFER/${st.body.id}`)).body;
+    assert.equal(sheet.can, true);
+    assert.equal(sheet.typeName, 'Store transfer');
+    const ap = await call(U.buyer)(`/transfers/${st.body.id}/approve`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(ap.status, 200, JSON.stringify(ap.body));
+    assert.equal(ap.body.state, 'TO_SEND', 'approved, the store that raised it can send it');
+
+    // store to store only against an approved transfer
+    const noTr = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: S.store, dcDate: today(), dispatch: true, lines: [{ itemId: d, qty: 5 }] } });
+    assert.equal(noTr.status, 400);
+    const dc = await call(U.store)('/challans', { method: 'POST', body: {
+      fromSiteId: S.pune, toSiteId: S.store, dcDate: today(), dispatch: true, lines: [{ trId: st.body.id, itemId: d, qty: 5 }] } });
+    assert.equal(dc.status, 201, JSON.stringify(dc.body));
+    const mid = (await call(U.store)(`/transfers/${st.body.id}`)).body;
+    assert.equal(mid.state, 'IN_TRANSIT');
+
+    // the Hyderabad store signs for it, and it is on Hyderabad's shelf
+    const [[line]] = await pool.query(`SELECT id FROM delivery_challan_lines WHERE dc_id = ?`, [dc.body.id]);
+    const ack = await call(U.store)(`/challans/${dc.body.id}/acknowledge`, { method: 'POST', body: { ackDate: today(), lines: [{ dcLineId: line.id, qty: 5 }] } });
+    assert.equal(ack.status, 201, JSON.stringify(ack.body));
+    const [[h]] = await pool.query(`SELECT COALESCE(SUM(qty), 0) AS q FROM stock_movements WHERE site_id = ? AND item_id = ?`, [S.store, d]);
+    assert.equal(Number(h.q), 7, 'the 2 still waiting for the site, and the 5 from Pune');
+    assert.equal((await call(U.store)(`/transfers/${st.body.id}`)).body.state, 'COMPLETE');
+    const mine = (await call(U.store)(`/transfers?origin=STORES&storeOf=${S.store}&show=ALL`)).body.rows;
+    assert.ok(mine.some((x) => x.id === st.body.id), 'on the receiving store\'s list too');
+  });
+
+  test('Procurement may reject a store transfer, with a reason; the stock is free again', async (t) => {
+    if (!live) return t.skip('no database');
+    const st = await call(U.store)('/transfers/stores', { method: 'POST', body: {
+      fromStoreId: S.pune, toStoreId: S.store, requestDate: today(), note: 'Spare for Hyderabad', lines: [{ itemId: S.d, qty: 4 }] } });
+    assert.equal(st.status, 201);
+    assert.equal((await call(U.store)(`/transfers/stores/${S.pune}/free`)).body.items.find((x) => x.itemId === S.d).free, 3);
+    assert.equal((await call(U.buyer)(`/transfers/${st.body.id}/approve`, { method: 'POST', body: { action: 'REJECTED' } })).status, 400, 'a reason');
+    const no = await call(U.buyer)(`/transfers/${st.body.id}/approve`, { method: 'POST', body: { action: 'REJECTED', note: 'Pune needs it for Hinjewadi' } });
+    assert.equal(no.status, 200);
+    assert.equal(no.body.state, 'DECLINED');
+    assert.equal((await call(U.store)(`/transfers/stores/${S.pune}/free`)).body.items.find((x) => x.itemId === S.d).free, 7, 'held no more');
+  });
 });

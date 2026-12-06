@@ -111,6 +111,31 @@ describe('logins', () => {
     assert.ok(me.writes.filter(([, ok]) => ok).every(([w]) => /decide|rabills|comment/.test(w)), 'a GM writes only approvals');
   });
 
+  test('a store transfer: a store raises it and signs for one sent to it; only Procurement approves it', async (t) => {
+    if (!live) return t.skip('no database');
+    const writes = async (tok) => (await call('/auth/me', { token: tok })).body.access.writes;
+    // the first rule that matches decides, as in the browser
+    const may = (ws, path) => !!(ws.find(([w]) => new RegExp(w).test(path)) || [])[1];
+    const store = await writes(T.store);
+    assert.ok(may(store, '/transfers/stores'), 'a store raises a store transfer');
+    assert.ok(may(store, '/challans/7/acknowledge'), 'and signs for what another store sends it');
+    assert.ok(!may(store, '/transfers/7/approve'), 'but does not approve one');
+    assert.ok(may(await writes(T.procure), '/transfers/7/approve'), 'Procurement approves it');
+    assert.ok(!may(await writes(T.ravi), '/transfers/stores'), 'a site does not raise one');
+    // a store does not sign for a site's delivery
+    const [[st]] = await pool.query(`SELECT id FROM sites WHERE site_type = 'STORE' ORDER BY id LIMIT 1`);
+    if (st) {
+      const [[dc]] = await pool.query(
+        `SELECT dc.id FROM delivery_challans dc JOIN sites t ON t.id = dc.to_site_id
+          WHERE t.site_type = 'SITE' AND dc.status IN ('DISPATCHED','PART_ACK') LIMIT 1`);
+      if (dc) {
+        const r = await call(`/challans/${dc.id}/acknowledge`, { token: T.store, method: 'POST',
+          body: { ackDate: new Date().toISOString().slice(0, 10), lines: [{ dcLineId: 1, qty: 1 }] } });
+        assert.equal(r.status, 403);
+      }
+    }
+  });
+
   test('a site login sees its own sites and raises nothing elsewhere', async (t) => {
     if (!live) return t.skip('no database');
     const seen = (await call('/sites', { token: T.vikram })).body.map((s) => s.id);

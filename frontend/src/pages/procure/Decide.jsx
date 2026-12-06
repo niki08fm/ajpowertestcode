@@ -155,10 +155,18 @@ function DecideBody({ data }) {
   const nav = useNavigate();
   const toast = useToast();
   const { prn, lines } = data;
+  // every central store — Hyderabad, Pune, Bengaluru — and the site's own first (6 Dec 2026)
+  const stores = [...(data.stores || [])].sort((a, b) => Number(b.own) - Number(a.own));
+  const own = stores.find((x) => x.own);
+  // "Central Store - Hyderabad" or "Pune Central Store" reads as the city
+  const short = (n) => String(n || '').replace(/central\s*store/i, '').replace(/^[\s\-–—:]+|[\s\-–—:]+$/g, '').trim() || n;
+  const freeAt = (x, sid) => Math.max(0, (x.at || []).find((y) => y.storeId === sid)?.free || 0);
   const [where, setWhere] = useState(null);
   const [busy, setBusy] = useState(false);
   const [d, setD] = useState(() => Object.fromEntries(lines.map((x) => [x.itemId, {
-    mode: x.buy < 0.0005 ? 'store' : x.store < 0.0005 ? 'buy' : 'split', store: String(x.store), buy: String(x.buy), xferFrom: '', xferQty: '' }])));
+    mode: x.buy < 0.0005 ? 'store' : x.store < 0.0005 ? 'buy' : 'split',
+    from: Object.fromEntries(stores.map((st) => [st.id, st.own && x.store > 0.0005 ? String(x.store) : ''])),
+    buy: String(x.buy), xferFrom: '', xferQty: '' }])));
   const head = <PageHead back={{ to: '/procure/prns', label: 'PRNs' }} title={`Decide ${prn.docNo}`} sub={`${prn.site} · needed by ${D(prn.need, true)}`} />;
   if (!lines.length) {
     return (<>{head}<div className="page-body"><Card><Empty title="Nothing left to decide on this PRN">Every line is from the store, in the cart, ordered or asked of a site.</Empty>
@@ -166,15 +174,18 @@ function DecideBody({ data }) {
   }
   const set = (i, o) => setD({ ...d, [i]: { ...d[i], ...o } });
   const calc = (x) => {
-    const s = d[x.itemId]; const fr = Math.max(0, x.free);
-    if (s.mode === 'store') return { st: x.toDecide, by: 0, xq: 0, fr };
-    if (s.mode === 'buy') return { st: 0, by: x.toDecide, xq: 0, fr };
-    return { st: Number(s.store) || 0, by: Number(s.buy) || 0, xq: s.xferFrom ? Number(s.xferQty) || 0 : 0, fr };
+    const s = d[x.itemId]; const fr = own ? freeAt(x, own.id) : Math.max(0, x.free);
+    if (s.mode === 'store') return { st: x.toDecide, by: 0, xq: 0, fr, from: own ? [{ storeId: own.id, qty: x.toDecide }] : [] };
+    if (s.mode === 'buy') return { st: 0, by: x.toDecide, xq: 0, fr, from: [] };
+    const from = stores.map((st) => ({ storeId: st.id, qty: Number(s.from[st.id]) || 0 })).filter((y) => y.qty > 0.0005);
+    return { st: r3(from.reduce((t, y) => t + y.qty, 0)), by: Number(s.buy) || 0, xq: s.xferFrom ? Number(s.xferQty) || 0 : 0, fr, from };
   };
   const rows = lines.map((x) => {
     const c = calc(x); const sum = r3(c.st + c.by + c.xq);
     const site = x.sites.find((y) => String(y.siteId) === d[x.itemId].xferFrom);
-    c.bad = c.st > c.fr + 0.0005 ? `Only ${q(c.fr, x.uom)} is free in the store` : sum > x.toDecide + 0.0005 ? `That is more than the ${q(x.toDecide, x.uom)} still to decide`
+    const over = c.from.find((y) => y.qty > freeAt(x, y.storeId) + 0.0005);
+    const overSt = over && stores.find((st) => st.id === over.storeId);
+    c.bad = overSt ? `Only ${q(freeAt(x, overSt.id), x.uom)} is free at ${overSt.name}` : sum > x.toDecide + 0.0005 ? `That is more than the ${q(x.toDecide, x.uom)} still to decide`
       : site && c.xq > site.holds + 0.0005 ? `${site.name} holds only ${q(site.holds, x.uom)}` : '';
     c.rest = r3(x.toDecide - sum); c.site = site;
     return { x, c };
@@ -184,7 +195,7 @@ function DecideBody({ data }) {
   const confirm = async () => {
     setBusy(true);
     try {
-      const out = await api.post(`/procure/prns/${prn.id}/decide`, { lines: rows.map((y) => ({ itemId: y.x.itemId, store: y.c.st, buy: y.c.by, xferFrom: y.c.xq ? Number(d[y.x.itemId].xferFrom) : null, xferQty: y.c.xq })) });
+      const out = await api.post(`/procure/prns/${prn.id}/decide`, { lines: rows.map((y) => ({ itemId: y.x.itemId, from: y.c.from, buy: y.c.by, xferFrom: y.c.xq ? Number(d[y.x.itemId].xferFrom) : null, xferQty: y.c.xq })) });
       toast(out.message, 'ok'); nav('/procure/prns');
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
@@ -193,21 +204,28 @@ function DecideBody({ data }) {
       {head}
       <div className="page-body">
         <KV items={[['Site', prn.site], ['Needed by', D(prn.need, true), prn.need && prn.need < todayIso() ? 'late' : ''], ['Raised by', prn.by || '—', D(prn.raised)], ['Approved by', prn.approvedBy.length ? prn.approvedBy.join(', ') : '—']]} />
-        <Tip n="✓" title="Choose for each item: from the store, buy it, or split.">It starts on the suggestion — free stock first. Anything you leave undecided stays here for later.</Tip>
+        <Tip n="✓" title="Choose for each item: from a central store, buy it, or split.">{`It starts on the suggestion — free stock at ${own ? own.name : 'the site\'s own store'} first. Every central store's free stock is shown; under Split, say how much each one sends. Anything you leave undecided stays here for later.`}</Tip>
         <div className="dc-lines">{rows.map(({ x, c }) => {
           const s = d[x.itemId];
           const mode = (m, l, dis, tip) => <button type="button" className={`seg-b${s.mode === m ? ' on' : ''}`} aria-pressed={s.mode === m ? 'true' : 'false'} disabled={dis} title={tip || undefined} onClick={() => set(x.itemId, { mode: m })}>{l}</button>;
+          const elsewhere = stores.filter((st) => !st.own && freeAt(x, st.id) > 0.0005);
           const result = c.bad ? <span className="bad-t">{c.bad}</span> : (
-            <span className="dc-res">{[c.st > 0.0005 ? <span key="s" className="sg sg-st">{`${num(c.st)} from the store`}</span> : null, c.by > 0.0005 ? <span key="b" className="sg sg-by">{`${num(c.by)} to the cart`}</span> : null,
+            <span className="dc-res">{[...c.from.map((y) => <span key={`s${y.storeId}`} className="sg sg-st">{`${num(y.qty)} from ${short(stores.find((st) => st.id === y.storeId)?.name)}`}</span>), c.by > 0.0005 ? <span key="b" className="sg sg-by">{`${num(c.by)} to the cart`}</span> : null,
               c.xq > 0.0005 ? <span key="x" className="sg sg-xf">{`${num(c.xq)} asked of ${c.site?.name || 'a site'}`}</span> : null, c.rest > 0.0005 ? <span key="r" className="sg sg-td">{`${num(c.rest)} left to decide`}</span> : null]}</span>);
           return (
             <section key={x.itemId} className={`dc-line${c.bad ? ' bad' : ''}`}>
-              <div className="dc-top"><Avatar code={x.code} size={42} /><span className="t"><b>{x.name}</b><small>{`${x.code} · ${x.uom} · free in store ${num(c.fr)} · last paid ${x.last ? `${inr(x.last)}/${x.uom}` : '—'}`}</small><button type="button" className="btn link sw-wl" onClick={() => setWhere(x.itemId)}>Where it lies</button></span>
+              <div className="dc-top"><Avatar code={x.code} size={42} /><span className="t"><b>{x.name}</b><small>{`${x.code} · ${x.uom} · last paid ${x.last ? `${inr(x.last)}/${x.uom}` : '—'}`}</small>
+                <span className="dc-stores">{stores.map((st) => <span key={st.id} className={`dc-st${freeAt(x, st.id) > 0.0005 ? ' has' : ''}${st.own ? ' own' : ''}`} title={`${st.name}${st.own ? ' · the site\'s own store' : ''}: ${num(freeAt(x, st.id))} ${x.uom} free`}>{`${short(st.name)} `}<b>{num(freeAt(x, st.id))}</b></span>)}</span><button type="button" className="btn link sw-wl" onClick={() => setWhere(x.itemId)}>Where it lies</button></span>
                 <span className="dp-ready"><small>To decide</small><b>{num(x.toDecide)}</b></span></div>
-              <div className="dc-modes"><span className="seg" role="group" aria-label={`How to fulfil ${x.name}`}>{mode('store', 'From the store', c.fr < x.toDecide - 0.0005, c.fr < x.toDecide - 0.0005 ? `Only ${q(c.fr, x.uom)} is free — split it` : '')}{mode('buy', 'Buy it')}{mode('split', x.sites.length ? 'Split or ask a site' : 'Split')}</span>{result}</div>
+              <div className="dc-modes"><span className="seg" role="group" aria-label={`How to fulfil ${x.name}`}>{mode('store', own ? `From ${short(own.name)}` : 'From the store', c.fr < x.toDecide - 0.0005, c.fr < x.toDecide - 0.0005 ? `Only ${q(c.fr, x.uom)} is free — split it` : '')}{mode('buy', 'Buy it')}{mode('split', elsewhere.length ? 'Other stores · split' : x.sites.length ? 'Split or ask a site' : 'Split')}</span>{result}</div>
+              {s.mode !== 'split' && c.fr < x.toDecide - 0.0005 && elsewhere.length ? <div className="dc-hint">{`${elsewhere.map((st) => `${short(st.name)} has ${num(freeAt(x, st.id))}`).join(' · ')} free — choose `}<button type="button" className="btn link" onClick={() => set(x.itemId, { mode: 'split' })}>Other stores · split</button></div> : null}
               {s.mode === 'split' ? (
                 <div className="dc-split">
-                  <label><span>From the store</span><input className="inp num" inputMode="decimal" value={s.store} aria-label={`From the store, ${x.name}`} onChange={(e) => set(x.itemId, { store: clean(e.target.value) })} /></label>
+                  {stores.map((st) => (
+                    <label key={st.id}><span>{`From ${short(st.name)}`}<small className="muted">{` · ${num(freeAt(x, st.id))} free${st.own ? ' · own' : ''}`}</small></span>
+                      <input className={`inp num${(Number(s.from[st.id]) || 0) > freeAt(x, st.id) + 0.0005 ? ' bad' : ''}`} inputMode="decimal" value={s.from[st.id]} placeholder="0" disabled={freeAt(x, st.id) < 0.0005 && !s.from[st.id]}
+                        aria-label={`From ${st.name}, ${x.name}`} onChange={(e) => set(x.itemId, { from: { ...s.from, [st.id]: clean(e.target.value) } })} /></label>
+                  ))}
                   <label><span>Buy</span><input className="inp num" inputMode="decimal" value={s.buy} aria-label={`Buy, ${x.name}`} onChange={(e) => set(x.itemId, { buy: clean(e.target.value) })} /></label>
                   {x.sites.length ? (
                     <label className="w"><span>Ask a site that holds spare</span><span className="gap" style={{ flexWrap: 'nowrap', gap: '6px' }}>
@@ -219,7 +237,7 @@ function DecideBody({ data }) {
             </section>
           );
         })}</div>
-        <div className="pk-bar"><span className={bad ? 'warn-t' : 'muted'}>{bad ? `Fix ${plural(bad, 'line')} first` : [tot.st ? `${plural(tot.st, 'line')} from the store` : '', tot.by ? `${plural(tot.by, 'line')} to the cart` : '', tot.xq ? `${plural(tot.xq, 'line')} asked of a site` : ''].filter(Boolean).join(' · ') || 'Nothing chosen yet'}</span><span className="sp" />
+        <div className="pk-bar"><span className={bad ? 'warn-t' : 'muted'}>{bad ? `Fix ${plural(bad, 'line')} first` : [tot.st ? `${plural(tot.st, 'line')} from the stores` : '', tot.by ? `${plural(tot.by, 'line')} to the cart` : '', tot.xq ? `${plural(tot.xq, 'line')} asked of a site` : ''].filter(Boolean).join(' · ') || 'Nothing chosen yet'}</span><span className="sp" />
           <Btn onClick={() => nav('/procure/prns')}>Cancel</Btn><Btn kind="pri" icon="check" disabled={bad > 0 || none || busy} onClick={confirm}>Confirm decisions</Btn></div>
       </div>
       {where ? <WhereSheet itemId={where} onClose={() => setWhere(null)} /> : null}

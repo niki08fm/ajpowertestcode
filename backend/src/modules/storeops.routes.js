@@ -250,9 +250,14 @@ router.get('/home', validate(storeQuery, 'query'), wrap(async (req, res) => {
                     FROM stock_loss_lines l JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id WHERE l.note_id = n.id) AS what
             FROM stock_loss_notes n WHERE n.store_id = ? AND n.status = 'PENDING' ORDER BY n.id DESC`, [store.id]),
   ]);
+  // store transfers (ST) that need this store: approved and still to send, or on the road to it
+  const stx = await one(
+    `SELECT SUM(from_site_id = ? AND state IN ('TO_SEND','PART_SENT')) AS send,
+            SUM(to_site_id = ? AND state IN ('IN_TRANSIT','PART_SENT') AND sent_qty > acked_qty + 0.0005) AS recv
+       FROM v_tr_status WHERE origin = 'STORES' AND (from_site_id = ? OR to_site_id = ?)`, [store.id, store.id, store.id, store.id]);
   const t = today();
   res.json({
-    store, queue,
+    store, queue, transfers: { send: N(stx?.send), receive: N(stx?.recv) },
     short: rows.filter((r) => r.st.k === 'short').map(({ value, ...r }) => r),
     inbound: inbound.map((x) => ({ poId: x.po_id, docNo: x.doc_no, supplier: x.supplier_name, expected: iso(x.expected_date),
       late: !!x.expected_date && iso(x.expected_date) < t, part: N(x.received_qty) > 0.0005, still: x.still ? x.still.split('|') : [] })),

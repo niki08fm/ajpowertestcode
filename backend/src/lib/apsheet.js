@@ -20,7 +20,7 @@ const money = (n) => {
   return v < 0 ? `−${s}` : s;
 };
 const policy = (b) => (!b ? '—' : !Number(b.over_allow) ? 'Hard stop at the estimate' : N(b.over_pct) > 0 ? `Warn, up to ${N(b.over_pct)}% over the estimate` : 'No limit');
-const TYPE = { AMENDMENT: 'WO amendment', BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', DAMAGE: 'Damage / missing note' };
+const TYPE = { AMENDMENT: 'WO amendment', BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', STORE_TRANSFER: 'Store transfer', DAMAGE: 'Damage / missing note' };
 
 async function sheet(type, id, user) {
   const me = Number(user?.id || 0);
@@ -287,6 +287,31 @@ async function sheet(type, id, user) {
     can = pending && user?.department === 'Procurement';
     waiting = pending ? ['Procurement'] : [];
     out.open = `/site/transfers/${id}`;
+  } else if (type === 'STORE_TRANSFER') {
+    // ST: one central store sends stock to another; Procurement approves it first
+    const r = await one(`SELECT v.* FROM v_tr_status v WHERE v.tr_id = ? AND v.origin = 'STORES'`, [id]);
+    if (!r) throw notFound('No such store transfer');
+    out.docNo = r.doc_no; siteName = r.from_name;
+    const ls = await many(`SELECT l.qty, l.item_id, it.code, it.name, u.code AS uom, l.remark,
+                                  (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.site_id = ? AND m.item_id = l.item_id) AS there,
+                                  (SELECT COALESCE(SUM(m.qty), 0) FROM stock_movements m WHERE m.site_id = ? AND m.item_id = l.item_id) AS here,
+                                  -- what the receiving store's branch is still waiting for on approved PRNs
+                                  (SELECT COALESCE(SUM(f.to_deliver_qty), 0) FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
+                                    JOIN sites s ON s.id = i.site_id JOIN sites ts ON ts.id = ?
+                                    WHERE f.item_id = l.item_id AND i.status = 'APPROVED' AND s.branch_id = ts.branch_id) AS wanted
+                             FROM transfer_request_lines l JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id
+                            WHERE l.tr_id = ? ORDER BY it.name`, [r.from_site_id, r.to_site_id, r.to_site_id, id]);
+    out.kv = [['From', r.from_name], ['To', r.to_name], ['Raised by', r.raised_by_name || '—', iso(r.request_date)], ['Needed by', iso(r.needed_by) || '—']];
+    out.text = r.note ? `“${r.note}”` : null;
+    out.tables.push({ title: 'What goes', sub: `Held at ${r.from_name} from the moment it was raised · quantities only`,
+      cols: [{ k: 'i', label: 'Item', sub: 'c' }, { k: 'q', label: 'To send', al: 'r' }, { k: 't', label: `${r.from_name} holds`, al: 'r' },
+        { k: 'h', label: `${r.to_name} holds`, al: 'r' }, { k: 'w', label: 'Its branch still needs', al: 'r' }],
+      rows: ls.map((l, i) => ({ i: l.name, c: l.remark ? `${l.code} · ${l.remark}` : l.code, q: `${Q(l.qty)} ${l.uom}`, t: Q(l.there),
+        h: Q(l.here), w: N(l.wanted) > 0.0005 ? Q(l.wanted) : '—', _key: i })) });
+    pending = r.status === 'PENDING';
+    can = pending && user?.department === 'Procurement';
+    waiting = pending ? ['Procurement'] : [];
+    out.open = `/store/transfers/${id}`;
   } else {
     throw notFound('No such kind of document');
   }

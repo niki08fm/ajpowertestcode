@@ -92,6 +92,8 @@ const StockAudit = lazy(() => import('./pages/store/Audit'));
 const StoreRequests = lazy(() => import('./pages/store/Requests'));
 const StoreReceive = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreReceive })));
 const StoreChallans = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreChallans })));
+const StoreTransfers = lazy(() => import('./pages/store/Transfers'));
+const StoreTransfer = lazy(() => import('./pages/store/Transfers').then((m) => ({ default: m.StoreTransfer })));
 const SiteProgress = lazy(() => import('./pages/site/Progress'));
 const WhoHolds = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.People })));
 const SiteExpenses = lazy(() => import('./pages/site/Expenses'));
@@ -218,6 +220,8 @@ export const SECTIONS = [
       { to: '/store/fulfil', icon: 'clip', label: 'PRNs to fulfil' },
       { to: '/grns', icon: 'down', label: 'Receive from suppliers', end: true, badge: 'grn', badgeSays: 'orders to receive' },
       { to: '/store/requests', icon: 'cart', label: 'Request material' },
+      // one central store sends to another, with Procurement's approval (6 Dec 2026)
+      { to: '/store/transfers', icon: 'swap', label: 'Store transfers', badge: 'stx', tone: 'y', badgeSays: 'transfers to send or receive' },
       { to: '/stock', icon: 'box', label: 'Stock' },
       { to: '/store/audit', icon: 'check', label: 'Stock audit' },
       { to: '/store/losses', icon: 'alert', label: 'Damage & missing', badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for approval' },
@@ -245,6 +249,7 @@ export const SECTIONS = [
       { to: '/pending-suppliers', icon: 'clock', label: 'Pending with suppliers' },
       { to: '/invoices', icon: 'wallet', label: 'Invoices' },
       { to: '/procure/stock', icon: 'box', label: 'Stock', more: true, badge: 'short', tone: 'r', badgeSays: 'items short for open PRNs' },
+      { to: '/store/transfers', icon: 'swap', label: 'Store transfers', more: true },
       { to: '/store/losses', icon: 'alert', label: 'Damage & missing', more: true, badge: 'lossb', tone: 'y', badgeSays: 'notes waiting for you to check' },
       { to: '/suppliers', icon: 'users', label: 'Suppliers', more: true },
       { to: '/items', label: 'Item master', icon: 'book', more: true },
@@ -617,6 +622,7 @@ function Shell({ children }) {
     approvals: approvalsWaiting || 0,
     dsp: (storeBoard.data?.queue || []).filter((o) => o.lines.some((x) => x.ready > 0.0005)).length,
     grn: (storeBoard.data?.inbound || []).length,
+    stx: (storeBoard.data?.transfers?.send || 0) + (storeBoard.data?.transfers?.receive || 0),
     lossb: access.role === 'Procurement' ? procBoard.data?.lossb || 0 : (storeBoard.data?.losses || []).length,
     dec: procBoard.data?.dec || 0,
     cart: procBoard.data?.cart || 0,
@@ -1005,6 +1011,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/losses/:id" element={<Loss />} />
                 <Route path="/store/audit" element={<StockAudit />} />
                 <Route path="/store/requests" element={<StoreRequests />} />
+                <Route path="/store/transfers" element={<StoreTransfers />} />
+                <Route path="/store/transfers/:id" element={<StoreTransfer />} />
                 <Route path="/stock/:itemId" element={<StoreStockItem />} />
                 {/* the older store screens were replaced by Pack & dispatch, PRNs to fulfil and Stock */}
                 <Route path="/store/prns" element={<Navigate to="/store/fulfil" replace />} />

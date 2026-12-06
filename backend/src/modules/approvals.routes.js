@@ -258,7 +258,26 @@ const SINGLE = {
       JOIN sites t     ON t.id = r.to_site_id
       JOIN branches br ON br.id = r.branch_id
       LEFT JOIN users ru ON ru.id = r.raised_by
-     WHERE r.status = 'PENDING'`,
+     WHERE r.status = 'PENDING' AND r.origin = 'SITE'`,
+
+  // ST: one central store sends stock to another; Procurement approves it (6 Dec 2026)
+  STORE_TRANSFER: `
+    SELECT 'STORE_TRANSFER' AS type, r.id, r.doc_no, r.from_site_id AS site_id,
+           f.name AS site_name, f.code AS site_code,
+           r.branch_id, br.name AS branch_name, ru.name AS raised_by_name,
+           r.request_date AS raised_on, r.needed_by,
+           r.created_at AS waiting_since,
+           NULL AS amount,
+           CONCAT('To ', t.name, ' · ', (SELECT COUNT(*) FROM transfer_request_lines l WHERE l.tr_id = r.id),
+                  IF((SELECT COUNT(*) FROM transfer_request_lines l WHERE l.tr_id = r.id) = 1, ' item', ' items')) AS summary,
+           0 AS flags,
+           NULL AS approver_id, 1 AS level, 1 AS levels, NULL AS level1_by
+      FROM transfer_requests r
+      JOIN sites f     ON f.id = r.from_site_id
+      JOIN sites t     ON t.id = r.to_site_id
+      JOIN branches br ON br.id = r.branch_id
+      LEFT JOIN users ru ON ru.id = r.raised_by
+     WHERE r.status = 'PENDING' AND r.origin = 'STORES'`,
 };
 
 // Damage and missing notes from the store: Procurement checks (level 1),
@@ -294,7 +313,7 @@ const QUERIES = { ...CHAINED, ...SINGLE, ...DAMAGE };
 function mine(row, me) {
   if (!me) return false;
   const level = Number(row.level || 1);
-  if (row.type === 'SITE_TRANSFER') return me.department === 'Procurement';
+  if (row.type === 'SITE_TRANSFER' || row.type === 'STORE_TRANSFER') return me.department === 'Procurement';
   if (row.type === 'RECON') {
     if (level === 1) return Number(row.approver_id) === Number(me.id);
     if (level === 2) return Number(row.approver_id) === Number(me.id);
@@ -364,7 +383,7 @@ function withWhom(r, users) {
     if (level === 2) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
     return { role: 'Management', who: users.filter((u) => u.department === 'Management').map((u) => u.name) };
   }
-  if (r.type === 'SITE_TRANSFER') return { role: 'Procurement', who: users.filter((u) => u.department === 'Procurement').map((u) => u.name) };
+  if (r.type === 'SITE_TRANSFER' || r.type === 'STORE_TRANSFER') return { role: 'Procurement', who: users.filter((u) => u.department === 'Procurement').map((u) => u.name) };
   if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
   if (r.type === 'EXPENSE' && level === 2) return { role: 'Accounts', who: users.filter((u) => u.department === 'Accounts').map((u) => u.name) };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
@@ -486,10 +505,12 @@ router.get('/decided',
           WHERE e.user_id = ? AND e.action IN ('ACCEPTED','REJECTED')
             AND e.created_at >= NOW() - INTERVAL ? DAY
          UNION ALL
-         SELECT 'SITE_TRANSFER', r.id, r.doc_no, t.name, t.branch_id, IF(e.action = 'DECLINED', 'REJECTED', e.action), e.note,
+         SELECT IF(r.origin = 'STORES', 'STORE_TRANSFER', 'SITE_TRANSFER'), r.id, r.doc_no,
+                IF(r.origin = 'STORES', f2.name, t.name), t.branch_id, IF(e.action = 'DECLINED', 'REJECTED', e.action), e.note,
                 1, 1, NULL, e.created_at
            FROM tr_events e JOIN transfer_requests r ON r.id = e.tr_id
            JOIN sites t ON t.id = r.to_site_id
+           JOIN sites f2 ON f2.id = r.from_site_id
           WHERE e.user_id = ? AND e.action IN ('APPROVED','DECLINED')
             AND e.created_at >= NOW() - INTERVAL ? DAY
        ) x`, [me, days, me, days, me, days]);

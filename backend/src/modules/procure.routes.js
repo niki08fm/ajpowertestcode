@@ -23,7 +23,7 @@ const { validate, wrap } = require('../middleware/validate');
 const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const chain = require('../lib/approvals');
-const { instruct, centralStoreOf, freeStock } = require('../lib/dispatch');
+const { instruct, centralStoreOf, freeStock, activeStores } = require('../lib/dispatch');
 const { badRequest, conflict, notFound, forbidden } = require('../lib/errors');
 const { COMPANY, DEFAULT_TERMS, termsFor } = require('../lib/company');
 const P = require('../lib/procure');
@@ -195,6 +195,11 @@ router.get('/prns/:id', wrap(async (req, res) => {
   const all = await P.prnLines(null, { branchId: prn.branch_id });
   const { byPrn } = await P.suggestions(null, all);
   const mine = byPrn.get(id) || [];
+  // every central store, and what each has free of these items (6 Dec 2026): Procurement chooses which sends
+  const own = await centralStoreOf(null, prn.branch_id);
+  const stores = await activeStores(null);
+  const freeBy = new Map();
+  for (const st of stores) freeBy.set(st.id, await freeStock(null, st.id, mine.map((l) => l.itemId)));
   const [paid, spare] = await Promise.all([
     P.lastPaid(null, mine.map((l) => l.itemId)),
     mine.length ? many(
@@ -205,7 +210,9 @@ router.get('/prns/:id', wrap(async (req, res) => {
   res.json({
     prn: { id: prn.id, docNo: prn.doc_no, status: prn.status, need: iso(prn.needed_by), raised: iso(prn.indent_date), siteId: prn.site_id, site: prn.site, by: prn.by_name,
       approvedBy: [prn.l1, prn.l2].filter(Boolean) },
+    stores: stores.map((st) => ({ id: st.id, name: st.name, code: st.code, branch: st.branch, own: Number(st.id) === Number(own?.id) })),
     lines: mine.map((l) => ({ ...l, last: paid.get(l.itemId)?.rate || 0,
+      at: stores.map((st) => ({ storeId: st.id, free: freeBy.get(st.id).get(l.itemId)?.free || 0, shelf: freeBy.get(st.id).get(l.itemId)?.shelf || 0 })),
       sites: spare.filter((x) => x.item_id === l.itemId).map((x) => ({ siteId: x.site_id, name: x.name, holds: N(x.qty) })) })),
   });
 }));
@@ -214,6 +221,8 @@ const decideBody = z.object({
   lines: z.array(z.object({
     itemId: z.coerce.number().int().positive(),
     store: z.coerce.number().min(0).default(0),
+    // or from named stores: how much each central store sends
+    from: z.array(z.object({ storeId: z.coerce.number().int().positive(), qty: z.coerce.number().min(0) })).max(20).optional(),
     buy: z.coerce.number().min(0).default(0),
     xferFrom: z.coerce.number().int().positive().nullish(),
     xferQty: z.coerce.number().min(0).default(0),
@@ -232,9 +241,17 @@ async function decideOne(conn, indentId, dec, user) {
     const l = lines.find((y) => y.itemId === d.itemId);
     if (!l) throw badRequest(`That item is not on ${prn.doc_no}`);
     const xq = d.xferFrom ? r3(d.xferQty) : 0;
-    const sum = r3(N(d.store) + N(d.buy) + xq);
+    const from = (d.from || []).filter((f) => N(f.qty) > 0.0005);
+    const fromQty = r3(from.reduce((t, f) => t + N(f.qty), 0));
+    const sum = r3(N(d.store) + fromQty + N(d.buy) + xq);
     if (sum > l.toDecide + 0.0005) throw conflict(`${l.code} — ${l.name}: only ${fmtQ(l.toDecide)} ${l.uom} is still to decide`, { itemId: l.itemId, available: l.toDecide });
     if (N(d.store) > 0.0005) { toStore.push({ indentId, itemId: l.itemId, qty: r3(d.store) }); a.push(`${fmtQ(d.store)} ${l.uom} ${l.name}`); }
+    for (const f of from) {
+      const st = await one(`SELECT name FROM sites WHERE id = ? AND site_type = 'STORE' AND status = 'ACTIVE'`, [f.storeId], conn);
+      if (!st) throw badRequest('Choose one of the central stores to send from');
+      toStore.push({ indentId, itemId: l.itemId, qty: r3(f.qty), storeId: f.storeId });
+      a.push(`${fmtQ(f.qty)} ${l.uom} ${l.name} from ${st.name}`);
+    }
     if (N(d.buy) > 0.0005) {
       await P.cartEntry(conn, { branchId: prn.branch_id, indentId, itemId: l.itemId, makeId: l.makeId, qty: d.buy, reason: 'DECIDED', user });
       b.push(`${fmtQ(d.buy)} ${l.uom} ${l.name}`);
