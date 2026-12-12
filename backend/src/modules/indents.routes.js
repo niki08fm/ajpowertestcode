@@ -82,12 +82,14 @@ router.get('/boq/:boqId/sheet', wrap(async (req, res) => {
     `SELECT * FROM v_boq_wo_line WHERE boq_id = ? ORDER BY sno`, [boq.id]);
   const items = await many(
     `SELECT * FROM v_boq_line_status WHERE boq_id = ? ORDER BY sno`, [boq.id]);
-  // each item's makes in the BOQ's order of preference: a PRN takes the first
-  const prefs = await many(
-    `SELECT m.boq_line_id, m.make_id AS id, mk.name, m.pref FROM boq_line_makes m
-       JOIN boq_lines bl ON bl.id = m.boq_line_id JOIN makes mk ON mk.id = m.make_id
-      WHERE bl.boq_id = ? ORDER BY m.boq_line_id, m.pref`, [boq.id]);
-  for (const i of items) i.makes = prefs.filter((p) => p.boq_line_id === i.boq_line_id).map(({ id, name, pref }) => ({ id, name, pref }));
+  // each item's makes: the BOQ's, in its order of preference, or else the
+  // item master's. Two or more and the site must choose one
+  const allowed = await makesFor(items.map((i) => i.boq_line_id));
+  for (const i of items) {
+    const a = allowed.get(Number(i.boq_line_id));
+    i.makes = a.makes;
+    i.makes_from = a.from;
+  }
 
   res.json({
     boqId: boq.id, docNo: boq.doc_no,
@@ -100,6 +102,37 @@ router.get('/boq/:boqId/sheet', wrap(async (req, res) => {
     })),
   });
 }));
+
+/**
+ * The makes a PRN line may be ordered in, per BOQ line: the BOQ's own
+ * makes in its order of preference when it lists any, or else every make
+ * the item master has for the item. { makes: [{ id, name, pref }], from }.
+ */
+async function makesFor(boqLineIds, conn) {
+  const ids = [...new Set(boqLineIds.map(Number))];
+  const out = new Map(ids.map((id) => [id, { makes: [], from: null }]));
+  if (!ids.length) return out;
+  const boqMakes = await many(
+    `SELECT m.boq_line_id, m.make_id AS id, mk.name, m.pref FROM boq_line_makes m
+       JOIN makes mk ON mk.id = m.make_id
+      WHERE m.boq_line_id IN (?) ORDER BY m.boq_line_id, m.pref`, [ids], conn);
+  for (const r of boqMakes) {
+    const o = out.get(Number(r.boq_line_id));
+    o.makes.push({ id: r.id, name: r.name, pref: r.pref }); o.from = 'BOQ';
+  }
+  const rest = ids.filter((id) => !out.get(id).makes.length);
+  if (rest.length) {
+    const master = await many(
+      `SELECT bl.id AS boq_line_id, mk.id, mk.name FROM boq_lines bl
+         JOIN item_makes im ON im.item_id = bl.item_id JOIN makes mk ON mk.id = im.make_id
+        WHERE bl.id IN (?) ORDER BY bl.id, mk.name`, [rest], conn);
+    for (const r of master) {
+      const o = out.get(Number(r.boq_line_id));
+      o.makes.push({ id: r.id, name: r.name, pref: null }); o.from = 'MASTER';
+    }
+  }
+  return out;
+}
 
 const linesSchema = z.array(z.object({
   boqLineId: z.coerce.number().int().positive(),
@@ -121,19 +154,21 @@ async function evaluate(conn, boq, lines, own = null) {
       [l.boqLineId, boq.id], conn
     );
     if (!st) throw badRequest('One of those lines is not on this BOQ');
-    // the BOQ's makes, in order of preference: a PRN takes Preference 1
-    // unless the site picks another make from the same list
-    const prefs = await many(
-      `SELECT make_id FROM boq_line_makes WHERE boq_line_id = ? ORDER BY pref`, [l.boqLineId], conn);
-    if (prefs.length) {
-      if (!l.makeId) l.makeId = Number(prefs[0].make_id);
-      else if (!prefs.some((p) => Number(p.make_id) === Number(l.makeId))) {
-        throw badRequest(`That make is not one the BOQ allows for ${st.item_code}`);
+    // the make: an item that comes in two or more makes (the BOQ's, or else
+    // the item master's) is never ordered without one — the site chooses.
+    // One make is that make; no makes is one item, ordered without a make
+    const { makes, from } = (await makesFor([l.boqLineId], conn)).get(Number(l.boqLineId));
+    const what = `${st.item_code} ${st.item_name} (BOQ line ${st.sno})`;
+    if (makes.length >= 2) {
+      if (!l.makeId) throw badRequest(`Choose a make for ${what}: it comes in ${makes.map((m) => m.name).join(', ')}`);
+      if (!makes.some((m) => Number(m.id) === Number(l.makeId))) {
+        throw badRequest(`That make is not one ${from === 'BOQ' ? 'the BOQ allows' : 'the item master has'} for ${what}`);
       }
+    } else if (makes.length === 1) {
+      if (l.makeId && Number(l.makeId) !== Number(makes[0].id)) throw badRequest(`${what} comes only in ${makes[0].name}`);
+      l.makeId = Number(makes[0].id);
     } else if (l.makeId) {
-      const okMake = await one(
-        `SELECT 1 AS ok FROM item_makes WHERE item_id = ? AND make_id = ?`, [st.item_id, l.makeId], conn);
-      if (!okMake) throw badRequest(`That make is not approved for ${st.item_code}`);
+      throw badRequest(`${what} has no makes to choose from`);
     }
     // drafts already excluded. `own` is what this very PRN already holds on
     // the line (a PRN changed by its approver is still holding it), so

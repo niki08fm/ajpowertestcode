@@ -63,8 +63,10 @@ function readPrnSheet(grid, sheet) {
  * Raise a PRN (design/prototype: SCR.PrnForm). The site's BOQ exactly as
  * prepared, work-order line by line. A quantity typed on the work-order
  * line fills every item under it (item qty × what was typed); any item can
- * be typed over. Each item's make is the BOQ's Preference 1 unless the
- * site picks another of the BOQ's makes. Or download the sheet, fill it in
+ * be typed over. An item that comes in two or more makes (the BOQ's, or
+ * else the item master's) is never ordered without one: the site chooses,
+ * nothing is chosen for it. One make is that make; no makes is one item.
+ * Or download the sheet, fill it in
  * Excel and upload it. Quantities only.
  */
 export default function PrnForm() {
@@ -163,15 +165,17 @@ export default function PrnForm() {
   });
   const asked = rows.filter((r) => r.typed > 0);
   const overRows = asked.filter((r) => r.over > 0.0005);
+  // two or more makes: the site must choose; one make is that make
+  const makeOf = (c) => f.make[c.boq_line_id] || (c.makes?.length === 1 ? String(c.makes[0].id) : '');
+  const noMake = asked.filter((r) => r.c.makes?.length > 1 && !makeOf(r.c));
   const roll = {}; const order = [];
-  asked.forEach((r) => { const k = r.c.item_id; if (!roll[k]) { order.push(k); roll[k] = { c: r.c, qty: 0, from: [] }; } roll[k].qty += r.typed; roll[k].from.push(`${r.c.sno}-${num(r.typed)}`); });
+  asked.forEach((r) => { const k = `${r.c.item_id}-${makeOf(r.c)}`; if (!roll[k]) { order.push(k); roll[k] = { c: r.c, qty: 0, from: [] }; } roll[k].qty += r.typed; roll[k].from.push(`${r.c.sno}-${num(r.typed)}`); });
   const setWo = (w, v) => {
     const n = Number(v); const a = { ...f.ask }; const au = { ...f.auto }; const wo = { ...f.wo, [w.wo_line_id]: v };
     w.items.forEach((c) => { if (!v || !(n > 0)) { delete a[c.boq_line_id]; delete au[c.boq_line_id]; } else { a[c.boq_line_id] = String(r3(Number(c.item_qty) * n)); au[c.boq_line_id] = 1; } });
     set({ ask: a, wo, auto: au });
   };
   const setItem = (k, v) => { const au = { ...f.auto }; delete au[k]; set({ ask: { ...f.ask, [k]: v }, auto: au }); };
-  const makeOf = (c) => f.make[c.boq_line_id] || (c.makes?.[0] ? String(c.makes[0].id) : '');
   const lines = asked.map((r) => ({ boqLineId: r.c.boq_line_id, qty: r.typed, ...(makeOf(r.c) ? { makeId: Number(makeOf(r.c)) } : {}) }));
   const save = async (send) => {
     setBusy(true);
@@ -243,7 +247,7 @@ export default function PrnForm() {
           {stop ? <>On this BOQ the estimate is a <b>hard stop</b>: a PRN cannot ask for more than the estimate. That holds on <b>RA</b> (rate only) lines too.</>
             : <>This BOQ allows asking for more than the estimate{Number(pol.overPct) ? <> — up to <b>{Number(pol.overPct)}%</b> more</> : <> with <b>no ceiling</b></>}. Anything past the estimate is flagged for a BOQ amendment. Lines marked <b>RA</b> (rate only) have no quantity, so ask for what the work needs.</>}
         </Banner>
-        <Card title="BOQ lines" sub={`${S.docNo}. “Already requested” is what earlier PRNs asked for that item on this BOQ, whatever line it was on. Each item comes in the BOQ’s Preference 1 make unless you pick another of its makes.`} flush>
+        <Card title="BOQ lines" sub={`${S.docNo}. “Already requested” is what earlier PRNs asked for that item on this BOQ, whatever line it was on. An item that comes in more than one make needs you to choose the make.`} flush>
           <div className="tw"><table className="bq" style={{ minWidth: '1060px' }}>
             <thead><tr>
               <th style={{ width: '58px' }}>Sl no</th><th style={{ width: '110px' }}>Item code</th><th style={{ minWidth: '240px' }}>Description</th><th style={{ width: '64px' }}>Unit</th>
@@ -270,11 +274,15 @@ export default function PrnForm() {
                         <td className="sn">{c.sno}</td><td><span className="code">{c.item_code}</span></td>
                         <td>{c.item_name}
                           {c.makes?.length > 1 ? (
-                            <select className="inp" style={{ marginTop: 4, minHeight: 28, padding: '2px 6px', fontSize: '12px', maxWidth: 220 }} aria-label={`Make for ${c.item_name}`}
+                            <select className="inp" aria-label={`Make for ${c.item_name}`} aria-invalid={r.typed > 0 && !makeOf(c) ? 'true' : undefined}
+                              title={`${c.item_name} comes in ${c.makes.length} makes${c.makes_from === 'BOQ' ? ' on this BOQ' : ''} — choose the one you need`}
+                              style={{ display: 'block', marginTop: 4, minHeight: 28, padding: '2px 6px', fontSize: '12px', maxWidth: 240,
+                                ...(r.typed > 0 && !makeOf(c) ? { borderColor: 'var(--red)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--red) 18%, transparent)' } : null) }}
                               value={makeOf(c)} onChange={(e) => set({ make: { ...f.make, [c.boq_line_id]: e.target.value } })}>
-                              {c.makes.map((m) => <option key={m.id} value={m.id}>{`Preference ${m.pref} · ${m.name}`}</option>)}
+                              <option value="" disabled>{`Choose a make (${c.makes.length})`}</option>
+                              {c.makes.map((m) => <option key={m.id} value={m.id}>{m.pref ? `Preference ${m.pref} · ${m.name}` : m.name}</option>)}
                             </select>
-                          ) : c.makes?.length === 1 ? <small>{c.makes[0].name}</small> : c.make_name ? <small>{c.make_name}</small> : null}
+                          ) : c.makes?.length === 1 ? <small>{c.makes[0].name}</small> : null}
                         </td>
                         <td>{c.uom}</td><td className="r mono">{ra(c.boq_qty, r.isRa)}</td>
                         <td className="r mono">{ra(c.effective_est, r.isRa)}{Number(c.var_qty) ? <small>{`incl. ${Number(c.var_qty) > 0 ? '+' : ''}${num(c.var_qty)} amended`}</small> : null}</td>
@@ -285,6 +293,7 @@ export default function PrnForm() {
                           value={f.ask[c.boq_line_id] || ''} onChange={(e) => setItem(c.boq_line_id, clean(e.target.value))} /></td>
                         <td>
                           {auto ? <small className="muted" style={{ display: 'block', marginBottom: '3px' }}>{`From the line · ${num(c.item_qty)} per unit`}</small> : null}
+                          {r.typed > 0 && c.makes?.length > 1 && !makeOf(c) ? <Tag tone="stopped">Choose a make</Tag> : null}
                           {!r.typed ? <span className="muted">—</span> : r.over > 0.0005
                             ? <Tag tone={r.bad ? 'stopped' : 'attention'}>{r.isRa ? 'RA · hard stop' : `${num(r.over)} over · ${r.pct.toFixed(1)}%`}</Tag>
                             : <Tag tone="done">{r.free ? 'RA · rate only' : 'Within estimate'}</Tag>}
@@ -301,7 +310,7 @@ export default function PrnForm() {
           <Card title="Items on this PRN" sub="After approval the store and Procurement see one line per item, whatever BOQ line it was asked for on" flush>
             <DataTable tools={false} rows={order.map((k) => {
               const x = roll[k]; const mk = x.c.makes?.find((m) => String(m.id) === makeOf(x.c));
-              return { c: x.c.item_code, n: x.c.item_name, mk: mk ? `${mk.name}${x.c.makes.length > 1 ? ` · preference ${mk.pref}` : ''}` : (x.c.make_name || ''), u: x.c.uom, q: num(x.qty), from: x.from.join(', '), _key: k };
+              return { c: x.c.item_code, n: x.c.item_name, mk: mk ? `${mk.name}${mk.pref && x.c.makes.length > 1 ? ` · preference ${mk.pref}` : ''}` : (x.c.makes?.length > 1 ? 'Make not chosen yet' : ''), u: x.c.uom, q: num(x.qty), from: x.from.join(', '), _key: k };
             })} cols={[{ k: 'c', label: 'Item code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'u', label: 'Unit' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'from', label: 'From BOQ lines' }]} />
           </Card>
         ) : null}
@@ -309,10 +318,11 @@ export default function PrnForm() {
           <span><b className="mono" style={{ fontSize: '18px' }}>{asked.length}</b> <span className="muted">{asked.length === 1 ? 'BOQ line asked for' : 'BOQ lines asked for'}</span></span>
           <span><b className="mono" style={{ fontSize: '18px' }}>{order.length}</b> <span className="muted">{order.length === 1 ? 'item' : 'items'}</span></span>
           <span><b className={`mono ${overRows.length ? (overRows.some((r) => r.bad) ? 'bad-t' : 'warn-t') : ''}`} style={{ fontSize: '18px' }}>{overRows.length}</b> <span className="muted">past the estimate</span></span>
-          <span className="muted" style={{ flex: 1, minWidth: '220px', fontSize: '12.5px' }}>{byPm ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : asked.length ? whoApproves : 'Type a quantity to continue.'}</span>
+          {noMake.length ? <span><b className="mono bad-t" style={{ fontSize: '18px' }}>{noMake.length}</b> <span className="muted">{noMake.length === 1 ? 'needs a make' : 'need a make'}</span></span> : null}
+          <span className="muted" style={{ flex: 1, minWidth: '140px', fontSize: '12.5px' }}>{noMake.length ? 'Choose a make on the lines marked in red.' : byPm ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : asked.length ? whoApproves : 'Type a quantity to continue.'}</span>
           <Btn onClick={() => nav(-1)}>Cancel</Btn>
-          <Btn disabled={!asked.length || busy || (byPm && overRows.some((r) => r.bad))} onClick={() => save(false)}>{byPm ? 'Save changes' : 'Save as draft'}</Btn>
-          <Btn kind="pri" disabled={!asked.length || busy || overRows.some((r) => r.bad)} onClick={byPm ? () => save(true) : send}>{byPm ? 'Save and approve' : pm && Number(pm.id) === Number(user.id) ? 'Raise the PRN' : 'Send for approval'}</Btn>
+          <Btn disabled={!asked.length || busy || noMake.length > 0 || (byPm && overRows.some((r) => r.bad))} onClick={() => save(false)}>{byPm ? 'Save changes' : 'Save as draft'}</Btn>
+          <Btn kind="pri" disabled={!asked.length || busy || noMake.length > 0 || overRows.some((r) => r.bad)} onClick={byPm ? () => save(true) : send}>{byPm ? 'Save and approve' : pm && Number(pm.id) === Number(user.id) ? 'Raise the PRN' : 'Send for approval'}</Btn>
         </div>
       </div>
       {up ? (

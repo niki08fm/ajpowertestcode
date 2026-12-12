@@ -52,6 +52,11 @@ async function resetTransactional(pool) {
   for (const t of TABLES) await pool.query(`DELETE FROM ${t}`);
   await pool.query('DELETE FROM doc_counters');
   await pool.query(`DELETE FROM item_code_counters WHERE category_code IN ('ST','GD','SUP')`);
+  // An item with two or more makes is never ordered without one (the PRN
+  // asks). The suites are about other things and raise PRNs without a make,
+  // so their items carry no master makes; tests/prn_makes.test.js gives
+  // items makes and checks the rule itself.
+  await pool.query('DELETE FROM item_makes');
 }
 
 module.exports = { TABLES, resetTransactional };
