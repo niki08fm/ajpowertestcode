@@ -101,7 +101,7 @@ export function NewItem({ categories, onClose, onSaved }) {
         <Field label="Type"><Sel value={f.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Billable — billed to the client'], ['CONSUMABLE', 'Consumable — used up on site']]} /></Field>
         <Field label="GST %"><Inp num value={f.gst} onChange={(v) => set({ gst: v.replace(/[^\d.]/g, '') })} /></Field>
         <Field label="HSN"><Inp value={f.hsn} onChange={(v) => set({ hsn: v })} /></Field>
-        <Field label="Makes" hint="Separate with commas"><Inp value={f.makes} onChange={(v) => set({ makes: v })} placeholder="e.g. Hex, Comet" /></Field>
+        <Field label="Makes" hint="Separate with commas. Leave empty and it is GENERAL"><Inp value={f.makes} onChange={(v) => set({ makes: v })} placeholder="e.g. Hex, Comet" /></Field>
         {money ? <Field label="Store rate (₹)"><Inp num value={f.rate} onChange={(v) => set({ rate: v.replace(/[^\d.]/g, '') })} /></Field> : null}
       </div>
       {sim.length ? (

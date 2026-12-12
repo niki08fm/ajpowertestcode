@@ -9,7 +9,8 @@
  * column for the item, or a "Rate" column after a make's stock (Pune).
  *
  * Every make is kept as it is written: stock of one make is a different
- * thing from stock of another. "-", blank, "NA" and "REPUTED" mean no make.
+ * thing from stock of another. "-", blank, "NA" and "REPUTED" are GENERAL,
+ * the make of an item that comes in no particular make.
  *
  * Item names are matched to the item master the way the master guards
  * duplicates (case, spacing, punctuation). A cable written "… XLPE COPPER AR
@@ -54,6 +55,7 @@ function editDistance(a, b) {
   }
   return d[a.length][b.length];
 }
+const GENERAL = 'GENERAL';
 const NO_MAKE = new Set(['', '-', '--', 'na', 'n a', 'nil', 'none', 'reputed', 'any']);
 const STORE_OF = [[/^hyd/i, 'Hyderabad'], [/^(bng|beng|blr|bang)/i, 'Bengaluru'], [/^pune/i, 'Pune']];
 
@@ -183,8 +185,10 @@ async function main() {
           : t.itemRate >= 0 && Number(r[t.itemRate]) > 0 ? Number(r[t.itemRate]) : null;
         const rate = own ?? rateByName.get(normKey(name)) ?? 0;
         const makeName = String(r[p.make] ?? '').replace(/\s+/g, ' ').trim();
-        const makeKey = NO_MAKE.has(normKey(makeName)) ? null : compact(makeName);
-        if (makeKey && !masterMake(makeName) && !newMakes.has(makeKey)) newMakes.set(makeKey, makeName);
+        // no make written ("-", blank, REPUTED) is the make GENERAL
+        const written = NO_MAKE.has(normKey(makeName)) ? GENERAL : makeName;
+        const makeKey = compact(written);
+        if (!masterMake(written) && !newMakes.has(makeKey)) newMakes.set(makeKey, written);
         const it = findItem(name);
         const key = it ? it.norm_key : normKey(name);
         if (!it && !newItems.has(key)) {
@@ -193,7 +197,7 @@ async function main() {
           if (!uomByKey.has(uk) && !newUnits.has(uk)) newUnits.set(uk, uk.charAt(0).toUpperCase() + uk.slice(1));
           newItems.set(key, { name, uk, cat: categoryFor(name, r[4], type), type, rate, sheetCat: r[4] });
         }
-        lines.push({ tab: t.sn, store: t.store, key, name, item: it, makeKey, makeName: makeKey ? makeName : '', qty: r3(qty), rate });
+        lines.push({ tab: t.sn, store: t.store, key, name, item: it, makeKey, makeName: written, qty: r3(qty), rate });
       }
     }
   }

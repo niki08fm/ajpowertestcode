@@ -40,6 +40,17 @@ const shape = (r) => ({
   makeList: r.make_pairs ? r.make_pairs.split('|').map((p) => { const i = p.indexOf(':'); return { id: Number(p.slice(0, i)), name: p.slice(i + 1) }; }) : [],
 });
 
+
+/**
+ * Every item has a make. An item that comes in no particular make is
+ * GENERAL (a make typed as "-" is no make), so nothing is ever blank.
+ */
+const GENERAL = 'GENERAL';
+const makesOrGeneral = (list) => {
+  const real = (list || []).filter((m) => /[A-Za-z0-9]/.test(m));
+  return real.length ? real : [GENERAL];
+};
+
 router.get('/',
   validate(z.object({
     q: z.string().trim().max(120).optional(),
@@ -131,7 +142,7 @@ router.post('/', validate(itemBody), wrap(async (req, res) => {
       [code, b.name, key, sortKey(b.name), b.categoryId, b.uomId, b.type, b.gstRate, b.hsn || null, b.stdRate, req.user?.id || null],
       conn
     );
-    for (const m of b.makes) {
+    for (const m of makesOrGeneral(b.makes)) {
       await run(`INSERT IGNORE INTO makes (name) VALUES (?)`, [m], conn);
       await run(
         `INSERT IGNORE INTO item_makes (item_id, make_id) VALUES (?, (SELECT id FROM makes WHERE name = ?))`,
@@ -176,7 +187,7 @@ router.patch('/:id', validate(itemBody.partial()), wrap(async (req, res) => {
     );
     if (b.makes) {
       await run(`DELETE FROM item_makes WHERE item_id = ?`, [item.id], conn);
-      for (const m of b.makes) {
+      for (const m of makesOrGeneral(b.makes)) {
         await run(`INSERT IGNORE INTO makes (name) VALUES (?)`, [m], conn);
         await run(`INSERT IGNORE INTO item_makes (item_id, make_id) VALUES (?, (SELECT id FROM makes WHERE name = ?))`,
           [item.id, m], conn);
