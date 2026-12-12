@@ -41,6 +41,19 @@ const pad = (s, n) => String(s).padEnd(n);
 const money = (n) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const r3 = (n) => Math.round(n * 1000) / 1000;
 
+// a make's name without spaces or punctuation: POLYCAB is POLY CAB,
+// Power Flex is Powerflex, NEPTUNE BALS is NEPTUNE-BALS
+const compact = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j += 1) d[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+  }
+  return d[a.length][b.length];
+}
 const NO_MAKE = new Set(['', '-', '--', 'na', 'n a', 'nil', 'none', 'reputed', 'any']);
 const STORE_OF = [[/^hyd/i, 'Hyderabad'], [/^(bng|beng|blr|bang)/i, 'Bengaluru'], [/^pune/i, 'Pune']];
 
@@ -100,7 +113,27 @@ async function main() {
   const items = await q(`SELECT id, code, name, norm_key FROM items`);
   const byKey = new Map(items.map((i) => [i.norm_key, i]));
   const makes = await q(`SELECT id, name FROM makes`);
-  const makeByKey = new Map(makes.map((m) => [normKey(m.name), m]));
+  const makeByKey = new Map();
+  for (const m of makes) if (compact(m.name) && !NO_MAKE.has(normKey(m.name))) makeByKey.set(compact(m.name), m);
+  // a make the sheet spells one letter off a master make is that
+  // make (Rajinigandha is RAJNIGANDHA); shown in the preview
+  const sameAs = new Map();     // sheet spelling → master make
+  const looksLike = new Map();  // sheet spelling → master make it starts with (a part number after it?)
+  const masterMake = (written) => {
+    const k = compact(written);
+    if (makeByKey.has(k)) return makeByKey.get(k);
+    if (k.length >= 6) {
+      let best = null; let bd = 2;
+      for (const [mk, m] of makeByKey) {
+        if (Math.abs(mk.length - k.length) > 1) continue;
+        const dd = editDistance(k, mk);
+        if (dd < bd) { bd = dd; best = m; }
+      }
+      if (best) { sameAs.set(written, best); makeByKey.set(k, best); return best; }
+    }
+    for (const [mk, m] of makeByKey) if (mk.length >= 4 && k.startsWith(mk) && k !== mk) { looksLike.set(written, m); break; }
+    return null;
+  };
   // units are written many ways (NO's, Nos, NO'S, MTRS, m): fold each onto the
   // unit the master uses most for it; a blank unit is a count
   const UNIT_ALIAS = { '': 'no', m: 'mtr', meter: 'mtr', metre: 'mtr', mt: 'mtr', bunle: 'bundle', pr: 'pair', kgs: 'kg' };
@@ -150,9 +183,8 @@ async function main() {
           : t.itemRate >= 0 && Number(r[t.itemRate]) > 0 ? Number(r[t.itemRate]) : null;
         const rate = own ?? rateByName.get(normKey(name)) ?? 0;
         const makeName = String(r[p.make] ?? '').replace(/\s+/g, ' ').trim();
-        const mk = normKey(makeName);
-        const makeKey = NO_MAKE.has(mk) ? null : mk;
-        if (makeKey && !makeByKey.has(makeKey) && !newMakes.has(makeKey)) newMakes.set(makeKey, makeName);
+        const makeKey = NO_MAKE.has(normKey(makeName)) ? null : compact(makeName);
+        if (makeKey && !masterMake(makeName) && !newMakes.has(makeKey)) newMakes.set(makeKey, makeName);
         const it = findItem(name);
         const key = it ? it.norm_key : normKey(name);
         if (!it && !newItems.has(key)) {
@@ -194,7 +226,8 @@ async function main() {
   const byCat = {};
   for (const n of newItems.values()) byCat[n.cat] = (byCat[n.cat] || 0) + 1;
   say(`   by category: ${Object.entries(byCat).map(([c, n]) => `${cats.get(c)?.name || c} ${n}`).join(' · ')}`);
-  say(`New makes for the master: ${newMakes.size ? [...newMakes.values()].join(', ') : 'none'}`);
+  if (sameAs.size) say(`Makes taken as the master's (spelt differently): ${[...sameAs].map(([w, m]) => `${w} → ${m.name}`).join(', ')}`);
+  say(`New makes for the master: ${newMakes.size ? [...newMakes.values()].map((n) => (looksLike.has(n) ? `${n} (looks like ${looksLike.get(n).name} + a part number)` : n)).join(', ') : 'none'}`);
   if (newUnits.size) say(`New units for the master: ${[...newUnits.values()].join(', ')}`);
   const noRate = shelf.filter((l) => !l.rate);
   if (noRate.length) say(`Loading at ₹0 (no rate in the sheet): ${noRate.map((l) => `${l.name}${l.makeName ? ` [${l.makeName}]` : ''}`).join('; ')}`);
