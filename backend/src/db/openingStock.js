@@ -256,6 +256,11 @@ async function openingStock(conn, say = () => {}) {
   const [branch] = await q(`SELECT id FROM branches WHERE code = 'HYD'`);
   if (!branch) return;
 
+  // after a clean start (scripts/cleanStart.js) the shelves hold only the
+  // real stock that was counted and loaded: the sample list never comes back
+  const [clean] = await q(`SELECT id FROM audit_log WHERE entity = 'SYSTEM' AND action = 'Clean start' LIMIT 1`);
+  if (clean) return;
+
   // all or nothing, so a failed start leaves nothing half-shelved
   await conn.beginTransaction();
   try {
