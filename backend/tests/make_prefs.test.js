@@ -38,7 +38,7 @@ before(async () => {
   await resetTransactional(pool);
   // the suites' items carry no master makes (tests/reset.js); these do
   const [its] = await pool.query(`SELECT id FROM items ORDER BY id LIMIT 3`);
-  const [mks] = await pool.query(`SELECT id FROM makes ORDER BY id LIMIT 3`);
+  const [mks] = await pool.query(`SELECT id FROM makes WHERE name REGEXP '[[:alpha:]]' ORDER BY id LIMIT 3`);
   [S.item, S.one, S.none] = its.map((r) => r.id);
   [S.m1, S.m2, S.m3] = mks.map((r) => r.id);
   await pool.query(`INSERT INTO item_makes (item_id, make_id) VALUES ?`,

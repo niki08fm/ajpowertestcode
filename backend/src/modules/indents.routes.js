@@ -106,7 +106,8 @@ router.get('/boq/:boqId/sheet', wrap(async (req, res) => {
 /**
  * The makes a PRN line may be ordered in, per BOQ line: the BOQ's own
  * makes in its order of preference when it lists any, or else every make
- * the item master has for the item. { makes: [{ id, name, pref }], from }.
+ * the item master has for the item. A make named "-" is no make.
+ * { makes: [{ id, name, pref }], from }.
  */
 async function makesFor(boqLineIds, conn) {
   const ids = [...new Set(boqLineIds.map(Number))];
@@ -115,7 +116,7 @@ async function makesFor(boqLineIds, conn) {
   const boqMakes = await many(
     `SELECT m.boq_line_id, m.make_id AS id, mk.name, m.pref FROM boq_line_makes m
        JOIN makes mk ON mk.id = m.make_id
-      WHERE m.boq_line_id IN (?) ORDER BY m.boq_line_id, m.pref`, [ids], conn);
+      WHERE m.boq_line_id IN (?) AND mk.name REGEXP '[[:alnum:]]' ORDER BY m.boq_line_id, m.pref`, [ids], conn);
   for (const r of boqMakes) {
     const o = out.get(Number(r.boq_line_id));
     o.makes.push({ id: r.id, name: r.name, pref: r.pref }); o.from = 'BOQ';
@@ -125,7 +126,7 @@ async function makesFor(boqLineIds, conn) {
     const master = await many(
       `SELECT bl.id AS boq_line_id, mk.id, mk.name FROM boq_lines bl
          JOIN item_makes im ON im.item_id = bl.item_id JOIN makes mk ON mk.id = im.make_id
-        WHERE bl.id IN (?) ORDER BY bl.id, mk.name`, [rest], conn);
+        WHERE bl.id IN (?) AND mk.name REGEXP '[[:alnum:]]' ORDER BY bl.id, mk.name`, [rest], conn);
     for (const r of master) {
       const o = out.get(Number(r.boq_line_id));
       o.makes.push({ id: r.id, name: r.name, pref: null }); o.from = 'MASTER';
