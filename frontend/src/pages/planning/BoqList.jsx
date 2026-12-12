@@ -776,7 +776,8 @@ export default BoqList;
 
 /**
  * Makes in order of preference. The first picked is Preference 1, then 2,
- * 3 … A PRN takes Preference 1 unless the site picks another of these.
+ * 3 … Two or more and the PRN asks the site which; one is that make. None
+ * picked ("Any make") and the PRN offers the item master's makes.
  */
 export function MakePrefs({ options, value, onChange }) {
   const name = (id) => options.find((o) => o.id === Number(id))?.name || 'Make';
