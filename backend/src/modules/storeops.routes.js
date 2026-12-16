@@ -4,6 +4,7 @@
  *
  *   GET  /storeops/queue?storeId=        what the store still has to send, PRN by PRN, line by line
  *   GET  /storeops/home?storeId=         the live board: going out, coming in, damage & missing, running short
+ *   GET  /storeops/trends?storeId=&days= 14, 30 or 90 days: lines in and out, sent on time, waiting by age, shelf by category, sent most
  *   GET  /storeops/stock?storeId=        the shelf: on the shelf, set aside, under review, free, needed, on order
  *   GET  /storeops/stock/:itemId         one item: coming in, going out, movement with running balance, where it is
  *   GET  /storeops/losses                damage and missing notes;  GET /storeops/losses/:id
@@ -265,6 +266,80 @@ router.get('/home', validate(storeQuery, 'query'), wrap(async (req, res) => {
     part: out.filter((d) => d.state === 'PART_ACK').map((d) => ({ id: d.dc_id, docNo: d.doc_no, to: d.to_name, left: N(d.in_transit_qty) })),
     losses: losses.map((l) => ({ id: l.id, docNo: l.doc_no, level: l.level, reportedOn: iso(l.reported_on), what: l.what })),
   });
+}));
+
+/* ============================================================ trends */
+/**
+ * How the store has been doing over the last 14, 30 or 90 days, for its
+ * Home: lines in and out per day, PRNs sent by the date the site needed,
+ * PRNs waiting by age, the shelf by category and what was sent most.
+ * The site-opening challans (note "Opening…") are history, not work: they
+ * are left out.
+ */
+const daysBack = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+const NOT_OPENING = `NOT EXISTS (SELECT 1 FROM delivery_challans oc WHERE m.ref_type = 'DC' AND oc.id = m.ref_id AND oc.note LIKE 'Opening%')`;
+
+router.get('/trends', validate(storeQuery.extend({ days: z.enum(['14', '30', '90']).default('14') }), 'query'), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  const n = Number(req.query.days || 14);
+  const from = daysBack(n - 1); const t = today();
+  const [moves, pairs, sent, queue, rows] = await Promise.all([
+    many(`SELECT m.moved_on AS d, SUM(m.kind = 'DC_OUT') AS out_n, SUM(m.kind IN ('GRN', 'DC_IN')) AS in_n
+            FROM stock_movements m
+           WHERE m.site_id = ? AND m.moved_on BETWEEN ? AND ? AND m.kind IN ('DC_OUT', 'GRN', 'DC_IN') AND ${NOT_OPENING}
+           GROUP BY m.moved_on`, [store.id, from, t]),
+    many(`SELECT DISTINCT dc.id AS dc_id, i.id AS indent_id, dc.dc_date, i.needed_by, i.indent_date
+            FROM delivery_challans dc
+            JOIN delivery_challan_lines dl ON dl.dc_id = dc.id
+            JOIN dc_line_indents dli ON dli.dc_line_id = dl.id
+            JOIN indents i ON i.id = dli.indent_id
+           WHERE dc.from_site_id = ? AND dc.dc_date BETWEEN ? AND ? AND dc.status NOT IN ('DRAFT', 'CANCELLED')
+             AND (dc.note IS NULL OR dc.note NOT LIKE 'Opening%')`, [store.id, from, t]),
+    many(`SELECT m.item_id, it.code, it.name, u.code AS uom, m.moved_on AS d, -SUM(m.qty) AS qty
+            FROM stock_movements m JOIN items it ON it.id = m.item_id JOIN uoms u ON u.id = it.uom_id
+           WHERE m.site_id = ? AND m.kind = 'DC_OUT' AND m.moved_on BETWEEN ? AND ? AND ${NOT_OPENING}
+           GROUP BY m.item_id, m.moved_on`, [store.id, from, t]),
+    queueOf(store),
+    stockRows(store),
+  ]);
+  // lines in and out, day by day, every day of the period
+  const byDay = new Map(moves.map((m) => [iso(m.d), m]));
+  const days = Array.from({ length: n }, (_, k) => { const d = daysBack(n - 1 - k); const m = byDay.get(d); return { date: d, out: N(m?.out_n), in: N(m?.in_n) }; });
+  // sent by the date the site needed: only PRNs that say when
+  const dated = pairs.filter((p) => p.needed_by);
+  const dayDiff = (a, b) => Math.round((Date.parse(iso(a)) - Date.parse(iso(b))) / 864e5);
+  const onTime = dated.length ? {
+    on: dated.filter((p) => iso(p.dc_date) <= iso(p.needed_by)).length,
+    late: dated.filter((p) => iso(p.dc_date) > iso(p.needed_by)).length,
+    avgWait: Math.round((pairs.reduce((a, p) => a + Math.max(0, dayDiff(p.dc_date, p.indent_date)), 0) / pairs.length) * 10) / 10,
+  } : { none: true, avgWait: pairs.length ? Math.round((pairs.reduce((a, p) => a + Math.max(0, dayDiff(p.dc_date, p.indent_date)), 0) / pairs.length) * 10) / 10 : null };
+  // PRNs still waiting on the store, by days since the PRN
+  const open = queue.filter((p) => ['ready', 'wait', 'held'].includes(p.key)).map((p) => ({ p, age: Math.max(0, dayDiff(t, p.prn.raised || t)) }));
+  const ages = [['today', 'Today', (a) => a === 0], ['d1', '1–3 days', (a) => a >= 1 && a <= 3], ['d4', '4–7 days', (a) => a >= 4 && a <= 7], ['d8', 'Over a week', (a) => a > 7]]
+    .map(([k, label, f]) => ({ k, label, n: open.filter((o) => f(o.age)).length }));
+  const longest = open.sort((a, b) => b.age - a.age).slice(0, 3).map(({ p, age }) => ({
+    id: p.prn.id, docNo: p.prn.docNo, site: p.prn.site, days: age,
+    notReady: p.lines.filter((x) => x.toSend > 0.0005 && x.ready < x.toSend - 0.0005).length }));
+  // the shelf by category: each item's shares averaged, since units differ
+  const cats = new Map();
+  for (const r of rows.filter((x) => x.on > 0.0005)) {
+    const c = cats.get(r.cat || 'Other') || { name: r.cat || 'Other', items: 0, free: 0, aside: 0, review: 0 };
+    c.items += 1; c.free += Math.max(0, r.free) / r.on; c.aside += Math.min(r.aside, r.on) / r.on; c.review += Math.min(r.rev, r.on) / r.on;
+    cats.set(c.name, c);
+  }
+  const pct = (v, k) => Math.round((v / k) * 1000) / 10;
+  const categories = [...cats.values()].sort((a, b) => b.items - a.items).slice(0, 6)
+    .map((c) => ({ name: c.name, items: c.items, free: pct(c.free, c.items), aside: pct(c.aside, c.items), review: pct(c.review, c.items) }));
+  // sent most, with a line over seven equal slices of the period
+  const items = new Map();
+  for (const s of sent) {
+    const x = items.get(s.item_id) || { itemId: s.item_id, code: s.code, name: s.name, uom: s.uom, qty: 0, buckets: [0, 0, 0, 0, 0, 0, 0] };
+    const k = Math.min(6, Math.floor(((n - 1 - dayDiff(t, s.d)) / n) * 7));
+    x.qty = r3(x.qty + N(s.qty)); x.buckets[Math.max(0, k)] = r3(x.buckets[Math.max(0, k)] + N(s.qty));
+    items.set(s.item_id, x);
+  }
+  const movers = [...items.values()].sort((a, b) => b.qty - a.qty).slice(0, 4);
+  res.json({ store, period: n, days, onTime, ages, longest, categories, movers });
 }));
 
 /* ============================================================ damage and missing */
