@@ -28,6 +28,14 @@
  *     node scripts/loadStock.js <file.xlsx> --date 2026-12-12
  *   load:
  *     node scripts/loadStock.js <file.xlsx> --date 2026-12-12 --confirm LOAD-<database>
+ *
+ * A corrected sheet replaces the stores' count (--replace): the opening
+ * entries this loader wrote (ref OPENING/<store code>) are taken out and the
+ * sheet goes in instead; everything that happened since stays. It stops if a
+ * make would be left below zero. An item that now has makes and holds no
+ * GENERAL anywhere (nor on a BOQ or PRN) no longer offers GENERAL.
+ *     node scripts/loadStock.js <file.xlsx> --date 2026-12-12 --replace
+ *     node scripts/loadStock.js <file.xlsx> --date 2026-12-12 --replace --confirm REPLACE-<database>
  */
 const fs = require('fs');
 const path = require('path');
@@ -104,6 +112,7 @@ async function main() {
   const file = process.argv[2];
   const date = arg('--date');
   const confirm = arg('--confirm');
+  const replace = process.argv.includes('--replace');
   if (!file || !fs.existsSync(file)) { say('Usage: node scripts/loadStock.js <file.xlsx> --date YYYY-MM-DD [--confirm LOAD-<database>]'); process.exit(2); }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) { say('Give the opening date: --date 2026-12-12'); process.exit(2); }
 
@@ -214,6 +223,28 @@ async function main() {
   // anything already on these shelves stops it
   const storeIds = [...new Set(tabs.map((t) => t.store.id))];
   const already = await q(`SELECT site_id, COUNT(*) AS n FROM stock_movements WHERE site_id IN (?) GROUP BY site_id`, [storeIds.length ? storeIds : [0]]);
+  // with --replace: the count this loader wrote before, and what has moved since
+  const counted = replace ? await q(
+    `SELECT sm.id, sm.site_id, sm.qty, sm.rate FROM stock_movements sm JOIN sites s ON s.id = sm.site_id
+      WHERE sm.site_id IN (?) AND sm.kind = 'OPENING' AND sm.ref_type = 'OPENING' AND sm.ref_no = CONCAT('OPENING/', s.code)`,
+    [storeIds.length ? storeIds : [0]]) : [];
+  const countedIds = new Set(counted.map((c) => Number(c.id)));
+  const since = replace ? (await q(
+    `SELECT sm.id, sm.site_id, sm.item_id, sm.make_id, sm.qty FROM stock_movements sm WHERE sm.site_id IN (?)`,
+    [storeIds.length ? storeIds : [0]])).filter((m) => !countedIds.has(Number(m.id))) : [];
+  const generalId = makeByKey.get(compact(GENERAL))?.id;
+  const below = [];
+  if (replace) {
+    const bal = new Map();
+    const add = (site, item, make, q) => { const k = `${site}|${item}|${make || 0}`; bal.set(k, r3((bal.get(k) || 0) + q)); };
+    for (const m of since) add(m.site_id, m.item_id, m.make_id, Number(m.qty));
+    for (const l of shelf) if (l.item) add(l.store.id, l.item.id, makeByKey.get(l.makeKey)?.id, l.qty);
+    const names = new Map(items.map((i) => [Number(i.id), i.name]));
+    const mkName = new Map([...makeByKey.values()].map((m) => [Number(m.id), m.name]));
+    for (const [k, v] of bal) {
+      if (v < -0.0005) { const [st, it, mk] = k.split('|').map(Number); below.push(`${tabs.find((t) => t.store.id === st)?.store.name} · ${names.get(it)} · ${mkName.get(mk) || 'no make'} ${v}`); }
+    }
+  }
 
   // the preview
   say(`Database: ${dbName} on ${env.db.host}   Opening date: ${date}`);
@@ -221,7 +252,11 @@ async function main() {
   for (const t of tabs) {
     const mine = shelf.filter((l) => l.store.id === t.store.id);
     const has = already.find((a) => Number(a.site_id) === Number(t.store.id));
-    say(`${pad(t.sn, 12)} → ${t.store.name} (${t.store.code})${has ? `   ALREADY HOLDS ${has.n} movements` : ''}`);
+    const was = counted.filter((c) => Number(c.site_id) === Number(t.store.id));
+    const moved = since.filter((m) => Number(m.site_id) === Number(t.store.id)).length;
+    say(`${pad(t.sn, 12)} → ${t.store.name} (${t.store.code})${replace
+      ? `   REPLACES the count: ${was.length} lines, ${money(was.reduce((x, c) => x + Number(c.qty) * Number(c.rate), 0))}; ${moved} movements since stay`
+      : has ? `   ALREADY HOLDS ${has.n} movements` : ''}`);
     say(`   ${mine.length} stock lines, ${new Set(mine.map((l) => l.key)).size} items, ${money(mine.reduce((s, l) => s + l.qty * l.rate, 0))}`
       + `   (no rate: ${mine.filter((l) => !l.rate).length}, new items: ${mine.filter((l) => !l.item).length})`);
   }
@@ -249,18 +284,22 @@ async function main() {
   say(`Every line is in ${out}`);
   say('');
 
-  if (already.length) { say('STOP: a store above already holds stock. Nothing was changed.'); process.exit(2); }
-  const word = `LOAD-${dbName}`;
+  if (already.length && !replace) { say('STOP: a store above already holds stock. Nothing was changed. (To put a corrected sheet in its place, add --replace.)'); process.exit(2); }
+  if (below.length) { say(`STOP: replacing the count would leave these below zero (stock that moved since under another make):\n  ${below.join('\n  ')}\nNothing was changed.`); process.exit(2); }
+  const word = `${replace ? 'REPLACE' : 'LOAD'}-${dbName}`;
   if (confirm !== word) {
     say('Nothing was changed. This was the preview.');
     say('To load, run exactly:');
-    say(`  node scripts/loadStock.js "${file}" --date ${date} --confirm ${word}`);
+    say(`  node scripts/loadStock.js "${file}" --date ${date}${replace ? ' --replace' : ''} --confirm ${word}`);
     await db.end(); return;
   }
 
   // the load: all or nothing
   await db.beginTransaction();
   try {
+    if (replace && counted.length) {
+      await db.query(`DELETE FROM stock_movements WHERE id IN (?)`, [counted.map((c) => c.id)]);
+    }
     for (const [k, name] of newMakes) {
       await db.query(`INSERT IGNORE INTO makes (name) VALUES (?)`, [name]);
       const [m] = await q(`SELECT id, name FROM makes WHERE name = ?`, [name]);
@@ -296,11 +335,32 @@ async function main() {
       if (mk) await db.query(`INSERT IGNORE INTO item_makes (item_id, make_id) VALUES (?, ?)`, [it.id, mk.id]);
       value += l.qty * l.rate;
     }
+    // an item that now has real makes and holds no GENERAL anywhere — nor
+    // asks for it on a BOQ or a PRN — stops offering GENERAL
+    let dropped = 0;
+    const gid = makeByKey.get(compact(GENERAL))?.id;
+    if (replace && gid) {
+      const ids = [...new Set(shelf.filter((l) => l.makeKey !== compact(GENERAL)).map((l) => byKey.get(l.key)?.id).filter(Boolean))];
+      if (ids.length) {
+        const [drop] = await db.query(
+          `SELECT im.item_id FROM item_makes im
+            WHERE im.make_id = ? AND im.item_id IN (?)
+              AND (SELECT COUNT(*) FROM item_makes o WHERE o.item_id = im.item_id) > 1
+              AND NOT EXISTS (SELECT 1 FROM stock_movements sm WHERE sm.item_id = im.item_id AND sm.make_id = im.make_id)
+              AND NOT EXISTS (SELECT 1 FROM boq_line_makes bm JOIN boq_lines bl ON bl.id = bm.boq_line_id WHERE bl.item_id = im.item_id AND bm.make_id = im.make_id)
+              AND NOT EXISTS (SELECT 1 FROM indent_lines il WHERE il.item_id = im.item_id AND il.make_id = im.make_id)`, [gid, ids]);
+        if (drop.length) {
+          const [r] = await db.query(`DELETE FROM item_makes WHERE make_id = ? AND item_id IN (?)`, [gid, drop.map((d) => d.item_id)]);
+          dropped = r.affectedRows;
+        }
+      }
+    }
     for (const t of tabs) {
       const mine = shelf.filter((l) => l.store.id === t.store.id);
       await db.query(
-        `INSERT INTO audit_log (entity, entity_id, doc_no, action, detail, user_id) VALUES ('STORE', ?, ?, 'Opening stock', ?, NULL)`,
-        [t.store.id, `OPENING/${t.store.code}`, `${mine.length} lines, ${money(mine.reduce((s, l) => s + l.qty * l.rate, 0))}, from ${path.basename(file)} as on ${date}`]);
+        `INSERT INTO audit_log (entity, entity_id, doc_no, action, detail, user_id) VALUES ('STORE', ?, ?, ?, ?, NULL)`,
+        [t.store.id, `OPENING/${t.store.code}`, replace ? 'Opening stock replaced' : 'Opening stock',
+          `${mine.length} lines, ${money(mine.reduce((s, l) => s + l.qty * l.rate, 0))}, from ${path.basename(file)} as on ${date}`]);
     }
     if (newItems.size || newMakes.size || newUnits.size) {
       await db.query(
@@ -308,7 +368,7 @@ async function main() {
         [`${newItems.size} items, ${newMakes.size} makes and ${newUnits.size} units added from ${path.basename(file)}`]);
     }
     await db.commit();
-    say(`Done: ${shelf.length} stock lines, ${money(value)}, into ${tabs.map((t) => t.store.name).join(', ')}. ${newItems.size} items and ${newMakes.size} makes added to the master.`);
+    say(`Done: ${shelf.length} stock lines, ${money(value)}, ${replace ? 'now the count of' : 'into'} ${tabs.map((t) => t.store.name).join(', ')}. ${newItems.size} items and ${newMakes.size} makes added to the master.${replace ? ` ${dropped} items no longer offer GENERAL.` : ''}`);
   } catch (e) {
     await db.rollback();
     say(`STOPPED, nothing was changed: ${e.message}`);
