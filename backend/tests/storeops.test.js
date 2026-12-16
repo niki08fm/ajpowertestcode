@@ -135,6 +135,21 @@ const S = {};
 const PH = { name: 'damage.jpg', type: 'image/jpeg', src: 'data:image/jpeg;base64,/9j/4AAQ' };
 
 describe('the central store', () => {
+  test('trends on a store with nothing yet: empty days, no on-time figure, nobody waiting', async (t) => {
+    if (!live) return t.skip('no database');
+    const empty = await makeStore('Empty Trends Store', false);
+    const r = await call(U.store)(`/storeops/trends?storeId=${empty}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.days.length, 14);
+    assert.ok(r.body.days.every((d) => d.out === 0 && d.in === 0));
+    assert.equal(r.body.onTime.none, true);
+    assert.equal(r.body.ages.reduce((a, x) => a + x.n, 0), 0);
+    assert.deepEqual(r.body.categories, []);
+    assert.deepEqual(r.body.movers, []);
+    const bad = await call(U.store)(`/storeops/trends?storeId=${empty}&days=7`);
+    assert.equal(bad.status, 400);
+  });
+
   test('a PRN line Procurement told the store to send is ready to pack, and the shelf says so', async (t) => {
     if (!live) return t.skip('no database');
     [S.cable, S.mcb] = await itemIds(2);
@@ -159,6 +174,21 @@ describe('the central store', () => {
     const item = await call(U.store)(`/storeops/stock/${S.cable}?storeId=${S.store}`);
     assert.equal(item.status, 200);
     assert.equal(item.body.ledger.close, 50);
+  });
+
+  test('trends count what came in today, the open PRN by its age, and the shelf by category', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.store)(`/storeops/trends?storeId=${S.store}&days=30`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.days.length, 30);
+    assert.equal(r.body.days[29].date, today());
+    assert.ok(r.body.days[29].in >= 2, 'the two shelved rows came in today');
+    assert.equal(r.body.ages.find((a) => a.k === 'today').n >= 1, true);
+    assert.ok(r.body.longest.some((x) => x.id === S.prn));
+    const [[cat]] = await pool.query(`SELECT c.name FROM items it JOIN item_categories c ON c.id = it.category_id WHERE it.id = ?`, [S.cable]);
+    const c = r.body.categories.find((x) => x.name === cat.name);
+    assert.ok(c, 'the cable category is listed');
+    assert.ok(c.free + c.aside + c.review <= 100.5);
   });
 
   test('damage found while packing holds the set-aside stock for review; it needs a photo', async (t) => {
