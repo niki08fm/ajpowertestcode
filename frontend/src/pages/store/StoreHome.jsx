@@ -4,13 +4,13 @@ import { PageHead, useApp } from '../../App';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
 import { useRo } from '../../components/proto';
 import { Icon } from '../../components/icons';
-import { D } from '../../lib/fmt';
+import { D, todayIso } from '../../lib/fmt';
 import { MarkLoss, ageText, daysSince, q, useStoreQs } from './common';
 import '../../storeDash.css';
 
 const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const todayIso = () => new Date().toISOString().slice(0, 10);
+
 const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
 
 
@@ -56,7 +56,7 @@ function Bars({ days }) {
           <g key={d.date}>
             <rect x={x} y={y(d.out)} width={bw} height={Math.max(0, y(0) - y(d.out))} rx={Math.min(3, bw / 2)} fill="var(--brand)"><title>{`${D(d.date)} · ${d.out} lines sent`}</title></rect>
             <rect x={x + bw + 1} y={y(d.in)} width={bw} height={Math.max(0, y(0) - y(d.in))} rx={Math.min(3, bw / 2)} fill="oklch(0.72 0.05 240)"><title>{`${D(d.date)} · ${d.in} lines received`}</title></rect>
-            {i % every === 0 || i === days.length - 1 ? <text x={L + i * cw + cw / 2} y={H - 8} textAnchor="middle" className={i === days.length - 1 ? 'now' : ''}>{Number(d.date.slice(8))}</text> : null}
+            {(i % every === 0 && days.length - 1 - i >= every / 2) || i === days.length - 1 ? <text x={i === days.length - 1 && days.length > 14 ? W - 6 : L + i * cw + cw / 2} y={H - 8} textAnchor={i === days.length - 1 && days.length > 14 ? 'end' : 'middle'} className={i === days.length - 1 ? 'now' : ''}>{days.length > 14 ? D(d.date) : Number(d.date.slice(8))}</text> : null}
           </g>
         );
       })}
