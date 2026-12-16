@@ -11,7 +11,8 @@
     "db:status": "node src/db/status.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
     "clean-start": "node scripts/cleanStart.js",
-    "load-stock": "node scripts/loadStock.js"
+    "load-stock": "node scripts/loadStock.js",
+    "site-opening": "node scripts/siteOpening.js"
   },
   "dependencies": {
     "compression": "^1.8.2",
