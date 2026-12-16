@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
@@ -55,14 +55,22 @@ export default function Pack() {
   const [flt, setFlt] = useState([]);
   const [fOpen, setFOpen] = useState(false);
   const [open, setOpen] = useState(null);
+  const fRef = useRef(null);
+  // the filter closes on Escape or a click anywhere else
+  useEffect(() => {
+    if (!fOpen) return undefined;
+    const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : fRef.current && !fRef.current.contains(e.target)) setFOpen(false); };
+    document.addEventListener('mousedown', off); document.addEventListener('keydown', off);
+    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', off); };
+  }, [fOpen]);
   const head = <PageHead title="Pack & dispatch" sub="What is ready to go out, site by site · one challan per site"
     actions={(
       <div className="pk-tools">
         <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search site, PRN or item…" aria-label="Search site, PRN or item" /></label>
-        <span style={{ position: 'relative' }}>
+        <span style={{ position: 'relative' }} ref={fRef}>
           <button type="button" className={`pk-fbtn${flt.length ? ' on' : ''}`} aria-expanded={fOpen ? 'true' : 'false'} onClick={() => setFOpen(!fOpen)}><FunnelIcon />Filter{flt.length ? <span className="n">{flt.length}</span> : null}</button>
           {fOpen ? (
-            <div className="pk-fpanel" role="dialog" aria-label="Filter sites" onKeyDown={(e) => { if (e.key === 'Escape') setFOpen(false); }}>
+            <div className="pk-fpanel" role="dialog" aria-label="Filter sites">
               <h4>Show sites<button type="button" className="lnk" onClick={() => setFlt([])}>Clear all</button></h4>
               <div><div className="lab">Status</div><div className="pk-chips">{FILTERS.map(([k, l]) => {
                 const on = flt.includes(k);
