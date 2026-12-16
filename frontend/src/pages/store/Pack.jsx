@@ -10,9 +10,9 @@ import { Icon } from '../../components/icons';
 import Success from '../../components/Success';
 import { D, num, todayIso } from '../../lib/fmt';
 import { useStoreQs, plural, q, clean, r3, DcPapers } from './common';
+import { bySite } from './StoreHome';
+import '../../storeDash.css';
 
-const HOW = [['Choose the PRNs', 'Tick what goes on this vehicle. One challan per site.'], ['Pack each item', 'Count it into the vehicle and tick it. Sending less? Lower the number.'], ['Check and dispatch', 'Say why anything is short, enter the vehicle, send.']];
-const HowStrip = () => <div className="dp-how">{HOW.map((h, i) => <div key={i}><i>{i + 1}</i><span><b>{h[0]}</b>{h[1]}</span></div>)}</div>;
 const STEPS = [['pick', 'Choose PRNs'], ['pack', 'Pack items'], ['send', 'Check & dispatch']];
 const WHY = { dmg: 'Damaged', mis: 'Missing', later: 'Send later', split: 'Split' };
 
@@ -20,44 +20,113 @@ const WHY = { dmg: 'Damaged', mis: 'Missing', later: 'Send later', split: 'Split
 const readyLines = (prns) => prns.flatMap((o) => o.lines.filter((x) => x.ready > 0.0005).map((x) => ({ ...x, prn: o.prn })))
   .sort((a, b) => ((a.prn.need || '9') < (b.prn.need || '9') ? -1 : (a.prn.need || '9') > (b.prn.need || '9') ? 1 : a.prn.id - b.prn.id || String(a.name).localeCompare(String(b.name))));
 
+const AV = [['oklch(0.94 0.04 185)', 'var(--brand-ink)'], ['oklch(0.94 0.04 255)', 'oklch(0.50 0.15 255)'], ['oklch(0.94 0.05 75)', 'var(--st-attn)'], ['oklch(0.94 0.04 320)', 'oklch(0.45 0.12 320)']];
+const initials = (s) => String(s).split(/[\s·,-]+/).filter(Boolean).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const daysTo = (d) => Math.round((Date.parse(d) - Date.parse(todayIso())) / 864e5);
+const FILTERS = [['late', 'Late'], ['today', 'Due today'], ['all', 'Everything ready'], ['wait', 'Waiting for stock']];
+const FunnelIcon = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" /></svg>;
+const STEPS4 = ['Approved', 'Ready', 'On the road', 'Received'];
+
+/** A PRN on its way: Approved → Ready → On the road → Received. The store has no "packed" state, so there is no such step. */
+function PrnDots({ o }) {
+  const at = o.key === 'ready' ? 1 : 0;
+  const now = o.key === 'ready' ? 'n' : 'w';
+  return (
+    <div className="pk-dots" aria-label={o.st[0]}>{STEPS4.map((x, i) => (
+      <span key={x} style={{ display: 'contents' }}><i className={i < at ? 'd' : i === at ? now : ''} title={x} />{i < STEPS4.length - 1 ? <s className={i < at ? 'd' : ''} /> : null}</span>))}
+    </div>
+  );
+}
+
 /**
- * Pack & dispatch (design/prototype: SCR.Pack). What is ready to go out,
- * site by site. Pick a site to pack its PRNs onto one challan.
+ * Pack & dispatch: every site with something still to send, as a small
+ * card — its PRNs, how much is ready, and one Pack button. The details
+ * (where each item stands, each PRN's progress, the last challan) open
+ * under View more. Search and a filter on top; the three packing steps
+ * follow on the next screen.
  */
 export default function Pack() {
   const nav = useNavigate();
   const qs = useStoreQs();
   const r = useApi(`/storeops/queue?${qs}`, [qs]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Pack & dispatch" sub="What is ready to go out, site by site. Pick a site to pack its PRNs onto one challan." />;
+  const storeId = r.data?.store?.id;
+  const dcs = useApi(storeId ? `/challans?fromSiteId=${storeId}&state=ALL` : null, [storeId]);
+  const [find, setFind] = useState('');
+  const [flt, setFlt] = useState([]);
+  const [fOpen, setFOpen] = useState(false);
+  const [open, setOpen] = useState(null);
+  const head = <PageHead title="Pack & dispatch" sub="What is ready to go out, site by site · one challan per site"
+    actions={(
+      <div className="pk-tools">
+        <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search site, PRN or item…" aria-label="Search site, PRN or item" /></label>
+        <span style={{ position: 'relative' }}>
+          <button type="button" className={`pk-fbtn${flt.length ? ' on' : ''}`} aria-expanded={fOpen ? 'true' : 'false'} onClick={() => setFOpen(!fOpen)}><FunnelIcon />Filter{flt.length ? <span className="n">{flt.length}</span> : null}</button>
+          {fOpen ? (
+            <div className="pk-fpanel" role="dialog" aria-label="Filter sites" onKeyDown={(e) => { if (e.key === 'Escape') setFOpen(false); }}>
+              <h4>Show sites<button type="button" className="lnk" onClick={() => setFlt([])}>Clear all</button></h4>
+              <div><div className="lab">Status</div><div className="pk-chips">{FILTERS.map(([k, l]) => {
+                const on = flt.includes(k);
+                return <button key={k} type="button" className={`pk-chip${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} onClick={() => setFlt(on ? flt.filter((x) => x !== k) : [...flt, k])}>{l}</button>;
+              })}</div></div>
+              <Btn kind="pri" onClick={() => setFOpen(false)}>Done</Btn>
+            </div>
+          ) : null}
+        </span>
+      </div>
+    )} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="what is ready" /></div></>;
-  const t = todayIso();
-  const by = new Map();
-  readyLines(r.data.prns).forEach((x) => {
-    const o = by.get(x.prn.siteId) || { id: x.prn.siteId, site: x.prn.site, prns: new Set(), ls: [], need: x.prn.need };
-    o.prns.add(x.prn.id); o.ls.push(x); if (x.prn.need && (!o.need || x.prn.need < o.need)) o.need = x.prn.need; by.set(x.prn.siteId, o);
-  });
-  const sites = [...by.values()].sort((a, b) => ((a.need || '9') < (b.need || '9') ? -1 : 1));
+  const last = new Map();
+  (dcs.data || []).filter((d) => d.state !== 'DRAFT' && d.state !== 'CANCELLED').forEach((d) => { if (!last.has(d.to_site_id)) last.set(d.to_site_id, d); });
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all = bySite(r.data.prns);
+  const keep = (s) => {
+    const dt = s.need ? daysTo(s.need) : null;
+    const test = { late: dt != null && dt < 0, today: dt === 0, all: s.items > 0 && s.ready === s.items, wait: s.ready === 0 };
+    if (flt.length && !flt.some((k) => test[k])) return false;
+    if (!words.length) return true;
+    const hay = `${s.site} ${s.prns.map((o) => `${o.prn.docNo} ${o.lines.map((x) => `${x.code} ${x.name}`).join(' ')}`).join(' ')}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
+  const sites = all.filter(keep);
+  const lastText = (d) => (!d ? 'First delivery to this site' : `${d.doc_no} · ${d.state === 'IN_TRANSIT' ? `on the road${Number(d.days_out) ? ` · ${d.days_out} ${Number(d.days_out) === 1 ? 'day' : 'days'}` : ''}` : d.state === 'PART_ACK' ? 'signed, part received' : `received ${D(d.dc_date)}`}`);
   return (
     <>
       {head}
-      <div className="page-body">
-        <HowStrip />
+      <div className="page-body sd">
         {sites.length ? (
-          <div className="dp-sites">{sites.map((o) => {
-            const late = o.need && o.need < t; const more = o.ls.length - 6;
+          <div className="pk-board">{sites.map((s, i) => {
+            const dt = s.need ? daysTo(s.need) : null;
+            const strip = dt == null ? 'var(--line)' : dt < 0 ? 'var(--red)' : dt === 0 ? 'var(--y)' : dt <= 3 ? 'oklch(0.50 0.15 255)' : dt <= 7 ? 'var(--g)' : 'var(--faint)';
+            const isOpen = open === s.id;
+            const c = AV[i % AV.length];
+            const counts = [['Ready to pack', s.ready, 'var(--g)'], ['Only part on the shelf', s.part, 'var(--brand)'], ['Coming from a supplier', s.po, 'oklch(0.50 0.15 255)'], ['Not in stock', s.none, 'var(--red)']];
             return (
-              <article key={o.id} className={`dp-site${late ? ' late' : ''}`}>
-                <header className="dp-site-h"><span className="ic"><Icon name="truck" size={22} /></span>
-                  <span className="t"><b>{o.site}</b><small>{`${plural(o.prns.size, 'PRN')} · ${o.ls.length}${o.ls.length === 1 ? ' item ready to go' : ' items ready to go'}`}</small></span>
-                  <Tag tone={late ? 'stopped' : 'neutral'}>{`${late ? 'late · ' : ''}needed ${D(o.need)}`}</Tag></header>
-                <div className="dp-site-l">{o.ls.slice(0, 6).map((x) => <div key={`${x.prn.id}:${x.itemId}`}><span className="code">{x.prn.docNo}</span><b className="q">{q(x.ready, x.uom)}</b><span>{x.name}</span></div>)}
-                  {more > 0 ? <div className="more">{`+ ${more} more`}</div> : null}</div>
-                <footer className="dp-site-f"><Btn kind="pri" icon="truck" onClick={() => nav(`/store/dispatch/${o.id}`)}>{`Pack for ${o.site}`}</Btn></footer>
+              <article key={s.id} className={`pk-card${isOpen ? ' open' : ''}`}>
+                <div className="strip" style={{ background: strip }} />
+                <div className="h"><span className="pk-av" style={{ background: c[0], color: c[1] }}>{initials(s.site)}</span>
+                  <span><b title={s.site}>{s.site}</b><small>{`${s.prns.length} ${s.prns.length === 1 ? 'PRN' : 'PRNs'} · `}{dt == null ? 'no needed-by date' : dt < 0 ? <span className="late">{`${-dt} ${dt === -1 ? 'day' : 'days'} late`}</span> : dt === 0 ? <span className="today">due today</span> : `needed in ${dt} ${dt === 1 ? 'day' : 'days'}`}</small></span></div>
+                <div className="prns">{s.prns.map((o) => <span key={o.prn.id}>{o.prn.docNo.replace(/^PRN\/\d{2}-\d{2}\//, 'PRN/')}</span>)}</div>
+                <div className="rd"><div className="l"><b>{s.ready}<small>{` of ${s.items} ${s.items === 1 ? 'item' : 'items'} ready`}</small></b><span>{`${s.items ? Math.round((s.ready / s.items) * 100) : 0}%`}</span></div>
+                  <span className="sd-bar"><i style={{ width: `${s.items ? (s.ready / s.items) * 100 : 0}%` }} className={s.ready < s.items ? 'part' : ''} /></span></div>
+                <div className="ft">
+                  <button type="button" className="pk-more" aria-expanded={isOpen ? 'true' : 'false'} onClick={() => setOpen(isOpen ? null : s.id)}>{isOpen ? 'View less' : 'View more'}<Icon name="chevronDown" size={14} /></button>
+                  <button type="button" className="pk-go" disabled={!s.ready && !s.part} onClick={() => nav(`/store/dispatch/${s.id}`)}><Icon name="box" size={15} />Pack</button>
+                </div>
+                {isOpen ? (
+                  <div className="pk-ex">
+                    <div className="cnt">{counts.map(([l, n, col]) => <div key={l} className={n ? '' : 'z'}><i style={{ background: n ? col : 'var(--line)' }} /><span>{l}</span><b>{n}</b></div>)}</div>
+                    <div className="ptl">{s.prns.map((o) => (
+                      <div key={o.prn.id} className="pk-pr"><div className="a"><b>{o.prn.docNo}</b><span>{o.prn.need ? `needed ${D(o.prn.need)}` : 'no date'}</span></div>
+                        <PrnDots o={o} /><small className={o.key === 'ready' ? '' : 'w'}>{o.st[0]}</small></div>))}</div>
+                    <div className="pk-last"><Icon name="truck" size={15} /><span>{`Last: ${lastText(last.get(s.id))}`}</span></div>
+                  </div>
+                ) : null}
               </article>
             );
           })}</div>
-        ) : <Card><Empty title="Nothing is ready to pack">When Procurement tells the store to send something, or an order for a PRN arrives, it shows here — site by site.</Empty></Card>}
+        ) : all.length ? <Card><Empty title="No site matches">Change the search or clear the filter.</Empty></Card>
+          : <Card><Empty title="Nothing to send">When Procurement tells the store to send something, or an order for a PRN arrives, the site shows here.</Empty></Card>}
       </div>
     </>
   );
