@@ -310,8 +310,19 @@ async function main() {
         const k = `${l.it.id}|${l.make.id}`;
         byItemMake.set(k, { ...(byItemMake.get(k) || { it: l.it, make: l.make, qty: 0, unitId: null }), qty: r3((byItemMake.get(k)?.qty || 0) + l.qty) });
       }
-      const left = new Map(boqLines.map((b) => [b.id, Math.max(0, r3(Number(b.qty) - Number(b.indented)))]));
+      // the PRN: one line per BOQ line (a PRN holds a BOQ line once), the item's
+      // makes added together; the line names the make most of it came in, and
+      // the challan below keeps every make as received
+      const byItem = new Map();
       for (const g of byItemMake.values()) {
+        const k = Number(g.it.id);
+        const e = byItem.get(k) || { it: g.it, qty: 0, make: g.make, top: 0 };
+        e.qty = r3(e.qty + g.qty);
+        if (g.qty > e.top) { e.make = g.make; e.top = g.qty; }
+        byItem.set(k, e);
+      }
+      const left = new Map(boqLines.map((b) => [b.id, Math.max(0, r3(Number(b.qty) - Number(b.indented)))]));
+      for (const g of byItem.values()) {
         const bls = onBoq.get(Number(g.it.id));
         let rest = g.qty;
         const parts = [];
@@ -327,6 +338,9 @@ async function main() {
           await run(`INSERT INTO indent_lines (indent_id, boq_line_id, item_id, make_id, qty, over_qty, remark) VALUES (?, ?, ?, ?, ?, ?, 'Opening')`,
             [ind.insertId, p.b.id, g.it.id, g.make.id, p.take, p.over], conn);
         }
+      }
+      // the challan: one line per item and make, as received
+      for (const g of byItemMake.values()) {
         const rate = await rateOf(g.it.id, g.make.id);
         const uom = await one(`SELECT uom_id FROM items WHERE id = ?`, [g.it.id], conn);
         const dl = await run(`INSERT INTO delivery_challan_lines (dc_id, item_id, make_id, uom_id, qty, rate, remark) VALUES (?, ?, ?, ?, ?, ?, 'Opening')`,
