@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
 import { useStoreQs } from '../common';
+import PhoneFilter from './PhoneFilter';
 import { bySite } from '../StoreHome';
 import { D, todayIso, days } from '../../../lib/fmt';
 import '../../../storeDash.css';
@@ -42,14 +43,10 @@ export default function PhonePackList() {
 
   return (
     <div className="sa">
-      <label className="pk-search sa-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search site, PRN or item" aria-label="Search" /></label>
-      <div className="sa-chips" role="tablist" aria-label="Show">
-        {[['all', 'All', sites.length + road.length], ['late', 'Late', sites.filter((s) => s.k === 'late').length],
-          ['today', 'Today', sites.filter((s) => s.k === 'today').length], ['road', 'On the road', road.length]]
-          .map(([k, label, n]) => (
-            <button key={k} type="button" role="tab" aria-selected={flt === k ? 'true' : 'false'} className={`${flt === k ? 'on' : ''}${k === 'late' && n ? ' bad' : ''}`} onClick={() => setFlt(k)}>{label}<b>{n}</b></button>
-          ))}
-      </div>
+      <PhoneFilter find={find} setFind={setFind} ph="Search site, PRN or item" value={flt} onChange={setFlt} title="Show sites"
+        options={[{ k: 'all', label: 'All', n: sites.length + road.length }, { k: 'late', label: 'Late', n: sites.filter((s) => s.k === 'late').length, tone: 'bad' },
+          { k: 'today', label: 'Needed today', n: sites.filter((s) => s.k === 'today').length, tone: 'warn' },
+          { k: 'road', label: 'On the road', n: road.length }]} />
 
       {flt !== 'road' ? (
         <>

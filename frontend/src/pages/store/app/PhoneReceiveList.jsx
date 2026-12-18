@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import GrnSheet, { timeOf } from './GrnSheet';
+import PhoneFilter from './PhoneFilter';
 import { useNavigate } from 'react-router-dom';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
@@ -48,15 +49,11 @@ export default function PhoneReceiveList() {
 
   return (
     <div className="sa">
-      <label className="pk-search sa-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search supplier, order or item" aria-label="Search" /></label>
-      <div className="sa-chips" role="tablist" aria-label="Show">
-        {[['all', 'All', dueAll.length + gotAll.length], ['late', 'Late', dueAll.filter((x) => stat(x).k === 'late').length],
-          ['today', 'Due today', dueAll.filter((x) => stat(x).k === 'today').length], ['part', 'Part in', dueAll.filter((x) => Number(x.received_qty) > 0.0005).length],
-          ['got', 'Received', gotAll.length]]
-          .map(([k, label, n]) => (
-            <button key={k} type="button" role="tab" aria-selected={flt === k ? 'true' : 'false'} className={`${flt === k ? 'on' : ''}${k === 'late' && n ? ' bad' : ''}`} onClick={() => setFlt(k)}>{label}<b>{n}</b></button>
-          ))}
-      </div>
+      <PhoneFilter find={find} setFind={setFind} ph="Search supplier, order or item" value={flt} onChange={setFlt} title="Show orders"
+        options={[{ k: 'all', label: 'All', n: dueAll.length + gotAll.length }, { k: 'late', label: 'Late', n: dueAll.filter((x) => stat(x).k === 'late').length, tone: 'bad' },
+          { k: 'today', label: 'Due today', n: dueAll.filter((x) => stat(x).k === 'today').length, tone: 'warn' },
+          { k: 'part', label: 'Part received', n: dueAll.filter((x) => Number(x.received_qty) > 0.0005).length },
+          { k: 'got', label: 'Received', n: gotAll.length, tone: 'ok' }]} />
 
       {flt !== 'got' ? (
         <>
