@@ -90,7 +90,7 @@ export default function Fulfil() {
           { k: 'wait', label: 'Waiting', v: count('wait') + count('held') + count('short'), sub: 'nothing ready yet', ...one('wait') },
           { k: 'road', label: 'On the road', v: road.length, sub: 'not yet signed at site', on: tab === 'road', go: () => { setTab('road'); setPage(1); } },
         ]} />
-        <TableCard title={tab === 'item' ? 'Item by item' : tab === 'road' ? 'On the road' : 'PRNs to send'} sub={tab === 'item' ? 'everything the open PRNs still need, against the shelf' : 'oldest need first · click a PRN for every item'}
+        <TableCard
           tools={<Tools tabs={[{ k: 'todo', label: 'To send', n: todo.length }, { k: 'road', label: 'On the road', n: road.length }, { k: 'item', label: 'By item' }]} tab={tab} setTab={go(setTab)}
             find={tab === 'item' ? undefined : find} setFind={tab === 'item' ? undefined : go(setFind)} ph="Search PRN, site or item…"
             filters={tab === 'todo' ? FILTERS : undefined} flt={flt} setFlt={go(setFlt)} />}

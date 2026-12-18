@@ -83,7 +83,7 @@ export function StoreReceive() {
           { k: 'part', label: 'Part received', v: nPart, sub: 'the rest still to come', ...one('part') },
           { k: 'week', label: 'Received this week', v: nWeek, sub: nWeek === 1 ? 'goods receipt' : 'goods receipts', on: tab === 'got', go: () => { setTab('got'); setPage(1); } },
         ]} />
-        <TableCard title={tab === 'due' ? 'Orders to receive' : 'Received at this store'} sub={tab === 'due' ? 'soonest due first · Receive when the lorry arrives' : 'newest first · each GRN prints and downloads on its own'}
+        <TableCard
           tools={<Tools tabs={[{ k: 'due', label: 'To receive', n: due.length }, { k: 'got', label: 'Received', n: got.length }]} tab={tab} setTab={go(setTab)}
             find={find} setFind={go(setFind)} ph="Search supplier, order or item…"
             filters={tab === 'due' ? [{ k: 'late', label: 'Late' }, { k: 'today', label: 'Due today' }, { k: 'part', label: 'Part received' }] : undefined} flt={flt} setFlt={go(setFlt)} />}
