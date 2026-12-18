@@ -249,3 +249,74 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sk-card > footer .sk-pager button:not(.on) { background: none; color: var(--ink-2); }
 .sk-card > footer .sk-pager button.on { background: var(--brand); color: var(--on-brand); }
 .sk-card > footer .sk-pager button:disabled { color: var(--faint); }
+
+/* ---------------------------------------------------- store Home, simple (sh-) */
+.sk-ibtn.dark { background: var(--navy); border-color: var(--navy); color: var(--navy-ink); }
+.sk-ibtn.dark:hover { background: var(--navy); opacity: .92; }
+.sh { gap: 18px; }
+.sh-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.sh-kpi { all: unset; box-sizing: border-box; cursor: pointer; position: relative; overflow: hidden; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--sh); padding: 18px 20px; display: flex; flex-direction: column; gap: 6px; min-height: 152px; }
+.sh-kpi:hover { border-color: var(--brand); }
+.sh-kpi:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.sh-kpi .ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand-ink); margin-bottom: 8px; }
+.sh-kpi .l { font-size: 13px; color: var(--muted); }
+.sh-kpi .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; line-height: 1.05; color: var(--ink); }
+.sh-kpi .v small { font-size: 13px; font-weight: 400; color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+.sh-kpi .sub { font-size: 12.5px; color: var(--muted); }
+.sh-kpi .sub b { font-weight: 600; }
+.sh-kpi .up { color: var(--g); }
+.sh-kpi .down { color: var(--red); }
+.sh-kpi .sp { position: absolute; right: 16px; top: 48px; width: 96px; height: 40px; }
+.sh-kpi .sp svg { width: 96px; height: 40px; }
+.sh-kpi .sp .s { fill: none; stroke: var(--brand); stroke-width: 2; stroke-linecap: round; }
+.sh-kpi .sp .f { fill: var(--brand); opacity: .12; stroke: none; }
+.sh-kpi.dark { background: var(--navy); border-color: var(--navy); }
+.sh-kpi.dark .ic { background: oklch(1 0 0 / .1); color: var(--card); }
+.sh-kpi.dark .l, .sh-kpi.dark .sub, .sh-kpi.dark .v small { color: var(--navy-muted); }
+.sh-kpi.dark .v { color: var(--navy-ink); }
+.sh-kpi.dark .down { color: oklch(0.78 0.13 25); }
+
+.sh-row { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: stretch; }
+.sh-row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sh-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--sh); display: flex; flex-direction: column; min-width: 0; }
+.sh-card > header { display: flex; align-items: center; gap: 10px; padding: 16px 18px 8px; }
+.sh-card > header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sh-card > header small { display: block; font-size: 12px; color: var(--muted); }
+.sh-card > header .sp { flex: 1; }
+.sh-card > header .hi { width: 30px; height: 30px; border-radius: 9px; background: var(--brand-soft); color: var(--brand-ink); display: grid; place-items: center; flex: none; }
+.sh-card .lnk { border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ink); cursor: pointer; padding: 0; }
+.sh-card .lnk:hover { color: var(--brand-ink); }
+.sh-card .bd { padding: 6px 18px 16px; flex: 1; }
+.sh-seg { display: flex; background: var(--sunk); border-radius: 999px; padding: 3px; }
+.sh-seg button { border: 0; background: none; font: inherit; font-size: 12.5px; color: var(--muted); padding: 5px 14px; border-radius: 999px; cursor: pointer; }
+.sh-seg button.on { background: var(--ink); color: var(--card); font-weight: 500; }
+.sh-sel { height: 32px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); font: inherit; font-size: 12.5px; color: var(--ink-2); padding: 0 12px; }
+.sh-area { cursor: crosshair; }
+.sh-area text.tip { fill: var(--card); font-size: 11.5px; font-weight: 600; }
+.sh-cat { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.sh-donut { position: relative; width: 190px; height: 190px; }
+.sh-donut svg { width: 190px; height: 190px; }
+.sh-donut .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.sh-donut .mid b { font-size: 24px; font-weight: 700; }
+.sh-donut .mid small { font-size: 11.5px; color: var(--muted); }
+.sh-cat ul { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.sh-cat li { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.sh-cat li i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.sh-cat li span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-cat li b { font-weight: 600; color: var(--ink); }
+.sh-list { display: flex; flex-direction: column; padding: 4px 8px 10px; }
+.sh-li { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 10px; border-radius: 10px; }
+.sh-li:hover { background: var(--sunk); }
+.sh-li:focus-visible { outline: 2px solid var(--ring); }
+.sh-li .av { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--brand-soft); color: var(--brand-ink); }
+.sh-li .av.blue { background: oklch(0.62 0.15 255 / .12); color: oklch(0.50 0.15 255); }
+.sh-li .av.red { background: var(--rbg); color: var(--red); }
+.sh-li .t b { display: block; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-li .t small { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.sh-strip { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 12px; background: var(--ybg); color: var(--st-attn); font-size: 13.5px; font-weight: 500; }
+.sh-strip .sp { flex: 1; }
+@media (max-width: 1150px) { .sh-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sh-row, .sh-row.three { grid-template-columns: minmax(0, 1fr); } }
+.sh-card.wide { align-items: stretch; text-align: left; }
+.sh-card.wide .bd { display: block; }
+.sh-card.wide .sd-chart { width: 100%; height: auto; }
+.sh-kpi.dark .ic, .sh-kpi.dark .ic svg { color: #fff; }
