@@ -173,3 +173,57 @@
 .sa-order .go { margin-top: 6px; height: 46px; border: 0; border-radius: 12px; background: var(--brand); color: var(--on-brand); font: inherit; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .sa-order .go svg:last-child { margin-left: 2px; }
 .sa h4.sa-day.sa-sep { margin-top: 10px; padding-top: 12px; border-top: 1px dashed var(--line); }
+
+/* Pack list */
+.sa-pk-meter { display: flex; gap: 8px; margin-top: 4px; }
+.sa-pk-meter .n { flex: 1; display: flex; align-items: baseline; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--brand-soft); }
+.sa-pk-meter .n b { font-size: 20px; font-weight: 700; color: var(--brand-ink); }
+.sa-pk-meter .n small { font-size: 12.5px; color: var(--ink-2); }
+.sa-pk-meter .n.w { background: var(--sunk); }
+.sa-pk-meter .n.w b { color: var(--muted); }
+.sa-order .go:disabled { background: var(--soft); color: var(--muted); }
+.sa-grn .ic.road { background: var(--ybg); color: var(--st-attn); }
+.sa-grn .tag.wait { background: var(--ybg); color: var(--st-attn); }
+
+/* packing steps, PRN ticks, why, summary */
+.rcm-steps.sa-3 .st3 { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.rcm-steps.sa-3 .st3 i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; border: 1.5px solid var(--line); }
+.rcm-steps.sa-3 .st3.on { color: var(--ink); font-weight: 600; }
+.rcm-steps.sa-3 .st3.on i { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.rcm-steps.sa-3 .st3.done i { background: var(--g); border-color: var(--g); color: #fff; }
+.sa-prns { display: flex; flex-direction: column; gap: 8px; }
+.sa-prn { position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); cursor: pointer; }
+.sa-prn.on { border-color: var(--brand); background: var(--brand-soft); }
+.sa-prn input { position: absolute; opacity: 0; pointer-events: none; }
+.sa-prn .box { width: 24px; height: 24px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; flex: none; background: var(--card); color: #fff; margin-top: 1px; }
+.sa-prn.on .box { background: var(--brand); border-color: var(--brand); }
+.sa-prn .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sa-prn .t b { font-size: 15px; font-weight: 600; }
+.sa-prn .t small { font-size: 12.5px; color: var(--muted); }
+.sa-prn .t small.bad { color: var(--red); font-weight: 600; }
+.sa-prn .its { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sa-why { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.sa-why > button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sa-why > button b { font-size: 13.5px; font-weight: 600; }
+.sa-why > button small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.sa-why > button.dmg.on { border-color: var(--red); background: var(--rbg); }
+.sa-why > button.mis.on { border-color: var(--st-attn); background: var(--ybg); }
+.sa-why > button.later.on { border-color: var(--brand); background: var(--brand-soft); }
+.sa-why .ph, .sa-why > .inp { grid-column: 1 / -1; }
+.sa-why .ph { display: flex; flex-direction: column; gap: 6px; }
+.sa-why .ph > span { font-size: 12.5px; font-weight: 600; color: var(--red); }
+.sa-why > .inp { height: 42px; font-size: 16px; }
+.rcm-row .q em.why { display: block; font-style: normal; font-size: 11px; font-weight: 600; text-align: right; }
+.rcm-row .q em.why.dmg { color: var(--red); }
+.rcm-row .q em.why.mis { color: var(--st-attn); }
+.rcm-row .q em.why.later { color: var(--brand-ink); }
+.sa-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-top: 1px solid var(--line-2); padding-top: 10px; }
+.sa-sum span { display: flex; flex-direction: column; align-items: center; padding: 6px 0; border-radius: 10px; background: var(--sunk); }
+.sa-sum b { font-size: 18px; font-weight: 700; }
+.sa-sum small { font-size: 11.5px; color: var(--muted); }
+.sa-sum .ok b { color: var(--g); } .sa-sum .bad b { color: var(--red); } .sa-sum .warn b { color: var(--st-attn); }
+.sa-notice { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--ybg); color: var(--st-attn); font-size: 13px; font-weight: 500; }
+.rcm-foot .warn { flex-basis: 100%; font-size: 12.5px; font-weight: 600; color: var(--st-attn); }
+.sa-done-acts { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.sa-done-acts .sk-ibtn, .sa-done-acts .btn { height: 46px; justify-content: center; width: 100%; }
+.sa-order .po.plain { font-family: inherit; }

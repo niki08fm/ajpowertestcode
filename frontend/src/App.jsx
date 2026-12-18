@@ -80,6 +80,8 @@ const ComparisonDetail = lazy(() => import('./pages/Comparisons').then((m) => ({
 const ReceivePo = lazy(() => import('./pages/ReceivePo'));
 const PhoneHome = lazy(() => import('./pages/store/app/PhoneHome'));
 const PhoneReceiveList = lazy(() => import('./pages/store/app/PhoneReceiveList'));
+const PhonePackList = lazy(() => import('./pages/store/app/PhonePackList'));
+const PhonePack = lazy(() => import('./pages/store/app/PhonePack'));
 /** The store's own login on a phone gets the app screens; everyone else the usual one. */
 function ForStorePhone({ phone: P, children }) {
   const isPhone = usePhone();
@@ -1022,8 +1024,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/home" element={<ForStorePhone phone={PhoneHome}><StoreHome /></ForStorePhone>} />
                 <Route path="/store/fulfil" element={<Fulfil />} />
                 <Route path="/store/fulfil/:id" element={<FulfilPrn />} />
-                <Route path="/store/dispatch" element={<Pack />} />
-                <Route path="/store/dispatch/:siteId" element={<PackTo />} />
+                <Route path="/store/dispatch" element={<ForStorePhone phone={PhonePackList}><Pack /></ForStorePhone>} />
+                <Route path="/store/dispatch/:siteId" element={<ForStorePhone phone={PhonePack}><PackTo /></ForStorePhone>} />
                 <Route path="/store/losses" element={<Losses />} />
                 <Route path="/store/losses/:id" element={<Loss />} />
                 <Route path="/store/audit" element={<StockAudit />} />
