@@ -320,3 +320,13 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sh-card.wide .bd { display: block; }
 .sh-card.wide .sd-chart { width: 100%; height: auto; }
 .sh-kpi.dark .ic, .sh-kpi.dark .ic svg { color: #fff; }
+.sk-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sk-who .av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; background: var(--brand-soft); color: var(--brand-ink); flex: none; }
+.sk-who b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.sd-t td .no { font-weight: 600; display: block; white-space: nowrap; }
+.sk-still { max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-ibtn.sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.mono-s { font-family: var(--font-mono); font-size: 12.5px; }
+.sk-icons { display: inline-flex; gap: 6px; }
+.sk-icons button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--sunk); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
+.sk-icons button:hover { background: var(--brand-soft); color: var(--brand-ink); }
