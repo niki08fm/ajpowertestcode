@@ -62,8 +62,7 @@ export function StoreReceive() {
     ? downloadCsv('Orders to receive', dueRows.map((x) => ({ Order: x.doc_no, Supplier: x.supplier_name, Ordered: String(x.po_date || '').slice(0, 10), Due: String(x.expected_date || '').slice(0, 10),
       'Ordered qty': Number(x.ordered_qty), 'Received qty': Number(x.received_qty), 'Still to come': (left.get(x.po_id) || []).join('; ') })))
     : downloadCsv('Goods received', gotRows.map((g) => ({ GRN: g.doc_no, Order: g.po_no, Supplier: g.supplier_name, Date: String(g.receipt_date || '').slice(0, 10), "Supplier's challan": g.supplier_dc || '', Lines: Number(g.line_count) || '' }))));
-  const head = <PageHead title="Receive from suppliers" sub="Orders delivering to this store · each delivery becomes a goods receipt (GRN)"
-    actions={<button type="button" className="sk-ibtn" onClick={exportList} disabled={!r.data}><Icon name="download" size={15} />Export</button>} />;
+  const head = null; // the top bar already names the screen
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the orders" /></div></>;
   const nLate = due.filter((x) => until(x) != null && until(x) < 0).length;
@@ -86,7 +85,8 @@ export function StoreReceive() {
         <TableCard title={tab === 'due' ? 'Orders to receive' : 'Received at this store'} sub={tab === 'due' ? 'soonest due first · Receive when the lorry arrives' : 'newest first · each GRN prints and downloads on its own'}
           tools={<Tools tabs={[{ k: 'due', label: 'To receive', n: due.length }, { k: 'got', label: 'Received', n: got.length }]} tab={tab} setTab={go(setTab)}
             find={find} setFind={go(setFind)} ph="Search supplier, order or item…"
-            filters={tab === 'due' ? [{ k: 'late', label: 'Late' }, { k: 'today', label: 'Due today' }, { k: 'part', label: 'Part received' }] : undefined} flt={flt} setFlt={go(setFlt)} />}
+            filters={tab === 'due' ? [{ k: 'late', label: 'Late' }, { k: 'today', label: 'Due today' }, { k: 'part', label: 'Part received' }] : undefined} flt={flt} setFlt={go(setFlt)}
+            extra={<button type="button" className="sk-ibtn" onClick={exportList}><Icon name="download" size={15} />Export</button>} />}
           foot={rows.length ? <Pager total={rows.length} page={page} setPage={setPage} per={per} setPer={setPer} /> : null}>
           {!shown.length ? <div className="sd-empty">{words.length || flt.length ? 'Nothing matches. Change the search or clear the filter.' : tab === 'due' ? 'Nothing due at this store. An order straight to a site is received by that site.' : 'Nothing received at this store yet.'}</div>
             : tab === 'due' ? (

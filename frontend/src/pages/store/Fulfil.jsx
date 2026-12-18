@@ -49,11 +49,7 @@ export default function Fulfil() {
     return { PRN: o.prn.docNo, Site: o.prn.site, 'Raised by': o.prn.by || '', Raised: o.prn.raised || '', Needed: o.prn.need || '', Items: ls.length,
       'Ready in full': ls.filter((x) => x.ready >= x.toSend - 0.0005).length, Status: s.label };
   }));
-  const head = <PageHead title="PRNs to fulfil" sub="What the store still has to send, against the stock on the shelf"
-    actions={<>
-      <button type="button" className="sk-ibtn" onClick={exportList} disabled={!r.data}><Icon name="download" size={15} />Export</button>
-      {isStore ? <button type="button" className="sk-ibtn pri" onClick={() => nav('/store/dispatch')}><Icon name="truck" size={15} />{'Pack & dispatch'}</button> : null}
-    </>} />;
+  const head = null; // the top bar already names the screen
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
   const gone = all.length - live.length;
@@ -93,7 +89,11 @@ export default function Fulfil() {
         <TableCard title={tab === 'item' ? 'Item by item' : tab === 'road' ? 'On the road' : 'PRNs to send'} sub={tab === 'item' ? 'everything the open PRNs still need, against the shelf' : 'oldest need first · click a PRN for every item'}
           tools={<Tools tabs={[{ k: 'todo', label: 'To send', n: todo.length }, { k: 'road', label: 'On the road', n: road.length }, { k: 'item', label: 'By item' }]} tab={tab} setTab={go(setTab)}
             find={tab === 'item' ? undefined : find} setFind={tab === 'item' ? undefined : go(setFind)} ph="Search PRN, site or item…"
-            filters={tab === 'todo' ? FILTERS : undefined} flt={flt} setFlt={go(setFlt)} />}
+            filters={tab === 'todo' ? FILTERS : undefined} flt={flt} setFlt={go(setFlt)}
+            extra={<>
+              <button type="button" className="sk-ibtn" onClick={exportList}><Icon name="download" size={15} />Export</button>
+              {isStore ? <button type="button" className="sk-ibtn pri" onClick={() => nav('/store/dispatch')}><Icon name="truck" size={15} />{'Pack & dispatch'}</button> : null}
+            </>} />}
           foot={tab !== 'item' && rows.length ? <Pager total={rows.length} page={page} setPage={setPage} per={per} setPer={setPer} /> : null}>
           {tab === 'item' ? (
             <DataTable minw={1040} rows={items()} empty="Nothing to send."

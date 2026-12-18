@@ -330,3 +330,4 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sk-icons { display: inline-flex; gap: 6px; }
 .sk-icons button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: var(--sunk); color: var(--ink-2); display: grid; place-items: center; cursor: pointer; }
 .sk-icons button:hover { background: var(--brand-soft); color: var(--brand-ink); }
+.page-body.sd > .sk-sum:first-child { margin-top: 20px; }
