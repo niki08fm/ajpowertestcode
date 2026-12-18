@@ -5,7 +5,7 @@ import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast } from '../../components/ui';
 import { Btn, Card, Chips } from '../../components/proto';
 import DataTable from '../../components/DataTable';
-import { ReceiveGrn, printGrn } from '../Grns';
+import { printGrn } from '../Grns';
 import { Tools, Pill, Summary, TableCard, Pager } from './kit';
 import { downloadCsv } from '../../download';
 import { Icon } from '../../components/icons';
@@ -30,9 +30,10 @@ export function StoreReceive() {
   const [flt, setFlt] = useState([]);
   const [page, setPage] = useState(1);
   const [per, setPer] = useState(10);
-  const [rcv, setRcv] = useState(null);
   const r = useApi(`/store/desk?${qs}${branchId && !qs.includes('branchId') ? `&branchId=${branchId}` : ''}`, [qs, branchId]);
   const store = r.data?.store;
+  // receiving is a screen of its own now (19 Dec 2026)
+  const setRcv = (id) => nav(`/grns/receive/${id}${store ? `?at=${store.id}` : ''}`);
   const done = useApi(store ? `/grns?siteId=${store.id}&status=CONFIRMED` : null, [store?.id]);
   const still = useApi(store ? `/storeops/home?storeId=${store.id}` : null, [store?.id]);
   const go = (fn) => (v) => { fn(v); setPage(1); };
@@ -128,7 +129,6 @@ export function StoreReceive() {
             )}
         </TableCard>
       </div>
-      {rcv ? <ReceiveGrn poId={rcv} at={store.name} atSiteId={store.id} onClose={() => setRcv(null)} onDone={() => { setRcv(null); r.reload(); done.reload(); still.reload(); }} /> : null}
     </>
   );
 }

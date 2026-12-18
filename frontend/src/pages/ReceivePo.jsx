@@ -1,0 +1,249 @@
+import { useMemo, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, qty } from '../api';
+import { useApi, Loading, ErrorNote, DateField, useToast } from '../components/ui';
+import { Icon } from '../components/icons';
+import Success from '../components/Success';
+import { TableCard, Track, Pill } from './store/kit';
+import { printGrn } from './Grns';
+import { D, todayIso, days } from '../lib/fmt';
+import '../storeDash.css';
+
+/*
+ * Receive a supplier's delivery, on a screen of its own (19 Dec 2026):
+ * the order at the top, the paper's details in one row, the items with
+ * what arrived, and a bar at the foot that always shows what is being
+ * received. Same rules as before: nothing over what is still owed, the
+ * GRN is made on Receive, and the order stays open for anything short.
+ *
+ * Mounted at /grns/receive/:poId (a central store) and
+ * /site/inbox/receive/:poId (a site an order delivers straight to).
+ * ?at=<id> is where the person says they are standing.
+ */
+
+const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const num = (v) => (v === '' || v == null ? 0 : Number(v));
+
+export default function ReceivePo() {
+  const { poId } = useParams();
+  const [sp] = useSearchParams();
+  const { pathname } = useLocation();
+  const nav = useNavigate();
+  const toast = useToast();
+  const atSite = pathname.startsWith('/site/');
+  const backTo = atSite ? '/site/inbox' : '/grns';
+  const atSiteId = Number(sp.get('at')) || undefined;
+
+  const { data, error, loading, reload } = useApi(`/purchase-orders/${poId}/pending`, [poId]);
+  const [got, setGot] = useState({});
+  const [head, setHead] = useState({ receiptDate: todayIso(), supplierDc: '', note: '' });
+  const [find, setFind] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+
+  const all = data?.lines || [];
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = useMemo(() => (words.length
+    ? all.filter((l) => words.every((w) => `${l.item_code} ${l.item_name} ${l.make_name || ''}`.toLowerCase().includes(w)))
+    : all), [all, find]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const coming = all.filter((l) => num(got[l.po_line_id]) > 0);
+  const over = all.filter((l) => num(got[l.po_line_id]) > Number(l.pending_qty) + 0.0005);
+  const full = coming.filter((l) => Math.abs(num(got[l.po_line_id]) - Number(l.pending_qty)) < 0.0005);
+  const typed = coming.length > 0;
+
+  const set = (id, v) => setGot((x) => ({ ...x, [id]: v }));
+  const step = (l, by) => {
+    const now = num(got[l.po_line_id]);
+    const next = Math.max(0, Math.min(Number(l.pending_qty), Math.round((now + by) * 1000) / 1000));
+    set(l.po_line_id, next ? String(next) : '');
+  };
+  const leave = () => nav(backTo);
+
+  const save = async () => {
+    if (!coming.length) return toast('Type what actually came off the lorry', 'bad');
+    if (over.length) return toast(`${over[0].item_code}: only ${qty(over[0].pending_qty)} is still owed`, 'bad');
+    setBusy(true);
+    try {
+      const r = await api.post(`/purchase-orders/${poId}/receipts`, {
+        receiptDate: head.receiptDate,
+        atSiteId,
+        supplierDc: head.supplierDc.trim() || undefined,
+        note: head.note.trim() || undefined,
+        lines: coming.map((l) => ({ poLineId: l.po_line_id, qty: num(got[l.po_line_id]) })),
+      });
+      toast(r.poState === 'RECEIVED'
+        ? `${r.docNo} created — the purchase order is received in full`
+        : `${r.docNo} created — ${qty(r.pendingQty)} still to receive on this order`, 'ok');
+      setDone({ ...r, items: coming.length, total: coming.reduce((t, l) => t + num(got[l.po_line_id]), 0) });
+      reload(); // the top shows the order as it stands now
+      window.scrollTo?.(0, 0);
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+    return undefined;
+  };
+
+  if (error) return <div className="page-body sd"><ErrorNote error={error} onRetry={reload} /></div>;
+  if (loading && !data) return <div className="page-body sd"><Loading what="the purchase order" /></div>;
+
+  const ordered = Number(data.orderedQty) || 0;
+  const inBefore = Number(data.receivedQty) || 0;
+  const allIn = ordered > 0 && inBefore >= ordered - 0.0005;
+  // never rounds up to 100% while anything is still owed
+  const pc = allIn ? 100 : ordered ? Math.min(99, Math.floor((inBefore / ordered) * 100)) : 0;
+  const due = data.dueOn ? days(todayIso(), data.dueOn) : null;
+
+  const top = (
+    <section className="rc-top">
+      <span className="av">{initials(data.supplier)}</span>
+      <div className="who">
+        <b>{data.supplier}</b>
+        <span>
+          <span className="no">{data.docNo}</span>
+          {data.orderedOn ? <> · ordered {D(data.orderedOn)}</> : null}
+          {' · into '}{data.receivedAtName}
+        </span>
+      </div>
+      <div className="due">
+        <small>Due</small>
+        {due == null ? <Pill>No date</Pill> : due < 0 ? <Pill tone="bad">{`${D(data.dueOn)} · ${-due}d late`}</Pill>
+          : due === 0 ? <Pill tone="warn">Today</Pill> : <Pill>{D(data.dueOn)}</Pill>}
+      </div>
+      <div className="prog">
+        <small>Received so far</small>
+        <span className="rb"><span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span><b>{`${pc}%`}</b></span>
+      </div>
+      <Track steps={['Ordered', 'Part in', 'Received in full']} at={allIn ? 2 : inBefore > 0.0005 ? 1 : 0} />
+    </section>
+  );
+
+  if (done) {
+    const inFull = done.poState === 'RECEIVED';
+    const grnPaper = async () => {
+      try {
+        const g = await api.get(`/grns/${done.id}`);
+        const { grnPdf } = await import('../lib/docFiles');
+        const { saveFile } = await import('../lib/reportFiles');
+        const res = await saveFile(`Goods receipt note ${done.docNo.replace(/\//g, '-')}.pdf`, grnPdf(g));
+        if (res === 'saved') toast(`${done.docNo} downloaded.`, 'ok');
+      } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
+    };
+    const forDriver = async () => {
+      try { printGrn(await api.get(`/grns/${done.id}`)); } catch (e) { toast(e.message, 'bad'); }
+    };
+    return (
+      <div className="page-body sd rc">
+        {top}
+        <section className="rc-done">
+          <Success title={`${done.docNo} created`}
+            lead={inFull ? `${data.docNo} is received in full and the stock is on the shelf.`
+              : `${qty(done.pendingQty)} is still to come on ${data.docNo}; the next delivery gets its own GRN.`}
+            facts={[['Items received', String(done.items)], ['Quantity in', qty(done.total)],
+              ["Supplier's challan", head.supplierDc.trim() || '—'], ['Still to come', inFull ? 'Nothing' : qty(done.pendingQty)]]}
+            steps={['Ordered', 'Part in', 'Received in full']} at={inFull ? 3 : 1}
+            actions={<>
+              <button type="button" className="btn pri" onClick={forDriver}><Icon name="print" size={14} />Print the receipt for the driver</button>
+              <button type="button" className="btn" onClick={grnPaper}><Icon name="down" size={14} />Download the GRN</button>
+              {!atSite ? <button type="button" className="btn" onClick={() => nav(`/grns/${done.id}`)}>Open the GRN</button> : null}
+              <button type="button" className="btn" onClick={leave}>Back to orders</button>
+            </>} />
+        </section>
+      </div>
+    );
+  }
+
+  if (!all.length) {
+    return (
+      <div className="page-body sd rc">
+        {top}
+        <section className="sk-card"><div className="sd-empty">
+          Nothing is still owed on {data.docNo}: every item has been received.
+          <div style={{ marginTop: 12 }}><button type="button" className="sk-ibtn" onClick={leave}><Icon name="arrowLeft" size={14} />Back to orders</button></div>
+        </div></section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-body sd rc">
+      {top}
+
+      <section className="sk-card rc-paper">
+        <DateField label="Received on" value={head.receiptDate} max={todayIso()}
+          onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} />
+        <div className="field">
+          <label htmlFor="rc-dc">Supplier&apos;s challan or invoice no.</label>
+          <input id="rc-dc" className="inp code" spellCheck={false} autoComplete="off" placeholder="As printed on their paper"
+            value={head.supplierDc} onChange={(e) => setHead((h) => ({ ...h, supplierDc: e.target.value }))} />
+        </div>
+        <div className="field">
+          <label htmlFor="rc-note">Note <span className="opt">optional</span></label>
+          <input id="rc-note" className="inp" placeholder="e.g. two drums damaged, sent back with the driver"
+            value={head.note} onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))} />
+        </div>
+      </section>
+
+      <TableCard title="What arrived"
+        sub={`${all.length} ${all.length === 1 ? 'item' : 'items'} still to come · type what came off the lorry`}
+        tools={<div className="pk-tools sk-tools">
+          {all.length > 8 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item…" aria-label="Search item" /></label> : null}
+          {typed ? <button type="button" className="sk-ibtn" onClick={() => setGot({})}>Clear</button> : null}
+          <button type="button" className="sk-ibtn" onClick={() => setGot(Object.fromEntries(all.map((l) => [l.po_line_id, String(Number(l.pending_qty))])))}>
+            <Icon name="check" size={15} />Everything arrived</button>
+        </div>}>
+        {!shown.length ? <div className="sd-empty">No item matches. Change the search.</div> : (
+          <table className="sd-t rc-t">
+            <thead><tr>
+              <th>Item</th><th className="u">Unit</th>
+              <th className="r hide-s">Ordered</th><th className="r hide-s">Already in</th>
+              <th className="r">Still to come</th><th className="c">Arrived now</th><th />
+            </tr></thead>
+            <tbody>{shown.map((l) => {
+              const v = got[l.po_line_id] ?? '';
+              const n = num(v); const owed = Number(l.pending_qty);
+              const bad = n > owed + 0.0005;
+              const tag = bad ? <Pill tone="bad">{`Only ${qty(owed)} owed`}</Pill>
+                : n > 0 && Math.abs(n - owed) < 0.0005 ? <Pill tone="ok">In full</Pill>
+                  : n > 0 ? <Pill tone="warn">{`${qty(owed - n)} to come`}</Pill>
+                    : typed ? <Pill>Not today</Pill> : null;
+              return (
+                <tr key={l.po_line_id} className={bad ? 'bad' : n > 0 ? 'on' : ''}>
+                  <td><span className="code">{l.item_code}{l.make_name ? ` · ${l.make_name}` : ''}</span><span className="nm">{l.item_name}</span></td>
+                  <td className="u dim">{l.uom}</td>
+                  <td className="r num dim hide-s">{qty(l.ordered_qty)}</td>
+                  <td className="r num dim hide-s">{Number(l.received_qty) > 0 ? qty(l.received_qty) : '—'}</td>
+                  <td className="r num"><b>{qty(owed)}</b></td>
+                  <td className="c">
+                    <span className={`rc-step${bad ? ' bad' : ''}`}>
+                      <button type="button" aria-label={`One less ${l.item_name}`} disabled={!n} onClick={() => step(l, -1)}>−</button>
+                      <input type="number" min="0" step="any" inputMode="decimal" placeholder="0"
+                        aria-label={`Quantity of ${l.item_name} that arrived`} value={v}
+                        onChange={(e) => set(l.po_line_id, e.target.value)} onFocus={(e) => e.target.select()} />
+                      <button type="button" aria-label={`One more ${l.item_name}`} disabled={n >= owed} onClick={() => step(l, 1)}>+</button>
+                    </span>
+                  </td>
+                  <td className="rc-st">{tag}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        )}
+      </TableCard>
+
+      <div className="rc-bar" role="region" aria-label="What is being received">
+        <span className="ic"><Icon name="truck" size={18} /></span>
+        <span className="say">
+          {typed ? <><b>{`${coming.length} of ${all.length} items arriving now`}</b>
+            <small>{`${full.length} in full · ${coming.length - full.length} part · ${all.length - coming.length} not today`}</small></>
+            : <><b>Nothing typed yet</b><small>Type each item&apos;s quantity, or press Everything arrived</small></>}
+        </span>
+        {over.length ? <span className="warn"><Icon name="alert" size={14} />{`${over.length} over what is owed`}</span> : null}
+        <span className="sp" />
+        <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
+        <button type="button" className="sk-ibtn pri" disabled={busy || !typed || over.length > 0} onClick={save}>
+          <Icon name="download" size={15} />{busy ? 'Saving…' : typed ? `Receive ${coming.length} ${coming.length === 1 ? 'item' : 'items'}` : 'Receive'}
+        </button>
+      </div>
+    </div>
+  );
+}

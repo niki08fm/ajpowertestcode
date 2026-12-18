@@ -97,6 +97,12 @@ describe('issue and return', () => {
     await signOff(api, `/purchase-orders/${S.po}/decide`);
 
     const pend = (await api(`/purchase-orders/${S.po}/pending`)).body;
+    // the receiving screen's top: when it was ordered, when it is due, how far in
+    assert.equal(String(pend.orderedOn).slice(0, 10), '2026-09-08');
+    assert.ok('dueOn' in pend && 'overdue' in pend);
+    assert.equal(Number(pend.orderedQty), 100);
+    assert.equal(Number(pend.receivedQty), 0);
+    assert.equal(pend.lineCount, 1);
     await api(`/purchase-orders/${S.po}/receipts`, { method: 'POST', body: {
       receiptDate: '2026-09-16', lines: [{ poLineId: pend.lines[0].po_line_id, qty: 100 }] } });
 

@@ -75,6 +75,7 @@ const ProcSuppliers = lazy(() => import('./pages/procure/Suppliers'));
 const ProcStockItem = lazy(() => import('./pages/procure/Stock').then((m) => ({ default: m.ProcStockItem })));
 const PurchaseOrderDetail = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrderDetail })));
 const ComparisonDetail = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.ComparisonDetail })));
+const ReceivePo = lazy(() => import('./pages/ReceivePo'));
 const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
@@ -203,6 +204,7 @@ export const SECTIONS = [
       { to: '/site/returns', icon: 'undo', label: 'Take back', hidden: true, up: '/site/stock' },
       { to: '/site/people', icon: 'users', label: 'Who holds what', hidden: true, up: '/site/stock' },
       { to: '/site/sent', icon: 'flow', label: 'Sent to other sites', hidden: true, up: '/site/transfers' },
+      { to: '/site/inbox/receive/', label: 'Receive a delivery', hidden: true, up: '/site/inbox' },
       { to: '/recons/', label: 'Stock audit', hidden: true, up: '/site/audit' },
       { to: '/rabills/', label: 'RA bill', hidden: true, up: '/site/bills' },
       // an order delivering straight to the site, opened from its PRN
@@ -228,6 +230,7 @@ export const SECTIONS = [
       { to: '/challans', icon: 'receipt', label: 'Challans' },
       { to: '/items', label: 'Item master', icon: 'book' },
       // reached from other pages, never from the menu (design: MENUS.STORE)
+      { to: '/grns/receive/', label: 'Receive a delivery', hidden: true, up: '/grns' },
       { to: '/grns/', label: 'Goods receipt', hidden: true, up: '/grns' },
       { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/stock' },
       { to: '/alerts', label: 'Alerts', hidden: true },
@@ -351,7 +354,7 @@ const MENU = {
 };
 // open to an overseer by path, but they are forms for doing the work
 const DOING = [/^\/indents\/new/, /\/edit$/, /^\/sites\/new/, /^\/site\/(issue|returns)/, /^\/site\/transfers(\/new)?$/,
-  /^\/store\/(issue|source)/, /^\/grns$/];
+  /^\/store\/(issue|source)/, /^\/grns$/, /^\/grns\/receive\//, /^\/site\/inbox\/receive\//];
 
 // who is told when a delivery goes wrong or an order runs late
 const ALERTED = ['Management', 'General Manager', 'Store', 'Procurement'];
@@ -1021,6 +1024,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/transfers" element={<Navigate to="/store/fulfil" replace />} />
                 <Route path="/grns" element={<StoreReceive />} />
                 <Route path="/grns/register" element={<Navigate to="/report-center/grnbook" replace />} />
+                <Route path="/grns/receive/:poId" element={<ReceivePo />} />
                 <Route path="/grns/:id" element={<GrnDetail />} />
                 <Route path="/stock" element={<StoreStock />} />
                 <Route path="/movements" element={<Navigate to="/stock" replace />} />
@@ -1028,6 +1032,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/challans/new" element={<Navigate to="/store/dispatch" replace />} />
                 <Route path="/challans/:id" element={<ChallanDetail />} />
                 <Route path="/site/inbox" element={<SiteReceive />} />
+                <Route path="/site/inbox/receive/:poId" element={<ReceivePo />} />
                 <Route path="/site/stock" element={<SiteStock />} />
                 <Route path="/site/transfers" element={<SiteTransfers />} />
                 <Route path="/site/transfers/new" element={<AskSite />} />

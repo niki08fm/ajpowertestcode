@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { canWrite } from '../../api';
 import { useApi, Loading, ErrorNote } from '../../components/ui';
 import { Btn, Card, Banner, Chips } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { AckModal } from '../Challans';
-import { ReceiveGrn } from '../Grns';
 import { D, todayIso, days } from '../../lib/fmt';
 
 const itemsText = (s) => { const ls = (s || '').split('|').filter(Boolean); return ls.slice(0, 2).join(', ') + (ls.length > 2 ? ` + ${ls.length - 2} more` : ''); };
@@ -24,14 +23,16 @@ export default function Receive() {
   const r = useApi(siteId ? `/site-store/${siteId}/inbox` : null, [siteId]);
   const [tab, setTab] = useState('to');
   const [ack, setAck] = useState(null);
-  const [grn, setGrn] = useState(null);
+  const nav = useNavigate();
+  // a direct order is received on a screen of its own (19 Dec 2026)
+  const receive = (id, replace) => nav(`/site/inbox/receive/${id}?at=${siteId}`, replace ? { replace: true } : undefined);
   const may = canWrite('/challans/0/acknowledge');
   // opened from Home's Receive button
   useEffect(() => {
     const o = params.get('open');
     if (!o || !r.data) return;
     const [k, id] = o.split(':');
-    if (k === 'DC') setAck(Number(id)); else if (k === 'PO') setGrn(Number(id));
+    if (k === 'DC') setAck(Number(id)); else if (k === 'PO') receive(Number(id), true);
   }, [r.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const head = <PageHead back={{ to: '/', label: 'Home' }} title="Receive deliveries" sub="Challans and direct POs coming to your site, and everything received so far." />;
@@ -64,7 +65,7 @@ export default function Receive() {
                   { k: 'prn', label: 'For PRN' }, { k: 'what', label: 'Still to come' }, { k: 'so', label: 'Received so far', kind: 'bar' },
                   { k: 'x', label: '', render: (x) => (
                     <div className="gap" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
-                      {may && x._x.ok ? <Btn kind="sm pri" onClick={(e) => { e.stopPropagation(); if (x._x.kind === 'DC') setAck(x._x.id); else setGrn(x._x.id); }}>Confirm receipt</Btn> : <small className="muted">Order not approved yet</small>}
+                      {may && x._x.ok ? <Btn kind="sm pri" onClick={(e) => { e.stopPropagation(); if (x._x.kind === 'DC') setAck(x._x.id); else receive(x._x.id); }}>Confirm receipt</Btn> : <small className="muted">Order not approved yet</small>}
                     </div>
                   ) }]}
                 rows={inc.map((x) => ({ doc: x.doc, when: x.when, whenTone: x.late ? 'bad' : '', type: typeTag(x.kind), from: x.from, prn: x.prns || '—', what: x.what, so: x.so, _x: x, _key: x.key }))} />
@@ -81,7 +82,6 @@ export default function Receive() {
         )}
       </div>
       {ack ? <AckModal dcId={ack} onClose={() => setAck(null)} onDone={() => { setAck(null); r.reload(); }} /> : null}
-      {grn ? <ReceiveGrn poId={grn} at={d.site.name} atSiteId={d.site.id} onClose={() => setGrn(null)} onDone={() => { setGrn(null); r.reload(); }} /> : null}
     </>
   );
 }
