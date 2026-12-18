@@ -456,7 +456,7 @@ router.get('/:id/pending', wrap(async (req, res) => {
   const po = await one(`SELECT * FROM v_po_status WHERE po_id = ?`, [req.params.id]);
   if (!po) throw notFound('No such purchase order');
   const lines = await many(
-    `SELECT * FROM v_po_line_status WHERE po_id = ? AND pending_qty > 0 ORDER BY item_name`, [po.po_id]);
+    `SELECT * FROM v_po_line_status WHERE po_id = ? AND pending_qty > 0 ORDER BY po_line_id`, [po.po_id]);
   res.json({ poId: po.po_id, docNo: po.doc_no, receivedAt: po.deliver_to_id,
     receivedAtName: po.deliver_to_name, supplier: po.supplier_name,
     // the receiving screen's top line: when it was ordered and due, and how far in it is

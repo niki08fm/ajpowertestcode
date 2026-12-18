@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, qty } from '../api';
-import { useApi, Loading, ErrorNote, DateField, useToast } from '../components/ui';
+import { useApi, Loading, ErrorNote, useToast } from '../components/ui';
 import { Icon } from '../components/icons';
 import Success from '../components/Success';
 import { TableCard, Track, Pill } from './store/kit';
@@ -22,6 +22,11 @@ import '../storeDash.css';
  */
 
 const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const dayWord = (d) => {
+  if (!d) return '';
+  const n = days(d, todayIso());
+  return n === 0 ? 'today' : n === 1 ? 'yesterday' : n > 1 ? `${D(d)} · ${n} days ago` : D(d);
+};
 const num = (v) => (v === '' || v == null ? 0 : Number(v));
 
 export default function ReceivePo() {
@@ -38,14 +43,53 @@ export default function ReceivePo() {
   const [got, setGot] = useState({});
   const [head, setHead] = useState({ receiptDate: todayIso(), supplierDc: '', note: '' });
   const [find, setFind] = useState('');
+  const [view, setView] = useState('all'); // all | typed | open | bad
+  const box = useRef(null);
+  const bar = useRef(null);
+  const [boxH, setBoxH] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
 
   const all = data?.lines || [];
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = useMemo(() => (words.length
-    ? all.filter((l) => words.every((w) => `${l.item_code} ${l.item_name} ${l.make_name || ''}`.toLowerCase().includes(w)))
-    : all), [all, find]); // eslint-disable-line react-hooks/exhaustive-deps
+  const isBad = (l) => num(got[l.po_line_id]) > Number(l.pending_qty) + 0.0005;
+  const shown = useMemo(() => all
+    .filter((l) => (view === 'typed' ? num(got[l.po_line_id]) > 0 : view === 'open' ? !(num(got[l.po_line_id]) > 0) : view === 'bad' ? isBad(l) : true))
+    .filter((l) => !words.length || words.every((w) => `${l.item_code} ${l.item_name} ${l.make_name || ''}`.toLowerCase().includes(w))),
+  [all, find, view, got]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the items scroll inside a box that takes what is left of the screen;
+  // the order, the paper's details and the Receive bar never move
+  useLayoutEffect(() => {
+    const fit = () => {
+      if (!box.current) return;
+      const top = box.current.getBoundingClientRect().top + (document.scrollingElement?.scrollTop || 0);
+      const below = (bar.current?.offsetHeight || 64) + 44;
+      setBoxH(Math.max(280, Math.floor(window.innerHeight - top - below)));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [data, done, all.length > 8]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Enter moves to the next item's box, so a challan can be typed down without the mouse
+  const next = (e, id) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const at = shown.findIndex((l) => l.po_line_id === id);
+    const to = shown[at + 1];
+    if (to) document.getElementById(`rc-in-${to.po_line_id}`)?.focus();
+    else bar.current?.querySelector('button.pri')?.focus();
+  };
+  const goTo = (id) => {
+    setView('all'); setFind('');
+    setTimeout(() => {
+      const el = document.getElementById(`rc-in-${id}`);
+      el?.closest('tr')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      el?.focus();
+    }, 30);
+  };
+  useEffect(() => { if (view === 'bad' && !all.some(isBad)) setView('all'); }, [got]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const coming = all.filter((l) => num(got[l.po_line_id]) > 0);
   const over = all.filter((l) => num(got[l.po_line_id]) > Number(l.pending_qty) + 0.0005);
@@ -169,8 +213,11 @@ export default function ReceivePo() {
       {top}
 
       <section className="sk-card rc-paper">
-        <DateField label="Received on" value={head.receiptDate} max={todayIso()}
-          onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} />
+        <div className="field">
+          <label htmlFor="rc-date">Received on <span className="opt">{dayWord(head.receiptDate)}</span></label>
+          <input id="rc-date" className="inp" type="date" value={head.receiptDate} max={todayIso()}
+            onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} />
+        </div>
         <div className="field">
           <label htmlFor="rc-dc">Supplier&apos;s challan or invoice no.</label>
           <input id="rc-dc" className="inp code" spellCheck={false} autoComplete="off" placeholder="As printed on their paper"
@@ -184,14 +231,24 @@ export default function ReceivePo() {
       </section>
 
       <TableCard title="What arrived"
-        sub={`${all.length} ${all.length === 1 ? 'item' : 'items'} still to come · type what came off the lorry`}
+        sub={`${all.length} ${all.length === 1 ? 'item' : 'items'} still to come · Enter moves to the next item`}
         tools={<div className="pk-tools sk-tools">
-          {all.length > 8 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item…" aria-label="Search item" /></label> : null}
           {typed ? <button type="button" className="sk-ibtn" onClick={() => setGot({})}>Clear</button> : null}
           <button type="button" className="sk-ibtn" onClick={() => setGot(Object.fromEntries(all.map((l) => [l.po_line_id, String(Number(l.pending_qty))])))}>
             <Icon name="check" size={15} />Everything arrived</button>
         </div>}>
-        {!shown.length ? <div className="sd-empty">No item matches. Change the search.</div> : (
+        <div className="rc-sub">
+          <div className="sk-tabs rc-views" role="tablist" aria-label="Show">
+            {[['all', 'All', all.length], ['typed', 'Typed', coming.length], ['open', 'Not typed', all.length - coming.length],
+              ...(over.length ? [['bad', 'Problems', over.length]] : [])].map(([k, label, n]) => (
+              <button key={k} type="button" role="tab" aria-selected={view === k ? 'true' : 'false'} className={`${view === k ? 'on' : ''}${k === 'bad' ? ' bad' : ''}`} onClick={() => setView(k)}>
+                {label}<b>{n}</b></button>))}
+          </div>
+          <span className="sp" />
+          {all.length > 6 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item…" aria-label="Search item" /></label> : null}
+        </div>
+        <div className="rc-scroll" ref={box} style={boxH ? { maxHeight: boxH } : undefined}>
+        {!shown.length ? <div className="sd-empty">{view === 'typed' ? 'Nothing typed yet.' : view === 'open' ? 'Every item has a quantity.' : 'No item matches. Change the search.'}</div> : (
           <table className="sd-t rc-t">
             <thead><tr>
               <th>Item</th><th className="u">Unit</th>
@@ -204,11 +261,10 @@ export default function ReceivePo() {
               const bad = n > owed + 0.0005;
               const tag = bad ? <Pill tone="bad">{`Only ${qty(owed)} owed`}</Pill>
                 : n > 0 && Math.abs(n - owed) < 0.0005 ? <Pill tone="ok">In full</Pill>
-                  : n > 0 ? <Pill tone="warn">{`${qty(owed - n)} to come`}</Pill>
-                    : typed ? <Pill>Not today</Pill> : null;
+                  : n > 0 ? <Pill tone="warn">{`${qty(owed - n)} to come`}</Pill> : null;
               return (
                 <tr key={l.po_line_id} className={bad ? 'bad' : n > 0 ? 'on' : ''}>
-                  <td><span className="code">{l.item_code}{l.make_name ? ` · ${l.make_name}` : ''}</span><span className="nm">{l.item_name}</span></td>
+                  <td><span className="it"><span className="code">{l.item_code}</span><span className="nm" title={l.item_name}>{l.item_name}</span>{l.make_name ? <span className="mk">{l.make_name}</span> : null}</span></td>
                   <td className="u dim">{l.uom}</td>
                   <td className="r num dim hide-s">{qty(l.ordered_qty)}</td>
                   <td className="r num dim hide-s">{Number(l.received_qty) > 0 ? qty(l.received_qty) : '—'}</td>
@@ -216,8 +272,8 @@ export default function ReceivePo() {
                   <td className="c">
                     <span className={`rc-step${bad ? ' bad' : ''}`}>
                       <button type="button" aria-label={`One less ${l.item_name}`} disabled={!n} onClick={() => step(l, -1)}>−</button>
-                      <input type="number" min="0" step="any" inputMode="decimal" placeholder="0"
-                        aria-label={`Quantity of ${l.item_name} that arrived`} value={v}
+                      <input id={`rc-in-${l.po_line_id}`} type="number" min="0" step="any" inputMode="decimal" placeholder="0" enterKeyHint="next"
+                        aria-label={`Quantity of ${l.item_name} that arrived`} value={v} onKeyDown={(e) => next(e, l.po_line_id)}
                         onChange={(e) => set(l.po_line_id, e.target.value)} onFocus={(e) => e.target.select()} />
                       <button type="button" aria-label={`One more ${l.item_name}`} disabled={n >= owed} onClick={() => step(l, 1)}>+</button>
                     </span>
@@ -228,16 +284,17 @@ export default function ReceivePo() {
             })}</tbody>
           </table>
         )}
+        </div>
       </TableCard>
 
-      <div className="rc-bar" role="region" aria-label="What is being received">
+      <div className="rc-bar" ref={bar} role="region" aria-label="What is being received">
         <span className="ic"><Icon name="truck" size={18} /></span>
         <span className="say">
           {typed ? <><b>{`${coming.length} of ${all.length} items arriving now`}</b>
             <small>{`${full.length} in full · ${coming.length - full.length} part · ${all.length - coming.length} not today`}</small></>
             : <><b>Nothing typed yet</b><small>Type each item&apos;s quantity, or press Everything arrived</small></>}
         </span>
-        {over.length ? <span className="warn"><Icon name="alert" size={14} />{`${over.length} over what is owed`}</span> : null}
+        {over.length ? <button type="button" className="warn" onClick={() => goTo(over[0].po_line_id)} title="Show the first one"><Icon name="alert" size={14} />{`${over.length} over what is owed · show`}</button> : null}
         <span className="sp" />
         <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
         <button type="button" className="sk-ibtn pri" disabled={busy || !typed || over.length > 0} onClick={save}>

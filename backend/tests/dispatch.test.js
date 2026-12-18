@@ -241,6 +241,10 @@ async function approvedPo(indentIds, deliverToId, lines) {
   assert.equal(po.status, 201, JSON.stringify(po.body));
   await sign(`/purchase-orders/${po.body.id}/decide`);
   const pending = (await b(`/purchase-orders/${po.body.id}/pending`)).body;
+  // listed in the order's own sequence, as the supplier's challan follows it
+  const ids = pending.lines.map((l) => l.po_line_id);
+  assert.deepEqual(ids, [...ids].sort((x, y) => x - y));
+  assert.deepEqual(pending.lines.map((l) => l.item_id), lines.filter((l) => l.qty > 0).map((l) => l.itemId).slice(0, ids.length));
   return { id: po.body.id, lines: pending.lines };
 }
 const receive = (poId, lines, confirm = true) => call(U.store)(`/purchase-orders/${poId}/receipts`, {

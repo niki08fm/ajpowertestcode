@@ -118,6 +118,29 @@ describe('issue and return', () => {
   });
 
   /* ------------------------------------------------------------ issue */
+  /* ------------------------------------------------ receiving screen */
+  test('what is still owed is listed in the order\'s own sequence, not A to Z', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[sup]] = await pool.query(`SELECT id FROM suppliers ORDER BY id LIMIT 1`);
+    const [[st]] = await pool.query(`SELECT id, branch_id FROM sites ORDER BY id LIMIT 1`);
+    const [[z]] = await pool.query(`SELECT id, uom_id FROM items ORDER BY name DESC LIMIT 1`);
+    const [[a]] = await pool.query(`SELECT id, uom_id FROM items ORDER BY name ASC LIMIT 1`);
+    let supId = sup?.id;
+    if (!supId) supId = (await api('/suppliers', { method: 'POST', body: { name: 'Sequence Traders' } })).body.id;
+    const [po] = await pool.query(
+      `INSERT INTO purchase_orders (doc_no, branch_id, supplier_id, deliver_to_id, po_date, status)
+       VALUES ('PO/TEST/SEQ', ?, ?, ?, '2026-09-01', 'APPROVED')`, [st.branch_id, supId, st.id]);
+    // the Z item is the order's first line, the A item its second
+    for (const it of [z, a]) {
+      await pool.query(`INSERT INTO purchase_order_lines (po_id, item_id, uom_id, qty, rate, gst_rate)
+        VALUES (?, ?, ?, 5, 10, 18)`, [po.insertId, it.id, it.uom_id]);
+    }
+    const pend = (await api(`/purchase-orders/${po.insertId}/pending`)).body;
+    assert.deepEqual(pend.lines.map((l) => l.item_id), [z.id, a.id]);
+    await pool.query(`DELETE FROM purchase_order_lines WHERE po_id = ?`, [po.insertId]);
+    await pool.query(`DELETE FROM purchase_orders WHERE id = ?`, [po.insertId]);
+  });
+
   test('the shelf offers what it holds, priced from the central store', async (t) => {
     if (!live) return t.skip('no database');
     const r = (await api(`/consumption/issuable/${S.site}`)).body;
