@@ -173,7 +173,7 @@ export default function StoreHome() {
       {ro ? null : head}
       <div className="page-body sd sh">
         <div className="sh-kpis">
-          <Kpi dark icon="clipboard" label="To send" v={open.length} unit={open.length === 1 ? 'PRN' : 'PRNs'} onClick={() => nav('/store/fulfil')}
+          <Kpi icon="clipboard" label="To send" v={open.length} unit={open.length === 1 ? 'PRN' : 'PRNs'} onClick={() => nav('/store/fulfil')}
             sub={<>{`${lines} lines`}{late ? <> · <b className="down">{`${late} late`}</b></> : null}</>} />
           <Kpi icon="truck" label="Lines sent" v={sentNow} unit="this week" onClick={() => nav('/challans')} sub={trend(sentNow, sentBefore)} spark={<Spark a={w?.days.map((x) => x.out)} />} />
           <Kpi icon="download" label="Lines received" v={inNow} unit="this week" onClick={() => nav('/grns')} sub={trend(inNow, inBefore)} spark={<Spark a={w?.days.map((x) => x.in)} />} />
