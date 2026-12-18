@@ -64,8 +64,8 @@ export default function ReceivePo() {
     const fit = () => {
       if (!box.current) return;
       const top = box.current.getBoundingClientRect().top + (document.scrollingElement?.scrollTop || 0);
-      const below = (bar.current?.offsetHeight || 64) + 44;
-      setBoxH(Math.max(280, Math.floor(window.innerHeight - top - below)));
+      const below = (bar.current?.offsetHeight || 60) + 22;
+      setBoxH(Math.max(300, Math.floor(window.innerHeight - top - below)));
     };
     fit();
     window.addEventListener('resize', fit);
@@ -78,8 +78,8 @@ export default function ReceivePo() {
     e.preventDefault();
     const at = shown.findIndex((l) => l.po_line_id === id);
     const to = shown[at + 1];
+    // stops at the last item: a stray Enter must never press Receive
     if (to) document.getElementById(`rc-in-${to.po_line_id}`)?.focus();
-    else bar.current?.querySelector('button.pri')?.focus();
   };
   const goTo = (id) => {
     setView('all'); setFind('');
@@ -208,53 +208,43 @@ export default function ReceivePo() {
     );
   }
 
-  return (
-    <div className="page-body sd rc">
-      {top}
+  const dueTag = due == null ? null : due < 0 ? <Pill tone="bad">{`Due ${D(data.dueOn)} · ${-due}d late`}</Pill>
+    : due === 0 ? <Pill tone="warn">Due today</Pill> : <Pill>{`Due ${D(data.dueOn)}`}</Pill>;
 
-      <section className="sk-card rc-paper">
-        <div className="field">
-          <label htmlFor="rc-date">Received on <span className="opt">{dayWord(head.receiptDate)}</span></label>
-          <input id="rc-date" className="inp" type="date" value={head.receiptDate} max={todayIso()}
-            onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} />
+  return (
+    <div className="page-body sd rc rc2">
+      <section className="rc-head">
+        <span className="av">{initials(data.supplier)}</span>
+        <div className="who">
+          <b title={data.supplier}>{data.supplier}</b>
+          <span><span className="no">{data.docNo}</span>{dueTag}</span>
         </div>
-        <div className="field">
-          <label htmlFor="rc-dc">Supplier&apos;s challan or invoice no.</label>
-          <input id="rc-dc" className="inp code" spellCheck={false} autoComplete="off" placeholder="As printed on their paper"
-            value={head.supplierDc} onChange={(e) => setHead((h) => ({ ...h, supplierDc: e.target.value }))} />
-        </div>
-        <div className="field">
-          <label htmlFor="rc-note">Note <span className="opt">optional</span></label>
-          <input id="rc-note" className="inp" placeholder="e.g. two drums damaged, sent back with the driver"
-            value={head.note} onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))} />
-        </div>
+        <label className="f"><span>Received on</span>
+          <input className="inp" type="date" value={head.receiptDate} max={todayIso()}
+            onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} /></label>
+        <label className="f"><span>Challan / invoice no.</span>
+          <input className="inp code" spellCheck={false} autoComplete="off"
+            value={head.supplierDc} onChange={(e) => setHead((h) => ({ ...h, supplierDc: e.target.value }))} /></label>
+        <label className="f fill"><span>Note</span>
+          <input className="inp" value={head.note} onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))} /></label>
       </section>
 
-      <TableCard title="What arrived"
-        sub={`${all.length} ${all.length === 1 ? 'item' : 'items'} still to come · Enter moves to the next item`}
-        tools={<div className="pk-tools sk-tools">
+      <section className="sk-card rc-list">
+        <header>
+          <h3>Items <b className="cnt">{all.length}</b></h3>
+          <span className="sp" />
+          {all.length > 6 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item" aria-label="Search item" /></label> : null}
           {typed ? <button type="button" className="sk-ibtn" onClick={() => setGot({})}>Clear</button> : null}
           <button type="button" className="sk-ibtn" onClick={() => setGot(Object.fromEntries(all.map((l) => [l.po_line_id, String(Number(l.pending_qty))])))}>
             <Icon name="check" size={15} />Everything arrived</button>
-        </div>}>
-        <div className="rc-sub">
-          <div className="sk-tabs rc-views" role="tablist" aria-label="Show">
-            {[['all', 'All', all.length], ['typed', 'Typed', coming.length], ['open', 'Not typed', all.length - coming.length],
-              ...(over.length ? [['bad', 'Problems', over.length]] : [])].map(([k, label, n]) => (
-              <button key={k} type="button" role="tab" aria-selected={view === k ? 'true' : 'false'} className={`${view === k ? 'on' : ''}${k === 'bad' ? ' bad' : ''}`} onClick={() => setView(k)}>
-                {label}<b>{n}</b></button>))}
-          </div>
-          <span className="sp" />
-          {all.length > 6 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item…" aria-label="Search item" /></label> : null}
-        </div>
+        </header>
         <div className="rc-scroll" ref={box} style={boxH ? { maxHeight: boxH } : undefined}>
-        {!shown.length ? <div className="sd-empty">{view === 'typed' ? 'Nothing typed yet.' : view === 'open' ? 'Every item has a quantity.' : 'No item matches. Change the search.'}</div> : (
-          <table className="sd-t rc-t">
-            <thead><tr>
-              <th>Item</th><th className="u">Unit</th>
-              <th className="r hide-s">Ordered</th><th className="r hide-s">Already in</th>
-              <th className="r">Still to come</th><th className="c">Arrived now</th><th />
-            </tr></thead>
+          {!shown.length ? <div className="sd-empty">No item matches.</div> : (
+            <table className="sd-t rc-t">
+              <thead><tr>
+                <th>Item</th><th className="u">Unit</th><th className="r">Ordered</th>
+                <th className="r">Still to come</th><th className="c">Arrived now</th><th />
+              </tr></thead>
             <tbody>{shown.map((l) => {
               const v = got[l.po_line_id] ?? '';
               const n = num(v); const owed = Number(l.pending_qty);
@@ -267,7 +257,6 @@ export default function ReceivePo() {
                   <td><span className="it"><span className="code">{l.item_code}</span><span className="nm" title={l.item_name}>{l.item_name}</span>{l.make_name ? <span className="mk">{l.make_name}</span> : null}</span></td>
                   <td className="u dim">{l.uom}</td>
                   <td className="r num dim hide-s">{qty(l.ordered_qty)}</td>
-                  <td className="r num dim hide-s">{Number(l.received_qty) > 0 ? qty(l.received_qty) : '—'}</td>
                   <td className="r num"><b>{qty(owed)}</b></td>
                   <td className="c">
                     <span className={`rc-step${bad ? ' bad' : ''}`}>
@@ -282,25 +271,19 @@ export default function ReceivePo() {
                 </tr>
               );
             })}</tbody>
-          </table>
-        )}
+            </table>
+          )}
         </div>
-      </TableCard>
-
-      <div className="rc-bar" ref={bar} role="region" aria-label="What is being received">
-        <span className="ic"><Icon name="truck" size={18} /></span>
-        <span className="say">
-          {typed ? <><b>{`${coming.length} of ${all.length} items arriving now`}</b>
-            <small>{`${full.length} in full · ${coming.length - full.length} part · ${all.length - coming.length} not today`}</small></>
-            : <><b>Nothing typed yet</b><small>Type each item&apos;s quantity, or press Everything arrived</small></>}
-        </span>
-        {over.length ? <button type="button" className="warn" onClick={() => goTo(over[0].po_line_id)} title="Show the first one"><Icon name="alert" size={14} />{`${over.length} over what is owed · show`}</button> : null}
-        <span className="sp" />
-        <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
-        <button type="button" className="sk-ibtn pri" disabled={busy || !typed || over.length > 0} onClick={save}>
-          <Icon name="download" size={15} />{busy ? 'Saving…' : typed ? `Receive ${coming.length} ${coming.length === 1 ? 'item' : 'items'}` : 'Receive'}
-        </button>
-      </div>
+        <footer className="rc-foot" ref={bar}>
+          <b>{typed ? `${coming.length} of ${all.length} items arriving` : `0 of ${all.length} items`}</b>
+          {over.length ? <button type="button" className="warn" onClick={() => goTo(over[0].po_line_id)}><Icon name="alert" size={14} />{`${over.length} over what is owed`}</button> : null}
+          <span className="sp" />
+          <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
+          <button type="button" className="sk-ibtn pri" disabled={busy || !typed || over.length > 0} onClick={save}>
+            <Icon name="download" size={15} />{busy ? 'Saving…' : typed ? `Receive ${coming.length} ${coming.length === 1 ? 'item' : 'items'}` : 'Receive'}
+          </button>
+        </footer>
+      </section>
     </div>
   );
 }
