@@ -27,6 +27,16 @@ const dayWord = (d) => {
   const n = days(d, todayIso());
   return n === 0 ? 'today' : n === 1 ? 'yesterday' : n > 1 ? `${D(d)} · ${n} days ago` : D(d);
 };
+const usePhone = () => {
+  const q = '(max-width: 640px)';
+  const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia?.(q); if (!mq) return undefined;
+    const on = () => setM(mq.matches); mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return m;
+};
 const num = (v) => (v === '' || v == null ? 0 : Number(v));
 
 export default function ReceivePo() {
@@ -43,6 +53,7 @@ export default function ReceivePo() {
   const [got, setGot] = useState({});
   const [head, setHead] = useState({ receiptDate: todayIso(), supplierDc: '', note: '' });
   const [find, setFind] = useState('');
+  const phone = usePhone();
   const [view, setView] = useState('all'); // all | typed | open | bad
   const box = useRef(null);
   const bar = useRef(null);
@@ -211,6 +222,15 @@ export default function ReceivePo() {
   const dueTag = due == null ? null : due < 0 ? <Pill tone="bad">{`Due ${D(data.dueOn)} · ${-due}d late`}</Pill>
     : due === 0 ? <Pill tone="warn">Due today</Pill> : <Pill>{`Due ${D(data.dueOn)}`}</Pill>;
 
+  if (phone) {
+    return (
+      <PhoneReceive data={data} all={all} shown={shown} got={got} set={set} step={step}
+        find={find} setFind={setFind} head={head} setHead={setHead} coming={coming} over={over}
+        busy={busy} save={save} leave={leave} dueTag={dueTag}
+        fillAll={() => setGot(Object.fromEntries(all.map((l) => [l.po_line_id, String(Number(l.pending_qty))])))} />
+    );
+  }
+
   return (
     <div className="page-body sd rc rc2">
       <section className="rc-head">
@@ -284,6 +304,121 @@ export default function ReceivePo() {
           </button>
         </footer>
       </section>
+    </div>
+  );
+}
+
+/*
+ * The same receipt on a phone, picker style: the order and how far the
+ * check has got at the top, one card per item with a big "All arrived"
+ * button, checked items folding to a green line, Receive fixed at the foot.
+ */
+function PhoneReceive({ data, all, shown, got, set, step, find, setFind, head, setHead, coming, over, busy, save, leave, dueTag, fillAll }) {
+  const [open, setOpen] = useState(() => new Set());   // cards being typed into
+  const [stage, setStage] = useState('paper'); // paper (step 1) → count (step 2)
+  const edit = (id, on) => setOpen((o) => { const x = new Set(o); if (on) x.add(id); else x.delete(id); return x; });
+  const done = coming.length;
+  const pc = all.length ? Math.round((done / all.length) * 100) : 0;
+  const steps = (
+    <div className="rcm-steps" aria-label={`Step ${stage === 'paper' ? 1 : 2} of 2`}>
+      <button type="button" className={stage === 'paper' ? 'on' : 'done'} onClick={() => setStage('paper')}><i>{stage === 'paper' ? '1' : <Icon name="check" size={12} />}</i>Details</button>
+      <s />
+      <button type="button" className={stage === 'count' ? 'on' : ''} onClick={() => setStage('count')}><i>2</i>Count items</button>
+    </div>
+  );
+
+  if (stage === 'paper') {
+    return (
+      <div className="rcm">
+        {steps}
+        <section className="rcm-top still">
+          <div className="who"><b>{data.supplier}</b><span><span className="no">{data.docNo}</span>{dueTag}</span></div>
+          <div className="facts"><span><b>{all.length}</b> {all.length === 1 ? 'item' : 'items'} to come</span><span>into <b>{data.receivedAtName}</b></span></div>
+        </section>
+        <section className="rcm-form">
+          <label className="f"><span>Received on <em>{dayWord(head.receiptDate)}</em></span><input className="inp" type="date" value={head.receiptDate} max={todayIso()}
+            onChange={(e) => setHead((h) => ({ ...h, receiptDate: e.target.value }))} /></label>
+          <label className="f"><span>Supplier&apos;s challan / invoice no.</span><input className="inp code" spellCheck={false} autoComplete="off" autoCapitalize="characters"
+            value={head.supplierDc} onChange={(e) => setHead((h) => ({ ...h, supplierDc: e.target.value }))} /></label>
+          <label className="f"><span>Note</span><textarea className="inp" rows={3} value={head.note}
+            onChange={(e) => setHead((h) => ({ ...h, note: e.target.value }))} /></label>
+        </section>
+        <div className="rcm-foot">
+          <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
+          <button type="button" className="sk-ibtn pri go" onClick={() => { setStage('count'); window.scrollTo?.(0, 0); }}>
+            Start counting<Icon name="arrowRight" size={16} /></button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rcm">
+      {steps}
+      <section className="rcm-top">
+        <div className="who"><b>{data.supplier}</b><span><span className="no">{data.docNo}</span>{dueTag}</span></div>
+        <div className="prog"><span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span>
+          <small>{`${done} of ${all.length} checked`}</small></div>
+      </section>
+
+      <button type="button" className="rcm-paperline" onClick={() => setStage('paper')}>
+        <span>Challan <b>{head.supplierDc.trim() || '—'}</b> · {dayWord(head.receiptDate)}</span><span className="ed">Edit</span>
+      </button>
+
+      <div className="rcm-tools">
+        {all.length > 6 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item" aria-label="Search item" /></label> : <span className="sp" />}
+        <button type="button" className="sk-ibtn" onClick={fillAll}><Icon name="check" size={15} />All arrived</button>
+      </div>
+
+      <div className="rcm-list">
+        {!shown.length ? <div className="sd-empty">No item matches.</div> : shown.map((l) => {
+          const id = l.po_line_id; const n = num(got[id]); const owed = Number(l.pending_qty);
+          const bad = n > owed + 0.0005; const full = n > 0 && Math.abs(n - owed) < 0.0005;
+          const typing = open.has(id) || bad;
+          if (n > 0 && !typing) {
+            return (
+              <button key={id} type="button" className={`rcm-card done${full ? '' : ' part'}`} onClick={() => edit(id, true)}>
+                <span className="tick"><Icon name={full ? 'check' : 'clock'} size={14} /></span>
+                <span className="nm">{l.item_name}</span>
+                <span className="q"><b>{qty(n)}</b>{full ? ` ${l.uom}` : ` / ${qty(owed)} ${l.uom}`}</span>
+              </button>
+            );
+          }
+          return (
+            <div key={id} className={`rcm-card${bad ? ' bad' : ''}${typing ? ' open' : ''}`}>
+              <div className="r1"><span className="code">{l.item_code}</span><span className="owed">To come <b>{qty(owed)}</b> {l.uom}</span></div>
+              <div className="nm">{l.item_name}{l.make_name ? <span className="mk">{l.make_name}</span> : null}</div>
+              {typing ? (
+                <div className="r3">
+                  <span className={`rc-step big${bad ? ' bad' : ''}`}>
+                    <button type="button" aria-label="One less" disabled={!n} onClick={() => step(l, -1)}>−</button>
+                    <input type="number" min="0" step="any" inputMode="decimal" placeholder="0" autoFocus
+                      aria-label={`Quantity of ${l.item_name} that arrived`} value={got[id] ?? ''}
+                      onChange={(e) => set(id, e.target.value)} onFocus={(e) => e.target.select()} />
+                    <button type="button" aria-label="One more" disabled={n >= owed} onClick={() => step(l, 1)}>+</button>
+                  </span>
+                  <button type="button" className="sk-ibtn pri ok" disabled={bad} onClick={() => edit(id, false)}>Done</button>
+                  {bad ? <span className="msg bad">{`Only ${qty(owed)} owed`}</span>
+                    : n > 0 && !full ? <span className="msg">{`${qty(owed - n)} still to come`}</span> : null}
+                </div>
+              ) : (
+                <div className="r3">
+                  <button type="button" className="rcm-all" onClick={() => set(id, String(owed))}><Icon name="check" size={16} />{`All ${qty(owed)} arrived`}</button>
+                  <button type="button" className="rcm-part" onClick={() => edit(id, true)}>Part</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="rcm-foot">
+        {over.length ? <span className="warn"><Icon name="alert" size={14} />{`${over.length} over what is owed`}</span> : null}
+        <button type="button" className="sk-ibtn" onClick={leave} aria-label="Cancel">Cancel</button>
+        <button type="button" className="sk-ibtn pri go" disabled={busy || !done || over.length > 0} onClick={save}>
+          <Icon name="download" size={16} />{busy ? 'Saving…' : done ? `Receive ${done} ${done === 1 ? 'item' : 'items'}` : 'Receive'}
+        </button>
+      </div>
     </div>
   );
 }
