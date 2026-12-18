@@ -560,3 +560,18 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .rcm-row .q { flex: none; font-size: 13.5px; text-align: right; }
 .rcm-row .q small { color: var(--muted); font-size: 12px; }
 .rcm-row.none .nm { color: var(--muted); }
+/* phone: search to jump to an item while counting */
+.rcm-jump { position: relative; z-index: 5; }
+.rcm-jump .pk-search { height: 44px; width: 100%; }
+.rcm-jump .pk-search input { font-size: 16px; flex: 1; min-width: 0; }
+.rcm-jump .clr { border: 0; background: var(--soft); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); cursor: pointer; flex: none; }
+.rcm-jump .hits { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 28px rgb(0 0 0 / .14); max-height: 60vh; overflow: auto; }
+.rcm-jump .hits button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border: 0; border-bottom: 1px solid var(--line-2); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.rcm-jump .hits button:last-child { border-bottom: 0; }
+.rcm-jump .hits .dot { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; flex: none; }
+.rcm-jump .hits .dot.ok { background: var(--g); border-color: var(--g); color: #fff; }
+.rcm-jump .hits .dot.no { background: var(--soft); color: var(--muted); }
+.rcm-jump .hits .nm { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rcm-jump .hits .nm small { display: block; font-size: 11.5px; font-weight: 600; color: var(--brand-ink); font-family: var(--mono, ui-monospace, monospace); }
+.rcm-jump .hits .q { flex: none; font-size: 12.5px; color: var(--muted); }
+.rcm-jump .hits .none { padding: 14px; font-size: 13.5px; color: var(--muted); }

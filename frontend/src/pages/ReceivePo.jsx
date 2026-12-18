@@ -425,6 +425,9 @@ function PhoneReceive({ data, all, got, set, head, setHead, coming, over, busy, 
   }
 
   /* ---------- step 2: one item at a time ---------- */
+  const fw = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = fw.length ? all.map((l, k) => ({ l, k }))
+    .filter(({ l }) => fw.every((w) => `${l.item_code} ${l.item_name} ${l.make_name || ''}`.toLowerCase().includes(w))).slice(0, 8) : [];
   const owed = Number(cur.pending_qty);
   const n = num(draft);
   const bad = n > owed + 0.0005;
@@ -440,6 +443,27 @@ function PhoneReceive({ data, all, got, set, head, setHead, coming, over, busy, 
         <button type="button" className="ib" aria-label="All items" onClick={() => setStage('list')}><Icon name="list" size={18} /></button>
         <span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span>
       </section>
+
+      <div className="rcm-jump">
+        <label className="pk-search"><Icon name="search" size={16} />
+          <input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item to count" aria-label="Search item to count" />
+          {find ? <button type="button" className="clr" aria-label="Clear search" onClick={() => setFind('')}><Icon name="x" size={14} /></button> : null}
+        </label>
+        {hits.length || find.trim() ? (
+          <div className="hits" role="listbox">
+            {!hits.length ? <div className="none">No item matches.</div> : hits.map(({ l, k }) => {
+              const done2 = seen.has(l.po_line_id); const q = num(got[l.po_line_id]);
+              return (
+                <button key={l.po_line_id} type="button" role="option" aria-selected="false" onClick={() => { setI(k); setFind(''); top0(); }}>
+                  <span className={`dot${done2 ? (q > 0 ? ' ok' : ' no') : ''}`}>{done2 ? <Icon name={q > 0 ? 'check' : 'x'} size={11} /> : null}</span>
+                  <span className="nm"><small>{l.item_code}</small>{l.item_name}</span>
+                  <span className="q">{done2 ? (q > 0 ? `${qty(q)} / ${qty(l.pending_qty)}` : 'Not came') : `${qty(l.pending_qty)} ${l.uom}`}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
 
       <section className={`rcm-item${bad ? ' bad' : ''}`}>
         <span className="code">{cur.item_code}{cur.make_name ? ` · ${cur.make_name}` : ''}</span>
