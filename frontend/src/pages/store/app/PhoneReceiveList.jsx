@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import GrnSheet, { timeOf } from './GrnSheet';
 import { useNavigate } from 'react-router-dom';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
@@ -22,6 +23,7 @@ export default function PhoneReceiveList() {
   const got = useApi(store ? `/grns?siteId=${store.id}&status=CONFIRMED` : null, [store?.id]);
   const [tab, setTab] = useState('due');
   const [find, setFind] = useState('');
+  const [open, setOpen] = useState(null);
   if (r.error) return <div className="sa"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="sa"><Loading what="the orders" /></div>;
   const t = todayIso();
@@ -62,15 +64,40 @@ export default function PhoneReceiveList() {
         )
       ) : (
         !got.data ? <Loading what="what was received" /> : !done.length ? <div className="sa-empty">{words.length ? 'Nothing matches.' : 'Nothing received here yet.'}</div> : (
-          <div className="sa-list">{done.map((g) => (
-            <button key={g.grn_id} type="button" className="sa-row" onClick={() => nav(`/grns/${g.grn_id}`)}>
-              <span className="ic ok"><Icon name="check" size={16} /></span>
-              <span className="t"><b>{g.supplier_name}</b><small>{`${g.doc_no} · ${g.po_no}${g.supplier_dc ? ` · ${g.supplier_dc}` : ''}`}</small></span>
-              <span className="when">{D(g.receipt_date)}</span>
-            </button>
+          <div className="sa-feed">{byDay(done).map(([day, rows]) => (
+            <section key={day}>
+              <h4 className="sa-day"><b>{dayLabel(day, t)}</b><span>{`${rows.length} ${rows.length === 1 ? 'delivery' : 'deliveries'}`}</span></h4>
+              <div className="sa-list">{rows.map((g) => (
+                <button key={g.grn_id} type="button" className="sa-grn" onClick={() => setOpen(g.grn_id)}>
+                  <span className="ic ok"><Icon name="check" size={16} /></span>
+                  <span className="t">
+                    <b>{g.supplier_name}</b>
+                    <small>{`${g.doc_no} · ${g.line_count || '—'} ${Number(g.line_count) === 1 ? 'item' : 'items'}`}</small>
+                    <span className="tags">
+                      {g.supplier_dc ? <span className="tag dc">{g.supplier_dc}</span> : <span className="tag miss">No challan no.</span>}
+                      {Number(g.days_late) > 0 ? <span className="tag late">{`${g.days_late}d late`}</span> : null}
+                    </span>
+                  </span>
+                  <span className="when">{timeOf(g.created_at)}<small>{String(g.received_by_name || '').split(' ')[0]}</small></span>
+                </button>
+              ))}</div>
+            </section>
           ))}</div>
         )
       )}
+      {open ? <GrnSheet id={open} onClose={() => setOpen(null)} onChanged={got.reload} /> : null}
     </div>
   );
 }
+
+/** Goods receipts by the day they came in, newest day first. */
+function byDay(rows) {
+  const m = new Map();
+  for (const g of rows) { const d = String(g.receipt_date || '').slice(0, 10); if (!m.has(d)) m.set(d, []); m.get(d).push(g); }
+  return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([d, rs]) => [d, rs.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))]);
+}
+const dayLabel = (d, t) => {
+  const n = days(d, t);
+  return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+};
