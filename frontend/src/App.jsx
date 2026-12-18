@@ -82,6 +82,7 @@ const PhoneHome = lazy(() => import('./pages/store/app/PhoneHome'));
 const PhoneReceiveList = lazy(() => import('./pages/store/app/PhoneReceiveList'));
 const PhonePackList = lazy(() => import('./pages/store/app/PhonePackList'));
 const PhonePack = lazy(() => import('./pages/store/app/PhonePack'));
+const PhoneAudit = lazy(() => import('./pages/store/app/PhoneAudit'));
 /** The store's own login on a phone gets the app screens; everyone else the usual one. */
 function ForStorePhone({ phone: P, children }) {
   const isPhone = usePhone();
@@ -1028,7 +1029,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/dispatch/:siteId" element={<ForStorePhone phone={PhonePack}><PackTo /></ForStorePhone>} />
                 <Route path="/store/losses" element={<Losses />} />
                 <Route path="/store/losses/:id" element={<Loss />} />
-                <Route path="/store/audit" element={<StockAudit />} />
+                <Route path="/store/audit" element={<ForStorePhone phone={PhoneAudit}><StockAudit /></ForStorePhone>} />
                 <Route path="/store/requests" element={<StoreRequests />} />
                 <Route path="/store/transfers" element={<StoreTransfers />} />
                 <Route path="/store/transfers/:id" element={<StoreTransfer />} />

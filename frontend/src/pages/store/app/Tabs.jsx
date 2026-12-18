@@ -11,6 +11,7 @@ export const STORE_TABS = [
   { to: '/store/home', icon: 'home', label: 'Home' },
   { to: '/grns', icon: 'download', label: 'Receive', badge: 'grn' },
   { to: '/store/dispatch', icon: 'truck', label: 'Pack', badge: 'dsp' },
+  { to: '/store/audit', icon: 'check', label: 'Audit' },
   { to: '/store/losses', icon: 'alert', label: 'Damage', badge: 'lossb' },
 ];
 
