@@ -21,7 +21,6 @@ export default function PhoneReceiveList() {
   const home = useApi(`/storeops/home?${qs}`, [qs]);
   const store = r.data?.store;
   const got = useApi(store ? `/grns?siteId=${store.id}&status=CONFIRMED` : null, [store?.id]);
-  const [tab, setTab] = useState('due');
   const [find, setFind] = useState('');
   const [open, setOpen] = useState(null);
   const [flt, setFlt] = useState('all'); // all | late | today | part
@@ -44,25 +43,24 @@ export default function PhoneReceiveList() {
   const due = dueAll
     .filter((x) => (flt === 'late' ? stat(x).k === 'late' : flt === 'today' ? stat(x).k === 'today' : flt === 'part' ? Number(x.received_qty) > 0.0005 : true))
     .filter((x) => hit(`${x.supplier_name} ${x.doc_no} ${(still.get(x.po_id) || []).join(' ')}`));
-  const done = (got.data?.rows || []).filter((g) => hit(`${g.supplier_name} ${g.doc_no} ${g.po_no} ${g.supplier_dc || ''}`));
+  const gotAll = got.data?.rows || [];
+  const done = gotAll.filter((g) => hit(`${g.supplier_name} ${g.doc_no} ${g.po_no} ${g.supplier_dc || ''}`));
 
   return (
     <div className="sa">
-      <div className="sa-seg" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'due' ? 'true' : 'false'} className={tab === 'due' ? 'on' : ''} onClick={() => setTab('due')}>To receive <b>{(r.data.toReceive || []).filter((x) => x.deliver_to_id === store?.id).length}</b></button>
-        <button type="button" role="tab" aria-selected={tab === 'got' ? 'true' : 'false'} className={tab === 'got' ? 'on' : ''} onClick={() => setTab('got')}>Received <b>{(got.data?.rows || []).length}</b></button>
-      </div>
       <label className="pk-search sa-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search supplier, order or item" aria-label="Search" /></label>
+      <div className="sa-chips" role="tablist" aria-label="Show">
+        {[['all', 'All', dueAll.length + gotAll.length], ['late', 'Late', dueAll.filter((x) => stat(x).k === 'late').length],
+          ['today', 'Due today', dueAll.filter((x) => stat(x).k === 'today').length], ['part', 'Part in', dueAll.filter((x) => Number(x.received_qty) > 0.0005).length],
+          ['got', 'Received', gotAll.length]]
+          .map(([k, label, n]) => (
+            <button key={k} type="button" role="tab" aria-selected={flt === k ? 'true' : 'false'} className={`${flt === k ? 'on' : ''}${k === 'late' && n ? ' bad' : ''}`} onClick={() => setFlt(k)}>{label}<b>{n}</b></button>
+          ))}
+      </div>
 
-      {tab === 'due' ? (
+      {flt !== 'got' ? (
         <>
-          <div className="sa-chips" role="tablist" aria-label="Show">
-            {[['all', 'All', dueAll.length], ['late', 'Late', dueAll.filter((x) => stat(x).k === 'late').length],
-              ['today', 'Today', dueAll.filter((x) => stat(x).k === 'today').length], ['part', 'Part in', dueAll.filter((x) => Number(x.received_qty) > 0.0005).length]]
-              .map(([k, label, n]) => (
-                <button key={k} type="button" role="tab" aria-selected={flt === k ? 'true' : 'false'} className={`${flt === k ? 'on' : ''}${k === 'late' && n ? ' bad' : ''}`} onClick={() => setFlt(k)}>{label}<b>{n}</b></button>
-              ))}
-          </div>
+          {flt === 'all' ? <h4 className="sa-day"><b>To receive</b><span>{`${due.length} ${due.length === 1 ? 'order' : 'orders'}`}</span></h4> : null}
           {!due.length ? <div className="sa-empty">{words.length || flt !== 'all' ? 'Nothing matches.' : 'Nothing to receive at this store.'}</div> : (
             <div className="sa-cards">{due.map((x) => {
               const s2 = stat(x); const part = Number(x.received_qty) > 0.0005; const st = still.get(x.po_id) || [];
@@ -84,8 +82,12 @@ export default function PhoneReceiveList() {
             })}</div>
           )}
         </>
-      ) : (
-        !got.data ? <Loading what="what was received" /> : !done.length ? <div className="sa-empty">{words.length ? 'Nothing matches.' : 'Nothing received here yet.'}</div> : (
+      ) : null}
+
+      {flt === 'all' || flt === 'got' ? (
+        !got.data ? <Loading what="what was received" /> : !done.length ? (flt === 'got' ? <div className="sa-empty">{words.length ? 'Nothing matches.' : 'Nothing received here yet.'}</div> : null) : (
+          <>
+            {flt === 'all' ? <h4 className="sa-day sa-sep"><b>Received</b><span>{`${done.length} ${done.length === 1 ? 'delivery' : 'deliveries'}`}</span></h4> : null}
           <div className="sa-feed">{byDay(done).map(([day, rows]) => (
             <section key={day}>
               <h4 className="sa-day"><b>{dayLabel(day, t)}</b><span>{`${rows.length} ${rows.length === 1 ? 'delivery' : 'deliveries'}`}</span></h4>
@@ -105,8 +107,9 @@ export default function PhoneReceiveList() {
               ))}</div>
             </section>
           ))}</div>
+          </>
         )
-      )}
+      ) : null}
       {open ? <GrnSheet id={open} onClose={() => setOpen(null)} onChanged={got.reload} /> : null}
     </div>
   );

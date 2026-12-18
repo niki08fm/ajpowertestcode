@@ -172,3 +172,4 @@
 .sa-order.late .trk li:last-child small { color: var(--red); font-weight: 600; }
 .sa-order .go { margin-top: 6px; height: 46px; border: 0; border-radius: 12px; background: var(--brand); color: var(--on-brand); font: inherit; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
 .sa-order .go svg:last-child { margin-left: 2px; }
+.sa h4.sa-day.sa-sep { margin-top: 10px; padding-top: 12px; border-top: 1px dashed var(--line); }
