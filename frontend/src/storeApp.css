@@ -139,3 +139,36 @@
 .sh-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .sh-acts .sk-ibtn { height: 46px; justify-content: center; }
 .sa-sheet h4.sh-h, .sa h4.sa-day { padding: 0; border: 0; background: none; }
+
+/* To receive: an order card with its status */
+.sa-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
+.sa-chips::-webkit-scrollbar { display: none; }
+.sa-chips button { flex: none; height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: inherit; font-size: 13px; font-weight: 500; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sa-chips button b { font-size: 11.5px; font-weight: 600; background: var(--soft); color: var(--muted); border-radius: 999px; padding: 0 7px; }
+.sa-chips button.bad b { background: var(--rbg); color: var(--red); }
+.sa-chips button.on { background: var(--ink); border-color: var(--ink); color: var(--card); }
+.sa-chips button.on b { background: rgb(255 255 255 / .2); color: var(--card); }
+.sa-order { display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 12px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--sh); border-left: 4px solid var(--line); }
+.sa-order.late { border-left-color: var(--red); }
+.sa-order.today { border-left-color: var(--st-attn); }
+.sa-order.soon { border-left-color: var(--brand); }
+.sa-order header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sa-order .stt { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.sa-order .stt i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.sa-order .stt.late { color: var(--red); }
+.sa-order .stt.today { color: var(--st-attn); }
+.sa-order .stt.soon { color: var(--brand-ink); }
+.sa-order .po { font-size: 12.5px; font-weight: 600; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); }
+.sa-order .sup { font-size: 16px; font-weight: 700; }
+.sa-order .left { font-size: 13px; color: var(--muted); }
+.sa-order .trk { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); position: relative; }
+.sa-order .trk::before { content: ''; position: absolute; top: 6px; left: 16.6%; right: 16.6%; height: 2px; background: var(--line); }
+.sa-order .trk li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; }
+.sa-order .trk li i { width: 14px; height: 14px; border-radius: 50%; background: var(--card); border: 2px solid var(--line); z-index: 1; }
+.sa-order .trk li.d i { background: var(--brand); border-color: var(--brand); }
+.sa-order .trk li b { margin-top: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.sa-order .trk li small { font-size: 11.5px; color: var(--muted); }
+.sa-order .trk li:not(.d) b { color: var(--muted); font-weight: 500; }
+.sa-order.late .trk li:last-child small { color: var(--red); font-weight: 600; }
+.sa-order .go { margin-top: 6px; height: 46px; border: 0; border-radius: 12px; background: var(--brand); color: var(--on-brand); font: inherit; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.sa-order .go svg:last-child { margin-left: 2px; }

@@ -24,14 +24,25 @@ export default function PhoneReceiveList() {
   const [tab, setTab] = useState('due');
   const [find, setFind] = useState('');
   const [open, setOpen] = useState(null);
+  const [flt, setFlt] = useState('all'); // all | late | today | part
   if (r.error) return <div className="sa"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="sa"><Loading what="the orders" /></div>;
   const t = todayIso();
   const still = new Map((home.data?.inbound || []).map((o) => [o.poId, o.still || []]));
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (s) => !words.length || words.every((w) => s.toLowerCase().includes(w));
-  const due = (r.data.toReceive || []).filter((x) => x.deliver_to_id === store?.id)
-    .sort((a, b) => String(a.expected_date || '9').localeCompare(String(b.expected_date || '9')))
+  const stat = (x) => {
+    const u = x.expected_date ? days(t, x.expected_date) : null;
+    return u == null ? { k: 'none', label: 'No due date' } : u < 0 ? { k: 'late', label: `${-u} ${-u === 1 ? 'day' : 'days'} late` }
+      : u === 0 ? { k: 'today', label: 'Due today' } : u === 1 ? { k: 'soon', label: 'Due tomorrow' } : { k: 'soon', label: `Due ${D(x.expected_date)}` };
+  };
+  const pcOf = (x) => { const o = Number(x.ordered_qty) || 0; const rc = Number(x.received_qty) || 0; return o ? (rc >= o - 0.0005 ? 100 : Math.min(99, Math.floor((rc / o) * 100))) : 0; };
+  const lastIn = new Map();
+  for (const g of (got.data?.rows || [])) { const d = String(g.receipt_date || '').slice(0, 10); if (!lastIn.has(g.po_id) || d > lastIn.get(g.po_id)) lastIn.set(g.po_id, d); }
+  const dueAll = (r.data.toReceive || []).filter((x) => x.deliver_to_id === store?.id)
+    .sort((a, b) => String(a.expected_date || '9').localeCompare(String(b.expected_date || '9')));
+  const due = dueAll
+    .filter((x) => (flt === 'late' ? stat(x).k === 'late' : flt === 'today' ? stat(x).k === 'today' : flt === 'part' ? Number(x.received_qty) > 0.0005 : true))
     .filter((x) => hit(`${x.supplier_name} ${x.doc_no} ${(still.get(x.po_id) || []).join(' ')}`));
   const done = (got.data?.rows || []).filter((g) => hit(`${g.supplier_name} ${g.doc_no} ${g.po_no} ${g.supplier_dc || ''}`));
 
@@ -44,24 +55,35 @@ export default function PhoneReceiveList() {
       <label className="pk-search sa-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search supplier, order or item" aria-label="Search" /></label>
 
       {tab === 'due' ? (
-        !due.length ? <div className="sa-empty">{words.length ? 'Nothing matches.' : 'Nothing to receive at this store.'}</div> : (
-          <div className="sa-cards">{due.map((x) => {
-            const ord = Number(x.ordered_qty) || 0; const rc = Number(x.received_qty) || 0;
-            const pc = ord ? (rc >= ord - 0.0005 ? 100 : Math.min(99, Math.floor((rc / ord) * 100))) : 0;
-            const u = x.expected_date ? days(t, x.expected_date) : null; const st = still.get(x.po_id) || [];
-            return (
-              <button key={x.po_id} type="button" className="sa-card" onClick={() => nav(`/grns/receive/${x.po_id}?at=${store.id}`)}>
-                <span className="hd"><span className="av">{initials(x.supplier_name)}</span>
-                  <span className="t"><b>{x.supplier_name}</b><small>{`${x.doc_no} · ordered ${D(x.po_date)}`}</small></span>
-                  {u == null ? <span className="pill">No date</span> : u < 0 ? <span className="pill bad">{`${-u}d late`}</span> : u === 0 ? <span className="pill warn">Today</span> : <span className="pill">{D(x.expected_date)}</span>}
-                </span>
-                {st.length ? <span className="still">{`${st.length} ${st.length === 1 ? 'item' : 'items'} to come · ${st[0]}${st.length > 1 ? '…' : ''}`}</span> : null}
-                <span className="prog"><span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span><small>{pc ? `${pc}% in` : 'Nothing in yet'}</small>
-                  <span className="go">Receive<Icon name="arrowRight" size={14} /></span></span>
-              </button>
-            );
-          })}</div>
-        )
+        <>
+          <div className="sa-chips" role="tablist" aria-label="Show">
+            {[['all', 'All', dueAll.length], ['late', 'Late', dueAll.filter((x) => stat(x).k === 'late').length],
+              ['today', 'Today', dueAll.filter((x) => stat(x).k === 'today').length], ['part', 'Part in', dueAll.filter((x) => Number(x.received_qty) > 0.0005).length]]
+              .map(([k, label, n]) => (
+                <button key={k} type="button" role="tab" aria-selected={flt === k ? 'true' : 'false'} className={`${flt === k ? 'on' : ''}${k === 'late' && n ? ' bad' : ''}`} onClick={() => setFlt(k)}>{label}<b>{n}</b></button>
+              ))}
+          </div>
+          {!due.length ? <div className="sa-empty">{words.length || flt !== 'all' ? 'Nothing matches.' : 'Nothing to receive at this store.'}</div> : (
+            <div className="sa-cards">{due.map((x) => {
+              const s2 = stat(x); const part = Number(x.received_qty) > 0.0005; const st = still.get(x.po_id) || [];
+              const last = lastIn.get(x.po_id);
+              return (
+                <article key={x.po_id} className={`sa-order ${s2.k}`}>
+                  <header><span className={`stt ${s2.k}`}><i />{s2.label}</span><span className="po">{x.doc_no}</span></header>
+                  <b className="sup">{x.supplier_name}</b>
+                  <span className="left">{st.length ? `${st.length} ${st.length === 1 ? 'item' : 'items'} still to come` : 'Still to come'}{part ? ` · ${pcOf(x)}% received` : ''}</span>
+                  <ol className="trk" aria-label="Where this order stands">
+                    <li className="d"><i /><b>Ordered</b><small>{D(x.po_date)}</small></li>
+                    <li className={part ? 'd' : ''}><i /><b>Part in</b><small>{part ? (last ? D(last) : 'yes') : '—'}</small></li>
+                    <li><i /><b>Received</b><small>{s2.k === 'late' ? 'late' : x.expected_date ? `due ${D(x.expected_date)}` : '—'}</small></li>
+                  </ol>
+                  <button type="button" className="go" onClick={() => nav(`/grns/receive/${x.po_id}?at=${store.id}`)}>
+                    <Icon name="download" size={17} />Receive delivery<Icon name="arrowRight" size={16} /></button>
+                </article>
+              );
+            })}</div>
+          )}
+        </>
       ) : (
         !got.data ? <Loading what="what was received" /> : !done.length ? <div className="sa-empty">{words.length ? 'Nothing matches.' : 'Nothing received here yet.'}</div> : (
           <div className="sa-feed">{byDay(done).map(([day, rows]) => (
