@@ -85,3 +85,55 @@ export function Track({ steps, at, warn }) {
 
 /** A small coloured label. tone: ok | warn | bad | info | n */
 export const Pill = ({ tone = 'n', children }) => <span className={`sk-pill ${tone}`}>{children}</span>;
+
+/**
+ * The day at a glance, one white strip: a label block on the left, then a
+ * few numbers between thin rules. Each number may filter the list below.
+ *   items: [{ k, label, v, sub, tone, on, go }]   tone: bad | ok | n
+ */
+export function Summary({ label = 'Today', icon = 'calendar', items }) {
+  return (
+    <div className="sk-sum">
+      <div className="lead"><span className="ic"><Icon name={icon} size={16} /></span><b>{label}</b></div>
+      {items.map((x) => (
+        <button key={x.k} type="button" className={`m${x.on ? ' on' : ''}`} onClick={x.go} disabled={!x.go} aria-pressed={x.go ? (x.on ? 'true' : 'false') : undefined}>
+          <span className="l">{x.label}</span>
+          <span className={`v${x.tone ? ` ${x.tone}` : ''}`}>{x.v}</span>
+          {x.sub ? <span className="s">{x.sub}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A white card holding a table: title on the left, its tools on the right, pages at the foot. */
+export function TableCard({ title, sub, tools, children, foot }) {
+  return (
+    <section className="sk-card">
+      <header><span><h3>{title}</h3>{sub ? <small>{sub}</small> : null}</span><span className="sp" />{tools}</header>
+      {children}
+      {foot ? <footer>{foot}</footer> : null}
+    </section>
+  );
+}
+
+/** Pages under a long list: items per page, Previous 1 2 … Next. */
+export function Pager({ total, page, setPage, per, setPer }) {
+  const pages = Math.max(1, Math.ceil(total / per));
+  const at = Math.min(page, pages);
+  const nums = [];
+  for (let i = 1; i <= pages; i += 1) if (i === 1 || i === pages || Math.abs(i - at) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…');
+  return (
+    <div className="sk-pager">
+      <span className="per">Items per page
+        <select value={per} onChange={(e) => { setPer(Number(e.target.value)); setPage(1); }} aria-label="Items per page">{[10, 20, 50].map((n) => <option key={n} value={n}>{n}</option>)}</select>
+      </span>
+      <span className="sp" />
+      <span className="cnt">{total ? `${(at - 1) * per + 1}–${Math.min(total, at * per)} of ${total}` : '0'}</span>
+      <button type="button" className="nav" disabled={at <= 1} onClick={() => setPage(at - 1)}><Icon name="arrowLeft" size={14} />Previous</button>
+      {nums.map((n, i) => (n === '…' ? <span key={`d${i}`} className="dots">…</span>
+        : <button key={n} type="button" className={`pg${n === at ? ' on' : ''}`} aria-current={n === at ? 'page' : undefined} onClick={() => setPage(n)}>{n}</button>))}
+      <button type="button" className="nav" disabled={at >= pages} onClick={() => setPage(at + 1)}>Next<Icon name="arrowRight" size={14} /></button>
+    </div>
+  );
+}

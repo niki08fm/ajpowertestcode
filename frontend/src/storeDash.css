@@ -199,3 +199,53 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .sd-t .itm b { font-weight: 500; display: block; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sd-t .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sd-t th { white-space: nowrap; }
+
+/* ---------------------------------------------------- calm list layout (summary strip, table card, pages) */
+.sk-sum { display: flex; align-items: stretch; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh); overflow: hidden; }
+.sk-sum .lead { display: flex; align-items: center; gap: 10px; padding: 0 22px; border-right: 1px solid var(--line-2); min-width: 150px; }
+.sk-sum .lead .ic { width: 30px; height: 30px; border-radius: 8px; background: var(--brand-soft); color: var(--brand-ink); display: grid; place-items: center; }
+.sk-sum .lead b { font-size: 15px; font-weight: 600; color: var(--brand-ink); }
+.sk-sum .m { all: unset; box-sizing: border-box; flex: 1; padding: 16px 22px; border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-width: 0; }
+.sk-sum .lead + .m { border-left: 0; }
+.sk-sum .m:disabled { cursor: default; }
+.sk-sum .m:not(:disabled):hover { background: var(--sunk); }
+.sk-sum .m.on { background: var(--sunk); box-shadow: inset 0 -2px 0 var(--brand); }
+.sk-sum .m:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.sk-sum .m .l { font-size: 12.5px; color: var(--muted); }
+.sk-sum .m .v { font-size: 26px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; color: var(--ink); }
+.sk-sum .m .v.bad { color: var(--red); }
+.sk-sum .m .v.ok { color: var(--g); }
+.sk-sum .m .s { font-size: 12px; color: var(--muted); }
+
+.sk-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--sh); overflow: hidden; }
+.sk-card > header { display: flex; align-items: center; gap: 10px; padding: 16px 18px; flex-wrap: wrap; }
+.sk-card > header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sk-card > header small { display: block; font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.sk-card > header .sp { flex: 1; }
+.sk-card > footer { border-top: 1px solid var(--line-2); padding: 10px 18px; }
+.sk-card .sd-t th { background: var(--sunk); text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); padding: 10px 14px; }
+.sk-card .sd-t td { padding: 12px 14px; }
+.sk-card .sd-t td.no { font-weight: 600; }
+.sk-card .sd-t .dim { color: var(--muted); }
+.sk-card .pk-search { height: 36px; width: 240px; border-radius: 8px; }
+.sk-card .pk-fbtn { height: 36px; border-radius: 8px; }
+.sk-card .sk-tabs { height: 36px; border-radius: 8px; }
+.sk-card .sk-tabs button { font-size: 13px; padding: 0 12px; }
+.sk-ibtn { height: 38px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
+.sk-ibtn:hover { background: var(--sunk); }
+.sk-ibtn.pri { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.sk-pager { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); flex-wrap: wrap; }
+.sk-pager .sp { flex: 1; }
+.sk-pager .per { display: inline-flex; align-items: center; gap: 8px; }
+.sk-pager select { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: inherit; font-size: 13px; padding: 0 6px; color: var(--ink); }
+.sk-pager .cnt { margin-right: 8px; }
+.sk-pager button { height: 30px; min-width: 30px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; }
+.sk-pager button:hover:not(:disabled) { background: var(--sunk); }
+.sk-pager button:disabled { color: var(--faint); cursor: default; }
+.sk-pager .pg.on { background: var(--brand); color: var(--on-brand); font-weight: 600; }
+.sk-pager .dots { padding: 0 4px; }
+.sk-card > footer .sk-pager button { flex: none; width: auto; white-space: nowrap; flex-direction: row; margin: 0; box-shadow: none; border: 0; outline-offset: 2px; }
+.sk-card > footer .sk-pager button::before, .sk-card > footer .sk-pager button::after { content: none; display: none; }
+.sk-card > footer .sk-pager button:not(.on) { background: none; color: var(--ink-2); }
+.sk-card > footer .sk-pager button.on { background: var(--brand); color: var(--on-brand); }
+.sk-card > footer .sk-pager button:disabled { color: var(--faint); }

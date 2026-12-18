@@ -6,7 +6,9 @@ import { Btn, Card, Tag, Empty, Banner, KV } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { D, num, todayIso } from '../../lib/fmt';
 import { useStoreQs, plural, LOSS, q, DcPapers } from './common';
-import { Tools, Band, Pill } from './kit';
+import { Tools, Pill, Summary, TableCard, Pager } from './kit';
+import { Icon } from '../../components/icons';
+import { downloadCsv } from '../../download';
 import { Due } from './StoreHome';
 
 const KEYS = { todo: ['ready', 'held', 'wait'], ready: ['ready'], wait: ['wait'], held: ['held'], road: ['road'] };
@@ -26,27 +28,38 @@ export default function Fulfil() {
   const [tab, setTab] = useState('todo');
   const [find, setFind] = useState('');
   const [flt, setFlt] = useState([]);
+  const [page, setPage] = useState(1);
+  const [per, setPer] = useState(10);
   const r = useApi(`/storeops/queue?${qs}`, [qs]);
   const st = useApi(`/storeops/stock?${qs}`, [qs]);
   const isStore = access?.role === 'Store';
-  const tools = <Tools tabs={[{ k: 'todo', label: 'To send', n: r.data ? r.data.prns.filter((o) => KEYS.todo.includes(o.key)).length : null }, { k: 'road', label: 'On the road', n: r.data ? r.data.prns.filter((o) => o.key === 'road').length : null }, { k: 'item', label: 'By item' }]}
-    tab={tab} setTab={setTab} find={find} setFind={setFind} ph="Search PRN, site or item…" filters={FILTERS} flt={flt} setFlt={setFlt} />;
-  const head = <PageHead title="PRNs to fulfil" sub="What the store still has to send, PRN by PRN, against the stock on the shelf" actions={tools} />;
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
-  const all = r.data.prns; const live = all.filter((o) => o.key !== 'done'); const gone = all.length - live.length;
+  const go = (fn) => (...a) => { fn(...a); setPage(1); };
+  const all = r.data?.prns || []; const live = all.filter((o) => o.key !== 'done');
   const todo = live.filter((o) => KEYS.todo.includes(o.key)).map((o) => ({ o, s: stateOf(o) }));
   const road = live.filter((o) => o.key === 'road');
-  const count = (k) => todo.filter((x) => x.s.k === k).length;
-  const lines = todo.reduce((a, x) => a + x.o.lines.filter((l) => l.toSend > 0.0005).length, 0);
-  const late = todo.filter((x) => x.o.late).length;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hay = (o) => `${o.prn.docNo} ${o.prn.site} ${o.lines.map((x) => `${x.code} ${x.name}`).join(' ')}`.toLowerCase();
   const dt = (o) => (o.prn.need ? Math.round((Date.parse(o.prn.need) - Date.parse(todayIso())) / 864e5) : null);
   const passes = (x) => !flt.length || flt.some((k) => (k === 'late' ? x.o.late : k === 'today' ? dt(x.o) === 0 : k === 'wait' ? ['wait', 'held', 'short'].includes(x.s.k) : x.s.k === k));
   const rows = (tab === 'road' ? road.map((o) => ({ o, s: stateOf(o) })) : todo)
     .filter((x) => words.every((w) => hay(x.o).includes(w)) && (tab === 'road' || passes(x)))
-    .sort((a, b) => ((a.o.prn.need || '9') < (b.o.prn.need || '9') ? -1 : (a.o.prn.need || '9') > (b.o.prn.need || '9') ? 1 : a.o.prn.id - b.o.prn.id));
+    .sort((a, b2) => ((a.o.prn.need || '9') < (b2.o.prn.need || '9') ? -1 : (a.o.prn.need || '9') > (b2.o.prn.need || '9') ? 1 : a.o.prn.id - b2.o.prn.id));
+  const exportList = () => downloadCsv('PRNs to fulfil', rows.map(({ o, s }) => {
+    const ls = o.lines.filter((x) => x.toSend > 0.0005);
+    return { PRN: o.prn.docNo, Site: o.prn.site, 'Raised by': o.prn.by || '', Raised: o.prn.raised || '', Needed: o.prn.need || '', Items: ls.length,
+      'Ready in full': ls.filter((x) => x.ready >= x.toSend - 0.0005).length, Status: s.label };
+  }));
+  const head = <PageHead title="PRNs to fulfil" sub="What the store still has to send, against the stock on the shelf"
+    actions={<>
+      <button type="button" className="sk-ibtn" onClick={exportList} disabled={!r.data}><Icon name="download" size={15} />Export</button>
+      {isStore ? <button type="button" className="sk-ibtn pri" onClick={() => nav('/store/dispatch')}><Icon name="truck" size={15} />{'Pack & dispatch'}</button> : null}
+    </>} />;
+  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
+  if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
+  const gone = all.length - live.length;
+  const count = (k) => todo.filter((x) => x.s.k === k).length;
+  const late = todo.filter((x) => x.o.late).length;
+  const one = (k) => ({ on: tab === 'todo' && flt.length === 1 && flt[0] === k, go: () => { setTab('todo'); setPage(1); setFlt(flt.length === 1 && flt[0] === k ? [] : [k]); } });
   const items = () => {
     const by = new Map();
     todo.filter((x) => words.every((w) => hay(x.o).includes(w))).map((x) => x.o).forEach((o) => o.lines.filter((x) => x.toSend > 0.0005).forEach((x) => {
@@ -65,57 +78,57 @@ export default function Fulfil() {
         st: s, _key: a.x.itemId, onClick: () => nav(`/stock/${a.x.itemId}`) };
     }).sort((a, b) => b._s_send - a._s_send);
   };
-  const band = (k) => ({ on: flt.length === 1 && flt[0] === k, go: () => { setTab('todo'); setFlt(flt.length === 1 && flt[0] === k ? [] : [k]); } });
+  const shown = rows.slice((Math.min(page, Math.max(1, Math.ceil(rows.length / per))) - 1) * per, page * per);
   return (
     <>
       {head}
       <div className="page-body sd">
-        <Band items={[
-          { k: 'todo', label: 'To send', v: todo.length, unit: todo.length === 1 ? 'PRN' : 'PRNs', color: 'var(--brand)', sub: <>{`${lines} lines`}{late ? <> · <b className="bad">{`${late} late`}</b></> : null}</>, go: () => { setTab('todo'); setFlt([]); } },
-          { k: 'ready', label: 'Ready to pack', v: count('ready'), unit: 'PRNs', color: 'var(--g)', sub: 'everything on the shelf', ...band('ready') },
-          { k: 'part', label: 'Part ready', v: count('part'), unit: 'PRNs', color: 'var(--y)', sub: 'the rest is short or coming', ...band('part') },
-          { k: 'wait', label: 'Waiting', v: count('wait') + count('held') + count('short'), unit: 'PRNs', color: 'oklch(0.50 0.15 255)', sub: 'supplier order, review or short', ...band('wait') },
-          { k: 'road', label: 'On the road', v: road.length, unit: 'PRNs', color: 'oklch(0.55 0.04 240)', sub: 'sent, not yet signed at site', go: () => setTab('road') },
+        <Summary items={[
+          { k: 'todo', label: 'To send', v: todo.length, sub: plural(todo.reduce((a, x) => a + x.o.lines.filter((l) => l.toSend > 0.0005).length, 0), 'line'), on: tab === 'todo' && !flt.length, go: () => { setTab('todo'); setFlt([]); setPage(1); } },
+          { k: 'ready', label: 'Ready to pack', v: count('ready'), tone: count('ready') ? 'ok' : '', sub: 'everything on the shelf', ...one('ready') },
+          { k: 'late', label: 'Late', v: late, tone: late ? 'bad' : '', sub: 'past the needed-by date', ...one('late') },
+          { k: 'wait', label: 'Waiting', v: count('wait') + count('held') + count('short'), sub: 'nothing ready yet', ...one('wait') },
+          { k: 'road', label: 'On the road', v: road.length, sub: 'not yet signed at site', on: tab === 'road', go: () => { setTab('road'); setPage(1); } },
         ]} />
-        {tab === 'item' ? (
-          <section className="sd-pane">
+        <TableCard title={tab === 'item' ? 'Item by item' : tab === 'road' ? 'On the road' : 'PRNs to send'} sub={tab === 'item' ? 'everything the open PRNs still need, against the shelf' : 'oldest need first · click a PRN for every item'}
+          tools={<Tools tabs={[{ k: 'todo', label: 'To send', n: todo.length }, { k: 'road', label: 'On the road', n: road.length }, { k: 'item', label: 'By item' }]} tab={tab} setTab={go(setTab)}
+            find={tab === 'item' ? undefined : find} setFind={tab === 'item' ? undefined : go(setFind)} ph="Search PRN, site or item…"
+            filters={tab === 'todo' ? FILTERS : undefined} flt={flt} setFlt={go(setFlt)} />}
+          foot={tab !== 'item' && rows.length ? <Pager total={rows.length} page={page} setPage={setPage} per={per} setPer={setPer} /> : null}>
+          {tab === 'item' ? (
             <DataTable minw={1040} rows={items()} empty="Nothing to send."
               cols={[{ k: 'i', label: 'Item', sub: 'c' }, { k: 'n', label: 'PRNs', al: 'r', sub: 'prns' }, { k: 'send', label: 'To send', al: 'r' }, { k: 'ready', label: 'Ready now', al: 'r' }, { k: 'on', label: 'In store', al: 'r' },
                 { k: 'free', label: 'Free', al: 'r' }, { k: 'held', label: 'Held', al: 'r' }, { k: 'coming', label: 'Coming in', al: 'r' }, { k: 'road', label: 'On the road', al: 'r' }, { k: 'st', label: 'Status', kind: 'tag' }]} />
-          </section>
-        ) : rows.length ? (
-          <section className="sd-pane">
+          ) : shown.length ? (
             <table className="sd-t">
-              <thead><tr><th>PRN</th><th>Site</th><th>Raised</th><th>Needed</th><th className="r">{tab === 'road' ? 'On the road' : 'Ready on shelf'}</th><th>Where it stands</th><th /></tr></thead>
-              <tbody>{rows.map(({ o, s }) => {
+              <thead><tr><th>PRN</th><th>Site</th><th>Raised</th><th>Needed</th><th className="r">{tab === 'road' ? 'Items on the road' : 'Ready'}</th><th>Status</th><th /></tr></thead>
+              <tbody>{shown.map(({ o, s }) => {
                 const ls = o.lines.filter((x) => (tab === 'road' ? x.road > 0.0005 : x.toSend > 0.0005));
                 const rd = ls.filter((x) => x.ready >= x.toSend - 0.0005).length;
                 return (
-                  <tr key={o.prn.id} onClick={() => nav(`/store/fulfil/${o.prn.id}`)}>
+                  <tr key={o.prn.id} onClick={() => nav(`/store/fulfil/${o.prn.id}`)} title={o.prn.by ? `Raised by ${o.prn.by}` : undefined}>
                     <td className="no">{o.prn.docNo}</td>
                     <td>{o.prn.site}</td>
-                    <td><span className="sub2">{`${o.prn.by || '—'} · ${D(o.prn.raised)}`}</span></td>
+                    <td className="dim">{D(o.prn.raised)}</td>
                     <td><Due need={o.prn.need} /></td>
-                    <td className="r">{tab === 'road' ? <span className="num">{plural(ls.length, 'item')}</span>
-                      : <span className="rb"><span className="sd-bar w"><i style={{ width: `${ls.length ? (rd / ls.length) * 100 : 0}%` }} className={rd < ls.length ? 'part' : ''} /></span><span className="num">{`${rd} of ${ls.length}`}</span></span>}</td>
+                    <td className="r num">{tab === 'road' ? ls.length : `${rd} / ${ls.length}`}</td>
                     <td><Pill tone={s.tone}>{s.label}</Pill></td>
                     <td className="r">{tab !== 'road' && isStore && o.lines.some((x) => x.ready > 0.0005)
                       ? <button type="button" className="lnk" onClick={(e) => { e.stopPropagation(); nav(`/store/dispatch/${o.prn.siteId}`); }}>{'Pack →'}</button>
-                      : <span className="muted">View</span>}</td>
+                      : <Icon name="chevronRight" size={16} />}</td>
                   </tr>
                 );
               })}</tbody>
             </table>
-          </section>
-        ) : <Card><Empty title={words.length || flt.length ? 'Nothing matches' : tab === 'road' ? 'Nothing on the road' : 'Nothing to send'}>{words.length || flt.length ? 'Change the search or clear the filter.' : tab === 'road' ? 'Every challan the store sent has been received at site.' : 'When Procurement tells the store to send something, or orders it to the store for a PRN, it shows here.'}</Empty></Card>}
-        <p className="sk-note">{gone ? `${gone}${gone === 1 ? ' PRN has' : ' PRNs have'} been delivered in full and left this list. ` : 'Click a PRN to see every item: asked, sent, to send, on the shelf and ready now. A PRN leaves this list once the site has signed for everything. '}
-          <button type="button" className="lnk" onClick={() => nav('/challans')}>Challans sent</button></p>
+          ) : <div className="sd-empty">{words.length || flt.length ? 'Nothing matches. Change the search or clear the filter.' : tab === 'road' ? 'Nothing on the road: every challan the store sent has been received at site.' : 'Nothing to send. When Procurement tells the store to send something, or orders it to the store for a PRN, it shows here.'}</div>}
+        </TableCard>
+        {gone ? <p className="sk-note">{`${gone}${gone === 1 ? ' PRN has' : ' PRNs have'} been delivered in full and left this list. `}<button type="button" className="lnk" onClick={() => nav('/challans')}>Challans sent</button></p> : null}
       </div>
     </>
   );
 }
 
-const FILTERS = [{ k: 'late', label: 'Late' }, { k: 'today', label: 'Due today' }, { k: 'ready', label: 'Ready to pack' }, { k: 'part', label: 'Part ready' }, { k: 'wait', label: 'Waiting or short' }];
+const FILTERS = [{ k: 'late', label: 'Late' }, { k: 'today', label: 'Due today' }, { k: 'ready', label: 'Ready to pack' }, { k: 'part', label: 'Part ready' }, { k: 'wait', label: 'Waiting, held or short' }];
 
 /** Where a PRN stands for the store, from its lines still to send. */
 function stateOf(o) {
