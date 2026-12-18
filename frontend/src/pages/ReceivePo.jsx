@@ -7,6 +7,7 @@ import Success from '../components/Success';
 import { TableCard, Track, Pill } from './store/kit';
 import { printGrn } from './Grns';
 import { D, todayIso, days } from '../lib/fmt';
+import { usePhone } from '../lib/usePhone';
 import '../storeDash.css';
 
 /*
@@ -26,16 +27,6 @@ const dayWord = (d) => {
   if (!d) return '';
   const n = days(d, todayIso());
   return n === 0 ? 'today' : n === 1 ? 'yesterday' : n > 1 ? `${D(d)} · ${n} days ago` : D(d);
-};
-const usePhone = () => {
-  const q = '(max-width: 640px)';
-  const [m, setM] = useState(() => typeof window !== 'undefined' && window.matchMedia?.(q).matches);
-  useEffect(() => {
-    const mq = window.matchMedia?.(q); if (!mq) return undefined;
-    const on = () => setM(mq.matches); mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return m;
 };
 const num = (v) => (v === '' || v == null ? 0 : Number(v));
 

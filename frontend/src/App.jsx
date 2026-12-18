@@ -21,6 +21,8 @@ import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
 
 import Login from './pages/Login';
 import { DocHost } from './components/DocPanel';
+import StoreTabs, { onStoreTab } from './pages/store/app/Tabs';
+import { usePhone } from './lib/usePhone';
 
 
 
@@ -76,6 +78,14 @@ const ProcStockItem = lazy(() => import('./pages/procure/Stock').then((m) => ({ 
 const PurchaseOrderDetail = lazy(() => import('./pages/PurchaseOrders').then((m) => ({ default: m.PurchaseOrderDetail })));
 const ComparisonDetail = lazy(() => import('./pages/Comparisons').then((m) => ({ default: m.ComparisonDetail })));
 const ReceivePo = lazy(() => import('./pages/ReceivePo'));
+const PhoneHome = lazy(() => import('./pages/store/app/PhoneHome'));
+const PhoneReceiveList = lazy(() => import('./pages/store/app/PhoneReceiveList'));
+/** The store's own login on a phone gets the app screens; everyone else the usual one. */
+function ForStorePhone({ phone: P, children }) {
+  const isPhone = usePhone();
+  const { access } = useApp();
+  return isPhone && access?.role === 'Store' ? <P /> : children;
+}
 const GrnDetail = lazy(() => import('./pages/Grns').then((m) => ({ default: m.GrnDetail })));
 const SiteStock = lazy(() => import('./pages/site/SiteStock'));
 const IssueStock = lazy(() => import('./pages/site/StoreKeeper').then((m) => ({ default: m.Issue })));
@@ -633,6 +643,9 @@ function Shell({ children }) {
     short: procBoard.data?.short || 0,
   };
   const viewOnly = access.overseer && !['mgmt', 'home', 'approvals', 'admin', 'help'].includes(section.id);
+  // the store on a phone works from a bar of tabs at the foot (19 Dec 2026)
+  const phone = usePhone();
+  const storeApp = phone && access.role === 'Store';
 
   const roleLabel = access?.keeperOnly ? 'Store keeper' : user.department;
   const projects = board.sites.length || allSites.length;
@@ -645,7 +658,7 @@ function Shell({ children }) {
   const topTitle = upTo ? upTo.label : section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
 
   return (
-    <div className="app">
+    <div className={`app${storeApp ? ' store-app' : ''}${storeApp && onStoreTab(pathname) ? ' with-tabs' : ''}`}>
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
         mini={mini} onToggleMini={toggleMini} open={navOpen} onClose={() => setNavOpen(false)}
@@ -693,6 +706,7 @@ function Shell({ children }) {
                 : children}
           </AppCtx.Provider>
         </main>
+        {storeApp ? <StoreTabs counts={counts} /> : null}
       </div>
     </div>
   );
@@ -1005,7 +1019,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/items" element={<Items />} />
                 <Route path="/clients" element={<Clients />} />
                 <Route path="/store" element={<Navigate to="/store/home" replace />} />
-                <Route path="/store/home" element={<StoreHome />} />
+                <Route path="/store/home" element={<ForStorePhone phone={PhoneHome}><StoreHome /></ForStorePhone>} />
                 <Route path="/store/fulfil" element={<Fulfil />} />
                 <Route path="/store/fulfil/:id" element={<FulfilPrn />} />
                 <Route path="/store/dispatch" element={<Pack />} />
@@ -1022,7 +1036,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/issue" element={<Navigate to="/store/dispatch" replace />} />
                 <Route path="/store/source" element={<Navigate to="/store/fulfil" replace />} />
                 <Route path="/store/transfers" element={<Navigate to="/store/fulfil" replace />} />
-                <Route path="/grns" element={<StoreReceive />} />
+                <Route path="/grns" element={<ForStorePhone phone={PhoneReceiveList}><StoreReceive /></ForStorePhone>} />
                 <Route path="/grns/register" element={<Navigate to="/report-center/grnbook" replace />} />
                 <Route path="/grns/receive/:poId" element={<ReceivePo />} />
                 <Route path="/grns/:id" element={<GrnDetail />} />

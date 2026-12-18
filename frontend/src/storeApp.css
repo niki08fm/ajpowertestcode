@@ -1,0 +1,84 @@
+/* The store's phone app (19 Dec 2026): bottom tabs, Home tiles, card lists. */
+
+/* the tab bar at the foot, on the tabs' own pages */
+.sa-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgb(0 0 0 / .06); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+.sa-tabs a { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; text-decoration: none; color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.sa-tabs a .ic { position: relative; width: 52px; height: 30px; border-radius: 15px; display: grid; place-items: center; }
+.sa-tabs a .ic b { position: absolute; top: -3px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
+.sa-tabs a.on { color: var(--brand-ink); font-weight: 600; }
+.sa-tabs a.on .ic { background: var(--brand-soft); }
+.app.with-tabs .pg { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+/* the store app's top bar: just the store and the person */
+.app.store-app .top .crumb, .app.store-app .top .top-date { display: none; }
+
+/* page */
+.sa { padding: 14px 14px 20px; display: flex; flex-direction: column; gap: 12px; }
+.sa-hello { padding: 4px 2px 2px; }
+.sa-hello small { font-size: 12.5px; color: var(--muted); }
+.sa-hello h1 { margin: 2px 0 2px; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
+.sa-hello span { font-size: 13px; color: var(--muted); }
+
+/* Home tiles */
+.sa-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sa-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--sh); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sa-tile .ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; margin-bottom: 8px; }
+.sa-tile.rcv .ic { background: oklch(0.62 0.15 255 / .14); color: oklch(0.55 0.15 255); }
+.sa-tile.pack .ic { background: var(--brand-soft); color: var(--brand-ink); }
+.sa-tile.road .ic { background: var(--ybg); color: var(--st-attn); }
+.sa-tile.dmg .ic { background: var(--rbg); color: var(--red); }
+.sa-tile > b { font-size: 30px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; }
+.sa-tile .l { font-size: 13px; color: var(--muted); }
+.sa-tile em { margin-top: 8px; font-style: normal; font-size: 12px; font-weight: 600; color: var(--g); background: var(--gbg); border-radius: 999px; padding: 2px 9px; }
+.sa-tile em.bad { color: var(--red); background: var(--rbg); }
+.sa-tile.wide { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; padding: 12px 14px; }
+.sa-tile.wide .ic { margin: 0; }
+.sa-tile.wide .txt { flex: 1; display: flex; align-items: baseline; gap: 8px; }
+.sa-tile.wide .txt b { font-size: 22px; font-weight: 700; }
+.sa-tile.wide > svg { color: var(--muted); }
+
+.sa-h { margin: 8px 2px 0; font-size: 14px; font-weight: 600; }
+.sa-empty { padding: 18px 14px; border-radius: 14px; background: var(--card); border: 1px dashed var(--line); text-align: center; color: var(--muted); font-size: 13.5px; }
+.sa-foot-note { margin: 0; text-align: center; font-size: 11.5px; color: var(--muted); }
+
+/* a list of rows in one card */
+.sa-list { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.sa-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line-2); background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sa-row:last-child { border-bottom: 0; }
+.sa-row .ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--soft); color: var(--ink-2); }
+.sa-row .ic.pack { background: var(--brand-soft); color: var(--brand-ink); }
+.sa-row .ic.rcv { background: oklch(0.62 0.15 255 / .14); color: oklch(0.55 0.15 255); }
+.sa-row .ic.ok { background: var(--gbg); color: var(--g); }
+.sa-row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sa-row .t b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-row .t small { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-row .late { flex: none; font-size: 12px; font-weight: 600; color: var(--red); background: var(--rbg); border-radius: 999px; padding: 2px 9px; }
+.sa-row .when { flex: none; font-size: 12.5px; color: var(--muted); }
+
+/* segmented switch and search */
+.sa-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--soft); }
+.sa-seg button { height: 38px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13.5px; font-weight: 500; color: var(--muted); display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.sa-seg button b { font-size: 11.5px; background: var(--card); color: var(--ink-2); border-radius: 999px; padding: 0 7px; }
+.sa-seg button.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.sa-seg button.on b { background: var(--brand-soft); color: var(--brand-ink); }
+.sa-search { height: 44px; width: 100%; }
+.sa-search input { font-size: 16px; flex: 1; min-width: 0; }
+
+/* cards */
+.sa-cards { display: flex; flex-direction: column; gap: 10px; }
+.sa-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--sh); font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sa-card .hd { display: flex; align-items: center; gap: 12px; }
+.sa-card .av { width: 40px; height: 40px; border-radius: 12px; background: var(--brand-soft); color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+.sa-card .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sa-card .t b { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-card .t small { font-size: 12.5px; color: var(--muted); }
+.sa-card .pill { flex: none; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--soft); color: var(--muted); }
+.sa-card .pill.bad { background: var(--rbg); color: var(--red); }
+.sa-card .pill.warn { background: var(--ybg); color: var(--st-attn); }
+.sa-card .pill.ok { background: var(--gbg); color: var(--g); }
+.sa-card .still { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-card .prog { display: flex; align-items: center; gap: 10px; }
+.sa-card .prog .sd-bar { flex: 1; height: 6px; }
+.sa-card .prog small { flex: none; font-size: 12px; color: var(--muted); }
+.sa-card .go { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--brand-ink); }
+.sa .pk-search.sa-search { width: auto; align-self: stretch; max-width: none; }
