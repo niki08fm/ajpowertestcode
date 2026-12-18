@@ -110,7 +110,7 @@ export function Summary({ label = 'Today', icon = 'calendar', items }) {
 export function TableCard({ title, sub, tools, children, foot }) {
   return (
     <section className="sk-card">
-      <header className={title ? '' : 'bare'}>{title ? <span><h3>{title}</h3>{sub ? <small>{sub}</small> : null}</span> : null}{title ? <span className="sp" /> : null}{tools}</header>
+      <header><span><h3>{title}</h3>{sub ? <small>{sub}</small> : null}</span><span className="sp" />{tools}</header>
       {children}
       {foot ? <footer>{foot}</footer> : null}
     </section>
