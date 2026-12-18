@@ -309,68 +309,51 @@ export default function ReceivePo() {
 }
 
 /*
- * The same receipt on a phone, picker style: the order and how far the
- * check has got at the top, one card per item with a big "All arrived"
- * button, checked items folding to a green line, Receive fixed at the foot.
+ * The same receipt on a phone, picker style (19 Dec 2026):
+ *   1 Details  — date, the supplier's challan number, a note
+ *   2 Count    — one item per screen: the quantity starts at what is still
+ *                to come; OK takes it and the next item comes up, Not came
+ *                skips it. After the last item, a review list; any row can
+ *                be opened again, and Receive is pressed from there.
  */
-function PhoneReceive({ data, all, shown, got, set, step, find, setFind, head, setHead, coming, over, busy, save, leave, dueTag, fillAll }) {
-  const [open, setOpen] = useState(() => new Set());   // cards being typed into
-  const [stage, setStage] = useState('paper'); // paper (step 1) → count (step 2)
-  const edit = (id, on) => setOpen((o) => { const x = new Set(o); if (on) x.add(id); else x.delete(id); return x; });
-  const done = coming.length;
-  const pc = all.length ? Math.round((done / all.length) * 100) : 0;
-  // still to count on top; checked ones drop below (a card being typed into stays put)
-  const isChecked = (l) => num(got[l.po_line_id]) > 0 && !open.has(l.po_line_id) && !(num(got[l.po_line_id]) > Number(l.pending_qty) + 0.0005);
-  const toCount = shown.filter((l) => !isChecked(l));
-  const checked = shown.filter(isChecked);
-  const card = (l) => {
-          const id = l.po_line_id; const n = num(got[id]); const owed = Number(l.pending_qty);
-          const bad = n > owed + 0.0005; const full = n > 0 && Math.abs(n - owed) < 0.0005;
-          const typing = open.has(id) || bad;
-          if (n > 0 && !typing) {
-            return (
-              <button key={id} type="button" className={`rcm-card done${full ? '' : ' part'}`} onClick={() => edit(id, true)}>
-                <span className="tick"><Icon name={full ? 'check' : 'clock'} size={14} /></span>
-                <span className="nm">{l.item_name}</span>
-                <span className="q"><b>{qty(n)}</b>{full ? ` ${l.uom}` : ` / ${qty(owed)} ${l.uom}`}</span>
-              </button>
-            );
-          }
-          return (
-            <div key={id} className={`rcm-card${bad ? ' bad' : ''}${typing ? ' open' : ''}`}>
-              <div className="r1"><span className="code">{l.item_code}</span><span className="owed">To come <b>{qty(owed)}</b> {l.uom}</span></div>
-              <div className="nm">{l.item_name}{l.make_name ? <span className="mk">{l.make_name}</span> : null}</div>
-              {typing ? (
-                <div className="r3">
-                  <span className={`rc-step big${bad ? ' bad' : ''}`}>
-                    <button type="button" aria-label="One less" disabled={!n} onClick={() => step(l, -1)}>−</button>
-                    <input type="number" min="0" step="any" inputMode="decimal" placeholder="0" autoFocus
-                      aria-label={`Quantity of ${l.item_name} that arrived`} value={got[id] ?? ''}
-                      onChange={(e) => set(id, e.target.value)} onFocus={(e) => e.target.select()} />
-                    <button type="button" aria-label="One more" disabled={n >= owed} onClick={() => step(l, 1)}>+</button>
-                  </span>
-                  <button type="button" className="sk-ibtn pri ok" disabled={bad} onClick={() => edit(id, false)}>Done</button>
-                  {bad ? <span className="msg bad">{`Only ${qty(owed)} owed`}</span>
-                    : n > 0 && !full ? <span className="msg">{`${qty(owed - n)} still to come`}</span> : null}
-                </div>
-              ) : (
-                <div className="r3">
-                  <button type="button" className="rcm-all" onClick={() => set(id, String(owed))}><Icon name="check" size={16} />{`All ${qty(owed)} arrived`}</button>
-                  <button type="button" className="rcm-part" onClick={() => edit(id, true)}>Part</button>
-                </div>
-              )}
-            </div>
-          );
+function PhoneReceive({ data, all, got, set, head, setHead, coming, over, busy, save, leave, dueTag }) {
+  const [stage, setStage] = useState('paper');   // paper | count | list
+  const [i, setI] = useState(0);
+  const [seen, setSeen] = useState(() => new Set());
+  const [draft, setDraft] = useState('');
+  const [find, setFind] = useState('');
+  const cur = all[i];
+  useEffect(() => {
+    if (cur) setDraft(got[cur.po_line_id] ?? String(Number(cur.pending_qty)));
+  }, [i, stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  const top0 = () => window.scrollTo?.(0, 0);
+
+  const nSeen = all.filter((l) => seen.has(l.po_line_id)).length;
+  const pc = all.length ? Math.round((nSeen / all.length) * 100) : 0;
+  const advance = () => {
+    let nx = all.findIndex((l, k) => k > i && !seen.has(l.po_line_id) && k !== i);
+    if (nx < 0) nx = all.findIndex((l, k) => k !== i && !seen.has(l.po_line_id));
+    if (nx >= 0) { setI(nx); top0(); } else { setStage('list'); top0(); }
+  };
+  const mark = (val) => {
+    set(cur.po_line_id, val);
+    setSeen((x) => new Set(x).add(cur.po_line_id));
+    advance();
+  };
+  const restCame = () => {
+    all.forEach((l) => { if (!seen.has(l.po_line_id)) set(l.po_line_id, String(Number(l.pending_qty))); });
+    setSeen(new Set(all.map((l) => l.po_line_id)));
   };
 
   const steps = (
     <div className="rcm-steps" aria-label={`Step ${stage === 'paper' ? 1 : 2} of 2`}>
       <button type="button" className={stage === 'paper' ? 'on' : 'done'} onClick={() => setStage('paper')}><i>{stage === 'paper' ? '1' : <Icon name="check" size={12} />}</i>Details</button>
       <s />
-      <button type="button" className={stage === 'count' ? 'on' : ''} onClick={() => setStage('count')}><i>2</i>Count items</button>
+      <button type="button" className={stage !== 'paper' ? 'on' : ''} onClick={() => setStage('count')}><i>2</i>Count items</button>
     </div>
   );
 
+  /* ---------- step 1: the paper's details ---------- */
   if (stage === 'paper') {
     return (
       <div className="rcm">
@@ -389,48 +372,103 @@ function PhoneReceive({ data, all, shown, got, set, step, find, setFind, head, s
         </section>
         <div className="rcm-foot">
           <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>
-          <button type="button" className="sk-ibtn pri go" onClick={() => { setStage('count'); window.scrollTo?.(0, 0); }}>
-            Start counting<Icon name="arrowRight" size={16} /></button>
+          <button type="button" className="sk-ibtn pri go" onClick={() => { setStage(nSeen === all.length && all.length ? 'list' : 'count'); top0(); }}>
+            {nSeen ? 'Back to counting' : 'Start counting'}<Icon name="arrowRight" size={16} /></button>
         </div>
       </div>
     );
   }
 
+  /* ---------- step 2, the review list ---------- */
+  if (stage === 'list') {
+    const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = all.map((l, k) => ({ l, k })).filter(({ l }) => !words.length || words.every((w) => `${l.item_code} ${l.item_name}`.toLowerCase().includes(w)));
+    const left = all.length - nSeen;
+    return (
+      <div className="rcm">
+        <section className="rcm-bar">
+          <button type="button" className="ib" aria-label="Back to counting" onClick={() => setStage('count')}><Icon name="arrowLeft" size={18} /></button>
+          <div className="t"><b>{data.docNo}</b><small>{`${nSeen} of ${all.length} checked`}</small></div>
+          <span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span>
+        </section>
+        <button type="button" className="rcm-paperline" onClick={() => setStage('paper')}>
+          <span>Challan <b>{head.supplierDc.trim() || '—'}</b> · {dayWord(head.receiptDate)}</span><span className="ed">Edit</span>
+        </button>
+        <div className="rcm-tools">
+          <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item" aria-label="Search item" /></label>
+          {left ? <button type="button" className="sk-ibtn" onClick={restCame}>{`Rest all came (${left})`}</button> : null}
+        </div>
+        <div className="rcm-rows">
+          {!rows.length ? <div className="sd-empty">No item matches.</div> : rows.map(({ l, k }) => {
+            const id = l.po_line_id; const n = num(got[id]); const owed = Number(l.pending_qty);
+            const st = !seen.has(id) ? 'todo' : n <= 0 ? 'none' : Math.abs(n - owed) < 0.0005 ? 'full' : n > owed ? 'bad' : 'part';
+            return (
+              <button key={id} type="button" className={`rcm-row ${st}`} onClick={() => { setI(k); setStage('count'); top0(); }}>
+                <span className="dot">{st === 'full' ? <Icon name="check" size={13} /> : st === 'none' ? <Icon name="x" size={13} /> : st === 'part' ? '½' : st === 'bad' ? '!' : ''}</span>
+                <span className="nm"><small>{l.item_code}</small>{l.item_name}</span>
+                <span className="q">{st === 'todo' ? <>{qty(owed)} <small>{l.uom}</small></> : st === 'none' ? <small>Not came</small>
+                  : <><b>{qty(n)}</b><small>{` / ${qty(owed)} ${l.uom}`}</small></>}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="rcm-foot">
+          {over.length ? <span className="warn"><Icon name="alert" size={14} />{`${over.length} over what is owed`}</span> : null}
+          {left ? <button type="button" className="sk-ibtn" onClick={() => { advance(); setStage('count'); }}>{`Count ${left} left`}</button>
+            : <button type="button" className="sk-ibtn" onClick={leave}>Cancel</button>}
+          <button type="button" className="sk-ibtn pri go" disabled={busy || !coming.length || over.length > 0} onClick={save}>
+            <Icon name="download" size={16} />{busy ? 'Saving…' : coming.length ? `Receive ${coming.length} ${coming.length === 1 ? 'item' : 'items'}` : 'Receive'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---------- step 2: one item at a time ---------- */
+  const owed = Number(cur.pending_qty);
+  const n = num(draft);
+  const bad = n > owed + 0.0005;
+  const nudge = (by) => {
+    const v = Math.max(0, Math.min(owed, Math.round((n + by) * 1000) / 1000));
+    setDraft(String(v));
+  };
   return (
-    <div className="rcm">
-      {steps}
-      <section className="rcm-top">
-        <div className="who"><b>{data.supplier}</b><span><span className="no">{data.docNo}</span>{dueTag}</span></div>
-        <div className="prog"><span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span>
-          <small>{`${done} of ${all.length} checked`}</small></div>
+    <div className="rcm one">
+      <section className="rcm-bar">
+        <button type="button" className="ib" aria-label="Previous item" disabled={i === 0} onClick={() => { setI(i - 1); top0(); }}><Icon name="arrowLeft" size={18} /></button>
+        <div className="t"><b>{`Item ${i + 1} of ${all.length}`}</b><small>{`${data.docNo} · ${nSeen} checked`}</small></div>
+        <button type="button" className="ib" aria-label="All items" onClick={() => setStage('list')}><Icon name="list" size={18} /></button>
+        <span className="sd-bar"><i style={{ width: `${pc}%` }} className={pc < 100 ? 'part' : ''} /></span>
       </section>
 
-      <button type="button" className="rcm-paperline" onClick={() => setStage('paper')}>
-        <span>Challan <b>{head.supplierDc.trim() || '—'}</b> · {dayWord(head.receiptDate)}</span><span className="ed">Edit</span>
-      </button>
-
-      <div className="rcm-tools">
-        {all.length > 6 ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search item" aria-label="Search item" /></label> : <span className="sp" />}
-        <button type="button" className="sk-ibtn" onClick={fillAll}><Icon name="check" size={15} />All arrived</button>
-      </div>
-
-      <div className="rcm-list">
-        {!shown.length ? <div className="sd-empty">No item matches.</div> : (
-          <>
-            {toCount.length ? <h4 className="rcm-h">To count <b>{toCount.length}</b></h4> : null}
-            {toCount.map(card)}
-            {checked.length ? <h4 className="rcm-h ok">Checked <b>{checked.length}</b></h4> : null}
-            {checked.map(card)}
-          </>
-        )}
-      </div>
+      <section className={`rcm-item${bad ? ' bad' : ''}`}>
+        <span className="code">{cur.item_code}{cur.make_name ? ` · ${cur.make_name}` : ''}</span>
+        <h2>{cur.item_name}</h2>
+        <div className="owe">
+          <small>To come</small>
+          <b>{qty(owed)}</b>
+          <span>{cur.uom}</span>
+          {Number(cur.received_qty) > 0 ? <em>{`${qty(cur.received_qty)} already in, of ${qty(cur.ordered_qty)} ordered`}</em> : null}
+        </div>
+        <div className="cnt">
+          <small>Arrived now</small>
+          <span className={`rc-step huge${bad ? ' bad' : ''}`}>
+            <button type="button" aria-label="One less" disabled={!n} onClick={() => nudge(-1)}>−</button>
+            <input type="number" min="0" step="any" inputMode="decimal" value={draft}
+              aria-label={`Quantity of ${cur.item_name} that arrived`}
+              onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} />
+            <button type="button" aria-label="One more" disabled={n >= owed} onClick={() => nudge(1)}>+</button>
+          </span>
+          <span className={`say${bad ? ' bad' : n < owed ? ' part' : ''}`}>
+            {bad ? `Only ${qty(owed)} is owed` : n >= owed ? 'In full' : n > 0 ? `${qty(owed - n)} still to come` : 'Nothing came'}
+          </span>
+        </div>
+      </section>
 
       <div className="rcm-foot">
-        {over.length ? <span className="warn"><Icon name="alert" size={14} />{`${over.length} over what is owed`}</span> : null}
-        <button type="button" className="sk-ibtn" onClick={leave} aria-label="Cancel">Cancel</button>
-        <button type="button" className="sk-ibtn pri go" disabled={busy || !done || over.length > 0} onClick={save}>
-          <Icon name="download" size={16} />{busy ? 'Saving…' : done ? `Receive ${done} ${done === 1 ? 'item' : 'items'}` : 'Receive'}
-        </button>
+        <button type="button" className="sk-ibtn none" onClick={() => mark('')}>Not came</button>
+        <button type="button" className="sk-ibtn pri go" disabled={bad} onClick={() => mark(n > 0 ? String(n) : '')}>
+          <Icon name="check" size={16} />{n >= owed ? 'OK' : n > 0 ? `OK, ${qty(n)} came` : 'OK'}<Icon name="arrowRight" size={16} /></button>
       </div>
     </div>
   );
