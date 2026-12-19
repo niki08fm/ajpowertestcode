@@ -6,6 +6,7 @@ import { PhotoPick } from '../../../components/Photos';
 import Success from '../../../components/Success';
 import { D, num, todayIso, days } from '../../../lib/fmt';
 import { useStoreQs, r3 } from '../common';
+import TrackSheet from './Track';
 import '../../../storeDash.css';
 import '../../../storeApp.css';
 
@@ -38,6 +39,7 @@ export default function PhoneAudit() {
   const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
+  const [trk, setTrk] = useState(null);
   const saveT = useRef(null);
   const store = au.data?.store;
   // counting has the screen to itself: the tab bar steps aside, as in receiving and packing
@@ -143,16 +145,17 @@ export default function PhoneAudit() {
           <div className="sa-list">{au.data.past.map((a) => {
             const n = (a.lines || []).length; const off = (a.lines || []).filter((l) => l.damaged > 0.0005 || l.missing > 0.0005 || l.extra > 0.0005).length;
             return (
-              <div key={a.id} className="sa-grn">
+              <button key={a.id} type="button" className="sa-grn" onClick={() => setTrk(a)}>
                 <span className={`ic ${off ? 'warn' : 'ok'}`}><Icon name={off ? 'alert' : 'check'} size={16} /></span>
                 <span className="t"><b>{a.docNo}</b><small>{`${D(a.date)} · ${a.by || '—'} · ${n} ${n === 1 ? 'item' : 'items'}${a.noteNo ? ` · ${a.noteNo}` : ''}`}</small>
                   <span className="tags">{off ? <span className="tag miss">{`${off} ${off === 1 ? 'difference' : 'differences'}`}</span> : <span className="tag okk">All matched</span>}
                     {a.noteNo ? <span className={`tag nt ${a.noteTag?.[1] || ''}`}>{a.noteTag?.[0] || a.noteNo}</span> : null}</span></span>
                 <span className="when">{days(a.date, todayIso()) === 0 ? 'Today' : D(a.date)}</span>
-              </div>
+              </button>
             );
           })}</div>
         )}
+        {trk ? <TrackSheet type="aud" id={trk.id} title={trk.docNo} sub={`${D(trk.date)} · ${trk.by || ''}`} onClose={() => setTrk(null)} /> : null}
       </div>
     );
   }

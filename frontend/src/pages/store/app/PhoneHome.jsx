@@ -5,6 +5,9 @@ import { Icon } from '../../../components/icons';
 import { useStoreQs } from '../common';
 import { D, todayIso, days } from '../../../lib/fmt';
 import '../../../storeDash.css';
+import { ActivityRows } from './PhoneActivity';
+import TrackSheet from './Track';
+import { useState } from 'react';
 import '../../../storeApp.css';
 
 /*
@@ -18,6 +21,8 @@ export default function PhoneHome() {
   const { user } = useApp();
   const qs = useStoreQs();
   const r = useApi(`/storeops/home?${qs}`, [qs]);
+  const act = useApi(`/storeops/activity?${qs}&days=1`, [qs]);
+  const [open, setOpen] = useState(null);
   if (r.error) return <div className="sa"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="sa"><Loading what="your store" /></div>;
   const d = r.data; const t = todayIso();
@@ -75,6 +80,10 @@ export default function PhoneHome() {
           ))}
         </div>
       ) : <div className="sa-empty">Every order and PRN is on time.</div>}
+      <h2 className="sa-h sa-h2"><span>Today in the store</span><button type="button" className="lnk" onClick={() => nav('/store/activity')}>See all</button></h2>
+      {!act.data ? null : !(act.data.rows || []).length ? <div className="sa-empty">Nothing done yet today.</div>
+        : <ActivityRows rows={act.data.rows.slice(0, 5)} onOpen={setOpen} />}
+      {open ? <TrackSheet type={open.type} id={open.id} title={open.docNo} sub={open.kind} onClose={() => setOpen(null)} /> : null}
       <p className="sa-foot-note">{`Updated ${D(t)}`}</p>
     </div>
   );

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import GrnSheet, { timeOf } from './GrnSheet';
 import PhoneFilter from './PhoneFilter';
+import TrackSheet from './Track';
 import { useNavigate } from 'react-router-dom';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
@@ -25,6 +26,7 @@ export default function PhoneReceiveList() {
   const [find, setFind] = useState('');
   const [open, setOpen] = useState(null);
   const [flt, setFlt] = useState('all'); // all | late | today | part
+  const [trk, setTrk] = useState(null);
   if (r.error) return <div className="sa"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="sa"><Loading what="the orders" /></div>;
   const t = todayIso();
@@ -64,7 +66,8 @@ export default function PhoneReceiveList() {
               const last = lastIn.get(x.po_id);
               return (
                 <article key={x.po_id} className={`sa-order ${s2.k}`}>
-                  <header><span className={`stt ${s2.k}`}><i />{s2.label}</span><span className="po">{x.doc_no}</span></header>
+                  <header><span className={`stt ${s2.k}`}><i />{s2.label}</span>
+                    <button type="button" className="trkbtn" onClick={() => setTrk({ id: x.po_id, title: x.doc_no, sub: x.supplier_name })}><Icon name="history" size={14} />{x.doc_no}</button></header>
                   <b className="sup">{x.supplier_name}</b>
                   <span className="left">{st.length ? `${st.length} ${st.length === 1 ? 'item' : 'items'} still to come` : 'Still to come'}{part ? ` · ${pcOf(x)}% received` : ''}</span>
                   <ol className="trk" aria-label="Where this order stands">
@@ -107,6 +110,7 @@ export default function PhoneReceiveList() {
           </>
         )
       ) : null}
+      {trk ? <TrackSheet type="po" id={trk.id} title={trk.title} sub={trk.sub} onClose={() => setTrk(null)} /> : null}
       {open ? <GrnSheet id={open} onClose={() => setOpen(null)} onChanged={got.reload} /> : null}
     </div>
   );

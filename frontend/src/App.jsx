@@ -83,6 +83,8 @@ const PhoneReceiveList = lazy(() => import('./pages/store/app/PhoneReceiveList')
 const PhonePackList = lazy(() => import('./pages/store/app/PhonePackList'));
 const PhonePack = lazy(() => import('./pages/store/app/PhonePack'));
 const PhoneAudit = lazy(() => import('./pages/store/app/PhoneAudit'));
+const PhoneDamage = lazy(() => import('./pages/store/app/PhoneDamage'));
+const PhoneActivity = lazy(() => import('./pages/store/app/PhoneActivity'));
 /** The store's own login on a phone gets the app screens; everyone else the usual one. */
 function ForStorePhone({ phone: P, children }) {
   const isPhone = usePhone();
@@ -246,6 +248,8 @@ export const SECTIONS = [
       { to: '/grns/receive/', label: 'Receive a delivery', hidden: true, up: '/grns' },
       { to: '/grns/', label: 'Goods receipt', hidden: true, up: '/grns' },
       { to: '/purchase-orders/', label: 'Purchase order', hidden: true, up: '/stock' },
+      // who did what at the store, from the phone app's Home (19 Dec 2026)
+      { to: '/store/activity', label: 'Store activity', hidden: true, up: '/store/home' },
       { to: '/alerts', label: 'Alerts', hidden: true },
     ],
   },
@@ -1027,7 +1031,8 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/store/fulfil/:id" element={<FulfilPrn />} />
                 <Route path="/store/dispatch" element={<ForStorePhone phone={PhonePackList}><Pack /></ForStorePhone>} />
                 <Route path="/store/dispatch/:siteId" element={<ForStorePhone phone={PhonePack}><PackTo /></ForStorePhone>} />
-                <Route path="/store/losses" element={<Losses />} />
+                <Route path="/store/losses" element={<ForStorePhone phone={PhoneDamage}><Losses /></ForStorePhone>} />
+                <Route path="/store/activity" element={<PhoneActivity />} />
                 <Route path="/store/losses/:id" element={<Loss />} />
                 <Route path="/store/audit" element={<ForStorePhone phone={PhoneAudit}><StockAudit /></ForStorePhone>} />
                 <Route path="/store/requests" element={<StoreRequests />} />

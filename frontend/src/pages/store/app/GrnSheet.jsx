@@ -4,6 +4,7 @@ import { useApi, Loading, ErrorNote, useToast } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
 import { printGrn } from '../../Grns';
 import { D } from '../../../lib/fmt';
+import { Timeline } from './Track';
 import '../../../storeApp.css';
 
 /*
@@ -73,6 +74,8 @@ export default function GrnSheet({ id, onClose, onChanged }) {
               <button type="button" className="sk-ibtn" onClick={() => printGrn(g)}><Icon name="print" size={16} />Print for driver</button>
               <button type="button" className="sk-ibtn pri" onClick={paper}><Icon name="download" size={16} />Download GRN</button>
             </div>
+            <h4 className="sh-h">History</h4>
+            <Timeline type="grn" id={id} />
           </>
         )}
       </section>

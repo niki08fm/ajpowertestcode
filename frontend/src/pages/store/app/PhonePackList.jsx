@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
-import { useStoreQs } from '../common';
+import { useStoreQs, DcPapers } from '../common';
 import PhoneFilter from './PhoneFilter';
+import TrackSheet from './Track';
 import { bySite } from '../StoreHome';
 import { D, todayIso, days } from '../../../lib/fmt';
 import '../../../storeDash.css';
@@ -21,6 +22,7 @@ export default function PhonePackList() {
   const home = useApi(`/storeops/home?${qs}`, [qs]);
   const [find, setFind] = useState('');
   const [flt, setFlt] = useState('all'); // all | late | today | road
+  const [trk, setTrk] = useState(null);
   if (r.error) return <div className="sa"><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <div className="sa"><Loading what="what is ready" /></div>;
   const t = todayIso();
@@ -73,7 +75,7 @@ export default function PhonePackList() {
         <>
           <h4 className="sa-day sa-sep"><b>On the road</b><span>{`${shownRoad.length} ${shownRoad.length === 1 ? 'challan' : 'challans'}`}</span></h4>
           <div className="sa-list">{shownRoad.map((c) => (
-            <button key={c.id} type="button" className="sa-grn" onClick={() => nav(`/challans/${c.id}`)}>
+            <button key={c.id} type="button" className="sa-grn" onClick={() => setTrk(c)}>
               <span className="ic road"><Icon name="truck" size={16} /></span>
               <span className="t"><b>{c.to}</b><small>{`${c.docNo} · sent ${D(c.sentOn)}`}</small>
                 <span className="tags">{c.vehicle ? <span className="tag dc">{c.vehicle}</span> : null}<span className="tag wait">Waiting for the site to sign</span></span></span>
@@ -81,6 +83,11 @@ export default function PhonePackList() {
           ))}</div>
         </>
       ) : flt === 'road' ? <div className="sa-empty">Nothing is on the road.</div> : null}
+      {trk ? (
+        <TrackSheet type="dc" id={trk.id} title={trk.docNo} sub={`To ${trk.to}${trk.vehicle ? ` · ${trk.vehicle}` : ''}`} onClose={() => setTrk(null)}>
+          <div className="sh-acts one"><DcPapers id={trk.id} kind="pri" label="Download the challan" /></div>
+        </TrackSheet>
+      ) : null}
     </div>
   );
 }

@@ -239,6 +239,38 @@ describe('the central store', () => {
     assert.equal(past.past[0].lines[0].missing, 2);
   });
 
+  test('a document\'s timeline lists each step from the activity log: who and when, oldest first', async (t) => {
+    if (!live) return t.skip('no database');
+    const dm = await call(U.store)(`/storeops/timeline/dmg/${S.note}`);
+    assert.equal(dm.status, 200, JSON.stringify(dm.body));
+    const steps = dm.body.events.map((e) => e.action);
+    assert.equal(steps[0], 'Reported');
+    assert.ok(steps.length >= 3, `reported, checked, decided: ${steps}`);
+    assert.ok(dm.body.events.every((e) => e.at && e.by && e.docNo), 'each step has when, who and the document');
+    assert.ok(dm.body.events.every((e, k, a) => !k || a[k - 1].at <= e.at), 'oldest first');
+    const prn = await call(U.store)(`/storeops/timeline/prn/${S.prn}`);
+    assert.equal(prn.status, 200);
+    assert.ok(prn.body.events.length >= 1, 'the PRN was raised and approved');
+    assert.equal((await call(U.store)(`/storeops/timeline/nope/${S.prn}`)).status, 400);
+    assert.equal((await call(U.store)(`/storeops/timeline/dmg/999999`)).status, 200, 'nothing logged is an empty timeline');
+  });
+
+  test('the store\'s activity: what was done at this store, newest first, by whom', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(U.store)(`/storeops/activity?storeId=${S.store}&days=7`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const kinds = new Set(r.body.rows.map((x) => x.kind));
+    assert.ok(kinds.has('Damage'), 'the damage note is there');
+    assert.ok(kinds.has('Audit'), 'the audit is there');
+    assert.ok(r.body.rows.every((x) => x.at && x.docNo && x.action && x.type && x.id), 'each row says what, which and when');
+    assert.ok(r.body.rows.every((x, k, a) => !k || a[k - 1].at >= x.at), 'newest first');
+    assert.ok(r.body.people.length >= 1, 'who did things, for the filter');
+    const other = await makeStore('Quiet Store', false);
+    const q = await call(U.store)(`/storeops/activity?storeId=${other}&days=7`);
+    assert.equal(q.body.rows.length, 0, 'another store sees nothing of this one');
+    assert.equal((await call(U.store)(`/storeops/activity?storeId=${S.store}&days=400`)).status, 400);
+  });
+
   test('the store asks Procurement for stock, and can withdraw it', async (t) => {
     if (!live) return t.skip('no database');
     const r = await call(U.store)('/storeops/requests', { method: 'POST', body: { storeId: S.store, forWhom: 'Buffer stock', lines: [{ itemId: S.mcb, qty: 40 }] } });

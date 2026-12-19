@@ -279,6 +279,63 @@ router.get('/home', validate(storeQuery, 'query'), wrap(async (req, res) => {
 const daysBack = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 const NOT_OPENING = `NOT EXISTS (SELECT 1 FROM delivery_challans oc WHERE m.ref_type = 'DC' AND oc.id = m.ref_id AND oc.note LIKE 'Opening%')`;
 
+/* ============================================================ tracking (read-only) */
+/*
+ * The store's phone app shows where each document stands and who did what
+ * (19 Dec 2026). Both lists read the append-only activity log; nothing new
+ * is recorded for them.
+ */
+const LOG_ENT = { dc: ['DC'], grn: ['GRN'], po: ['PO'], prn: ['INDENT', 'PRN'], dmg: ['DMG'], aud: ['AUD'] };
+const KIND_OF = { DC: 'Dispatch', GRN: 'Receive', DMG: 'Damage', AUD: 'Audit' };
+const TYPE_OF = { DC: 'dc', GRN: 'grn', DMG: 'dmg', AUD: 'aud' };
+const stamp = (d) => (d instanceof Date ? d.toISOString() : d ? new Date(`${String(d).replace(' ', 'T')}Z`).toISOString() : null);
+
+/** One document's steps, with those of the documents it hangs on, oldest first. */
+router.get('/timeline/:type/:id', wrap(async (req, res) => {
+  const type = req.params.type; const id = Number(req.params.id);
+  if (!LOG_ENT[type] || !Number.isInteger(id) || id <= 0) throw badRequest('No such kind of document');
+  const keys = LOG_ENT[type].map((e) => [e, id, true]);
+  if (type === 'dc') {
+    const prns = await many(`SELECT DISTINCT x.indent_id AS id FROM delivery_challan_lines l JOIN dc_line_indents x ON x.dc_line_id = l.id WHERE l.dc_id = ?`, [id]);
+    for (const p of prns) keys.push(['INDENT', p.id, false]);
+  } else if (type === 'grn') {
+    const g = await one(`SELECT po_id FROM goods_receipts WHERE id = ?`, [id]);
+    if (g) keys.push(['PO', g.po_id, false]);
+  } else if (type === 'po') {
+    for (const g of await many(`SELECT id FROM goods_receipts WHERE po_id = ?`, [id])) keys.push(['GRN', g.id, false]);
+  } else if (type === 'prn') {
+    const dcs = await many(`SELECT DISTINCT l.dc_id AS id FROM dc_line_indents x JOIN delivery_challan_lines l ON l.id = x.dc_line_id WHERE x.indent_id = ?`, [id]);
+    for (const d of dcs) keys.push(['DC', d.id, false]);
+  }
+  const rows = await many(
+    `SELECT a.id, a.entity, a.entity_id, a.doc_no, a.action, a.detail, a.created_at, u.name AS by_name
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+      WHERE ${keys.map(() => '(a.entity = ? AND a.entity_id = ?)').join(' OR ')}
+      ORDER BY a.created_at, a.id`, keys.flatMap(([e, i]) => [e, i]));
+  const own = new Set(keys.filter((k) => k[2]).map(([e, i]) => `${e}:${i}`));
+  res.json({ type, id, events: rows.map((r) => ({ at: stamp(r.created_at), by: r.by_name || 'System', docNo: r.doc_no, action: r.action,
+    detail: r.detail || '', own: own.has(`${r.entity}:${r.entity_id}`) })) });
+}));
+
+/** What was done at this store in the last few days, newest first: receipts, dispatches, damage, audits. */
+router.get('/activity', validate(storeQuery.extend({ days: z.coerce.number().int().min(1).max(90).default(7) }), 'query'), wrap(async (req, res) => {
+  const store = await storeOf(req);
+  const rows = await many(
+    `SELECT a.id, a.entity, a.entity_id, a.doc_no, a.action, a.detail, a.created_at, a.user_id, u.name AS by_name
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+      WHERE a.created_at >= NOW() - INTERVAL ? DAY
+        AND ((a.entity = 'DC'  AND a.entity_id IN (SELECT id FROM delivery_challans WHERE from_site_id = ? OR to_site_id = ?))
+          OR (a.entity = 'GRN' AND a.entity_id IN (SELECT id FROM goods_receipts WHERE received_at = ?))
+          OR (a.entity = 'DMG' AND a.entity_id IN (SELECT id FROM stock_loss_notes WHERE store_id = ?))
+          OR (a.entity = 'AUD' AND a.entity_id IN (SELECT id FROM stock_audits WHERE store_id = ?)))
+      ORDER BY a.created_at DESC, a.id DESC LIMIT 300`,
+    [req.query.days, store.id, store.id, store.id, store.id, store.id]);
+  const people = [...new Map(rows.filter((r) => r.user_id).map((r) => [r.user_id, { id: r.user_id, name: r.by_name }])).values()];
+  res.json({ store: { id: store.id, name: store.name }, days: Number(req.query.days), people,
+    rows: rows.map((r) => ({ at: stamp(r.created_at), by: r.by_name || 'System', byId: r.user_id, kind: KIND_OF[r.entity], type: TYPE_OF[r.entity],
+      id: r.entity_id, docNo: r.doc_no, action: r.action, detail: r.detail || '' })) });
+}));
+
 router.get('/trends', validate(storeQuery.extend({ days: z.enum(['14', '30', '90']).default('14') }), 'query'), wrap(async (req, res) => {
   const store = await storeOf(req);
   const n = Number(req.query.days || 14);
