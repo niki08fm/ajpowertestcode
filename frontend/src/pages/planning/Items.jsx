@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp, PageHead } from '../../App';
 import { api, canWrite } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import DataTable from '../../components/DataTable';
+import Icon from '../../components/icons';
 
 const SEES_RATE = ['Management', 'General Manager', 'Store', 'Procurement'];
 const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
@@ -20,12 +21,18 @@ export default function Items() {
   const r = useApi('/items/all', []);
   const cats = useApi('/masters/categories', []);
   const [f, setF] = useState(null);
+  const [mk, setMk] = useState(null);
   const money = SEES_RATE.includes(user.department);
   const can = canWrite('/items');
+  const canMakes = canWrite('/items/1/makes');
+  const byId = new Map((r.data || []).map((i) => [i.id, i]));
   const cols = [
     { k: 'c', label: 'Code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'cat', label: 'Category' },
     { k: 'u', label: 'Unit' }, { k: 'ty', label: 'Type' }, { k: 'g', label: 'GST', al: 'r' }, { k: 'h', label: 'HSN' },
-  ].concat(money ? [{ k: 'r', label: 'Store rate', al: 'r' }] : []);
+  ].concat(money ? [{ k: 'r', label: 'Store rate', al: 'r' }] : [])
+    .concat(canMakes ? [{ k: 'ed', label: '', render: (x) => (
+      <button type="button" className="mk-edit" title="Edit makes" aria-label={`Edit makes of ${x.c}`}
+        onClick={(e) => { e.stopPropagation(); setMk(byId.get(x._key)); }}><Icon name="edit" size={15} />Makes</button>) }] : []);
   const rows = (r.data || []).map((i) => ({
     c: i.code, n: i.name, mk: i.makes.join(', '), cat: i.category?.name || '—', u: i.uom,
     ty: i.type === 'CONSUMABLE' ? 'Consumable' : 'Billable', g: `${Number(i.gstRate ?? 18)}%`, h: i.hsn || '—',
@@ -44,6 +51,7 @@ export default function Items() {
           </Card>
         )}
       </div>
+      {mk ? <EditMakes item={mk} onClose={() => setMk(null)} onSaved={() => { setMk(null); r.reload(); }} /> : null}
       {f && cats.data ? <NewItem categories={cats.data} onClose={() => setF(null)} onSaved={() => { setF(null); r.reload(); }} /> : null}
     </>
   );
@@ -107,6 +115,96 @@ export function NewItem({ categories, onClose, onSaved }) {
       {sim.length ? (
         <Banner tone="warn"><b>It may already be in the master.</b> {`These look like the same thing written differently: ${sim.map((i) => `${i.code} — ${i.name}`).join('; ')}. The same name exactly is refused.`}</Banner>
       ) : null}
+    </Modal>
+  );
+}
+
+/**
+ * The makes an item comes in: one chip each, ✕ takes one off, and typing
+ * adds one, offering the makes already in the master first so the same
+ * make is not written two ways. An item with no make left is GENERAL.
+ * A store indent for an item with more than one make asks which.
+ */
+export function EditMakes({ item, onClose, onSaved }) {
+  const toast = useToast();
+  const all = useApi('/masters/makes', []);
+  const [list, setList] = useState(item.makes.length ? item.makes : ['GENERAL']);
+  const [q, setQ] = useState('');
+  const [at, setAt] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const inp = useRef(null);
+  // POLY CAB, Polycab and poly-cab are one make: compare letters and digits only (the server does too)
+  const key = (m) => m.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const onItem = (m) => list.find((x) => key(x) === key(m));
+  const t = q.replace(/\s+/g, ' ').trim();
+  const k = key(t);
+  const exact = k ? (all.data || []).find((m) => key(m.name) === k) : null;
+  const here = k ? onItem(t) : null;
+  const opts = useMemo(() => {
+    if (!k || here) return [];
+    const found = (all.data || []).filter((m) => key(m.name).includes(k) && !onItem(m.name))
+      .sort((a, b) => (key(a.name) === k ? -1 : key(b.name) === k ? 1 : key(a.name).indexOf(k) - key(b.name).indexOf(k)))
+      .slice(0, 6).map((m) => ({ name: m.name, old: true }));
+    return exact ? found : [...found, { name: t, old: false }];
+  }, [k, here, exact, all.data, list]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setAt(0), [k]);
+  const add = (name) => {
+    const n = name.replace(/\s+/g, ' ').trim();
+    if (!/[A-Za-z0-9]/.test(n) || onItem(n)) { setQ(''); return; }
+    // a real make takes the place of GENERAL
+    setList((x) => [...x.filter((m) => !(m === 'GENERAL' && n !== 'GENERAL')), n]);
+    setQ(''); inp.current?.focus();
+  };
+  const keys = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, opts.length - 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)); }
+    else if (e.key === 'Enter' && opts[at]) { e.preventDefault(); add(opts[at].name); }
+  };
+  const drop = (m) => setList((x) => x.filter((y) => y !== m));
+  const before = (item.makes.length ? item.makes : ['GENERAL']).map((m) => m.toLowerCase()).sort().join('|');
+  const after = (list.length ? list : ['GENERAL']).map((m) => m.toLowerCase()).sort().join('|');
+  const save = async () => {
+    setBusy(true);
+    try {
+      const out = await api.put(`/items/${item.id}/makes`, { makes: list });
+      toast(`${item.code}: ${out.makes.join(', ')}`, 'ok');
+      onSaved(out);
+    } catch (e) { toast(e.message, 'bad'); setBusy(false); }
+  };
+  return (
+    <Modal title="Makes" sub={`${item.code} · ${item.name}`} onClose={onClose}
+      footer={<>
+        <span className="sp" />
+        <Btn onClick={onClose}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || before === after} onClick={save}>Save makes</Btn>
+      </>}>
+      <div className="mk-box">
+        <div className="mk-chips" aria-label="Makes of this item">
+          {list.length ? list.map((m) => (
+            <span key={m} className={`mk-chip${m === 'GENERAL' ? ' gen' : ''}`}>{m}
+              <button type="button" aria-label={`Take ${m} off`} onClick={() => drop(m)}><Icon name="x" size={13} /></button>
+            </span>)) : <span className="mk-none">No make — it will be GENERAL</span>}
+        </div>
+        <div className="mk-add">
+          <Icon name="plus" size={16} />
+          <input ref={inp} value={q} autoFocus placeholder="Add a make — type its name" aria-label="Add a make"
+            role="combobox" aria-expanded={opts.length ? 'true' : 'false'} onChange={(e) => setQ(e.target.value)} onKeyDown={keys} />
+        </div>
+        {here ? <div className="mk-here">{`Already on this item as ${here}.`}</div> : opts.length ? (
+          <div className="mk-offers" role="listbox">
+            {opts.map((o, n) => (
+              <button key={o.name} type="button" role="option" aria-selected={n === at ? 'true' : 'false'} className={`${o.old ? '' : 'new'}${n === at ? ' on' : ''}`}
+                onMouseEnter={() => setAt(n)} onClick={() => add(o.name)}>
+                {o.old ? o.name : <><Icon name="plus" size={14} />{`Add “${o.name}” as a new make`}</>}
+                {o.old ? <small>{key(o.name) === k ? 'same make, in the master' : 'in the master'}</small> : null}
+                {n === at ? <kbd>Enter</kbd> : null}
+              </button>))}
+          </div>
+        ) : null}
+        <p className="mk-note">{list.length > 1
+          ? 'With more than one make, a store indent for this item asks which make.'
+          : 'With one make, a store indent for this item takes it without asking.'} Taking a make off changes nothing already ordered or in stock.</p>
+      </div>
     </Modal>
   );
 }

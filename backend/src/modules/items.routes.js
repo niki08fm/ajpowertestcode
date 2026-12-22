@@ -198,4 +198,47 @@ router.patch('/:id', validate(itemBody.partial()), wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/**
+ * The makes an item comes in, kept by Planning and the Store (the rest of
+ * the item stays with the store's PATCH). The list sent is the whole list:
+ * a name not yet in the makes master is created once, and one typed in
+ * other letters is the make already there, in its first spelling. An
+ * empty list leaves the item GENERAL. Taking a make off changes nothing
+ * already ordered, received or in stock under it.
+ */
+router.put('/:id/makes', validate(z.object({
+  makes: z.array(z.string().max(80)).max(20),
+})), wrap(async (req, res) => {
+  const item = await one(`SELECT id, code, name FROM items WHERE id = ?`, [req.params.id]);
+  if (!item) throw notFound('No such item');
+  const seen = new Set();
+  const wanted = makesOrGeneral(req.body.makes.map((m) => m.replace(/\s+/g, ' ').trim()))
+    .filter((m) => { const k = m.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+  const out = await tx(async (conn) => {
+    await one(`SELECT id FROM items WHERE id = ? FOR UPDATE`, [item.id], conn);
+    const had = await many(`SELECT mk.id, mk.name FROM item_makes im JOIN makes mk ON mk.id = im.make_id WHERE im.item_id = ?`, [item.id], conn);
+    const now = [];
+    for (const m of wanted) {
+      // POLY CAB, Polycab and poly-cab are one make: match on letters and digits only
+      const key = m.toLowerCase().replace(/[^a-z0-9]/g, '');
+      let mk = await one(`SELECT id, name FROM makes WHERE REGEXP_REPLACE(LOWER(name), '[^a-z0-9]', '') = ? ORDER BY id LIMIT 1`, [key], conn);
+      if (!mk) {
+        await run(`INSERT IGNORE INTO makes (name) VALUES (?)`, [m], conn);
+        mk = await one(`SELECT id, name FROM makes WHERE name = ?`, [m], conn);
+      }
+      if (!now.some((x) => x.id === mk.id)) now.push(mk);
+    }
+    const added = now.filter((m) => !had.some((h) => h.id === m.id));
+    const removed = had.filter((h) => !now.some((m) => m.id === h.id));
+    if (added.length || removed.length) {
+      await run(`DELETE FROM item_makes WHERE item_id = ?`, [item.id], conn);
+      for (const m of now) await run(`INSERT INTO item_makes (item_id, make_id) VALUES (?, ?)`, [item.id, m.id], conn);
+      const say = [added.length ? `added ${added.map((m) => m.name).join(', ')}` : '', removed.length ? `removed ${removed.map((m) => m.name).join(', ')}` : ''].filter(Boolean).join('; ');
+      await log(conn, { entity: 'ITEM', entityId: item.id, docNo: item.code, action: 'Makes changed', detail: `${item.name}: ${say}`, user: req.user });
+    }
+    return now;
+  });
+  res.json({ id: item.id, makes: out.map((m) => m.name), makeList: out });
+}));
+
 module.exports = router;

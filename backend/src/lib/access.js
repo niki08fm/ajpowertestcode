@@ -106,8 +106,10 @@ const WRITES = [
   // the supplier's invoice number, added to a goods receipt when the invoice comes after the goods
   [/^\/grns\/\d+\/invoice$/, [ROLES.STORE, ROLES.SITE, ROLES.PM, ROLES.PROCUREMENT, ROLES.ACCOUNTS]],
   // a new item: Planning adds one too, when a BOQ needs what the
-  // master lacks. Changing an existing item stays with the store.
+  // master lacks. Changing an existing item stays with the store, except
+  // its makes, which Planning keeps too.
   [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],
+  [/^\/items\/\d+\/makes$/, [ROLES.STORE, ROLES.PLANNING]],
   [/^\/(grns|store|items)(\/|$)/, [ROLES.STORE]],
   // damage and missing: Procurement checks, Management approves; the rest of the warehouse is the store's
   [/^\/storeops\/losses\/\d+\/check$/, [ROLES.PROCUREMENT]],

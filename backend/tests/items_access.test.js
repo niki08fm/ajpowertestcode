@@ -91,3 +91,78 @@ describe('item master: who adds', () => {
     assert.equal(s.status, 200);
   });
 });
+
+describe('item master: makes', () => {
+  const T = {}; const S = {};
+  const makesOf = async (id) => (await call(`/items/${id}`, { token: T.planning })).body.makes;
+
+  test('an item to change', async (t) => {
+    if (!live) return t.skip('no database');
+    T.planning = await login('planning@ajpower.test');
+    T.store = await login('store@ajpower.test');
+    T.site = await login('site1@ajpower.test');
+    const cat = (await call('/masters/categories', { token: T.planning })).body[0].id;
+    const uom = (await call('/masters/uoms', { token: T.planning })).body[0].id;
+    const r = await call('/items', { method: 'POST', token: T.planning, body: { name: `ACCESS TEST ITEM M ${Date.now()}`, categoryId: cat, uomId: uom, makes: [] } });
+    assert.equal(r.status, 201);
+    S.id = r.body.id;
+    assert.deepEqual(await makesOf(S.id), ['GENERAL']);
+  });
+
+  test('Planning adds makes to an item, and a new make name is created once', async (t) => {
+    if (!live) return t.skip('no database');
+    const name = `Testmake ${Date.now()}`;
+    const r = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: ['GENERAL', name] } });
+    assert.equal(r.status, 200);
+    assert.deepEqual((await makesOf(S.id)).sort(), ['GENERAL', name].sort());
+    assert.deepEqual(r.body.makes.sort(), ['GENERAL', name].sort(), 'the reply carries the new list');
+    // typed again in other letters, it is the same make, not a second one
+    const again = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: [name.toUpperCase()] } });
+    assert.equal(again.status, 200);
+    const [[n]] = await pool.query(`SELECT COUNT(*) AS n FROM makes WHERE name = ?`, [name]);
+    assert.equal(Number(n.n), 1);
+    assert.deepEqual(await makesOf(S.id), [name], 'GENERAL taken off, the make kept in its first spelling');
+    S.make = name;
+  });
+
+  test('the trail says what was added and what was taken off', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[row]] = await pool.query(
+      `SELECT action, detail FROM audit_log WHERE entity = 'ITEM' AND entity_id = ? ORDER BY id DESC LIMIT 1`, [S.id]);
+    assert.equal(row.action, 'Makes changed');
+    assert.match(row.detail, /removed GENERAL/);
+  });
+
+  test('a make written with other spaces or dots is the make already there', async (t) => {
+    if (!live) return t.skip('no database');
+    const base = `Spaced Make ${Date.now()}`;
+    await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: [S.make, base] } });
+    const r = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: [S.make, base.replace(/ /g, '').toLowerCase() + '.'] } });
+    assert.equal(r.status, 200);
+    assert.ok(r.body.makes.includes(base), 'kept in its first spelling');
+    const [[n]] = await pool.query(`SELECT COUNT(*) AS n FROM makes WHERE REGEXP_REPLACE(LOWER(name), '[^a-z0-9]', '') = ?`, [base.replace(/ /g, '').toLowerCase()]);
+    assert.equal(Number(n.n), 1, 'no second make');
+    await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: [S.make, 'GENERAL'] } });
+  });
+
+  test('taking every make off leaves the item GENERAL', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.planning, body: { makes: [] } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await makesOf(S.id), ['GENERAL']);
+  });
+
+  test('the store changes makes too; a site login does not', async (t) => {
+    if (!live) return t.skip('no database');
+    const s = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.store, body: { makes: [S.make] } });
+    assert.equal(s.status, 200);
+    const x = await call(`/items/${S.id}/makes`, { method: 'PUT', token: T.site, body: { makes: ['GENERAL'] } });
+    assert.equal(x.status, 403);
+  });
+
+  test('no such item is a 404', async (t) => {
+    if (!live) return t.skip('no database');
+    const r = await call('/items/999999999/makes', { method: 'PUT', token: T.planning, body: { makes: ['GENERAL'] } });
+    assert.equal(r.status, 404);
+  });
+});
