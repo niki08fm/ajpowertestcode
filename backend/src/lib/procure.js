@@ -137,7 +137,7 @@ async function cartEntry(conn, { branchId, indentId, srLineId, itemId, makeId, q
 async function srLines(conn, requestIds) {
   if (!requestIds.length) return [];
   const rows = await many(
-    `SELECT l.id, l.request_id, l.item_id, it.code, it.name, u.code AS uom, l.qty, r.status, r.branch_id,
+    `SELECT l.id, l.request_id, l.item_id, l.make_id, mk.name AS make, it.code, it.name, u.code AS uom, l.qty, r.status, r.branch_id,
             COALESCE((SELECT SUM(c.qty) FROM v_procure_cart c WHERE c.sr_line_id = l.id), 0) AS cart,
             COALESCE((SELECT SUM(x.qty) FROM po_line_store_requests x JOIN purchase_order_lines pol ON pol.id = x.po_line_id
                         JOIN purchase_orders po ON po.id = pol.po_id WHERE x.sr_line_id = l.id AND po.status IN ('SUBMITTED','APPROVED')), 0) AS ordered,
@@ -146,11 +146,11 @@ async function srLines(conn, requestIds) {
                         JOIN purchase_orders po ON po.id = pol.po_id JOIN v_po_line_status ls ON ls.po_line_id = pol.id
                        WHERE x.sr_line_id = l.id AND po.status = 'APPROVED'), 0) AS received
        FROM store_request_lines l JOIN store_requests r ON r.id = l.request_id
-       JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id
+       JOIN items it ON it.id = l.item_id JOIN uoms u ON u.id = it.uom_id LEFT JOIN makes mk ON mk.id = l.make_id
       WHERE l.request_id IN (?) ORDER BY l.id`, [requestIds], conn);
   return rows.map((l) => {
     const qty = N(l.qty); const cart = N(l.cart); const ordered = N(l.ordered); const rcv = r3(Math.min(N(l.received), ordered));
-    return { lineId: l.id, requestId: l.request_id, itemId: l.item_id, code: l.code, name: l.name, uom: l.uom, qty, cart,
+    return { lineId: l.id, requestId: l.request_id, itemId: l.item_id, makeId: l.make_id || null, make: l.make || null, code: l.code, name: l.name, uom: l.uom, qty, cart,
       ord: r3(Math.max(0, ordered - rcv)), rcv, left: l.status === 'OPEN' ? Math.max(0, r3(qty - cart - ordered)) : 0, branchId: l.branch_id };
   });
 }

@@ -74,7 +74,7 @@ export default function Decide() {
             <div className="pc-r pc-hd" aria-hidden="true"><span>Item</span><span>Asked</span><span>In store now</span><span>Where it is</span></div>
             {x.lines.map((l) => (
               <div key={l.lineId} className="pc-r">
-                <span className="fp-i"><Avatar code={l.code} size={34} /><span><b>{l.name}</b><small>{`${l.code} · ${l.uom}`}</small></span></span>
+                <span className="fp-i"><Avatar code={l.code} size={34} /><span><b>{l.name}</b><small>{`${l.code} · `}<b className="pc-mk">{l.make || 'Make not given'}</b>{` · ${l.uom}`}</small></span></span>
                 <span data-l="Asked" className="fp-send">{num(l.qty)}</span>
                 <span data-l="In store now">{`${num(l.on)}${l.free > 0.0005 && l.free < l.on ? ` · ${num(l.free)} free` : ''}`}</span>
                 <span data-l="Where it is" className="pc-sug">{l.rcv > 0.0005 ? <span className="sg sg-ok">{`${num(l.rcv)} received`}</span> : null}{l.ord > 0.0005 ? <span className="sg sg-by">{`${num(l.ord)} ordered`}</span> : null}{l.cart > 0.0005 ? <span className="sg sg-ct">{`${num(l.cart)} in the cart`}</span> : null}{l.left > 0.0005 ? <span className="sg sg-td">{`${num(l.left)} to decide`}</span> : null}</span>

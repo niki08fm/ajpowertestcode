@@ -329,7 +329,7 @@ router.post('/store-requests/:id/cart', validate(z.object({ qtys: z.record(z.coe
     for (const l of ls) {
       const v = req.body.qtys && req.body.qtys[l.lineId] != null ? N(req.body.qtys[l.lineId]) : l.left;
       if (v > l.left + 0.0005) throw conflict(`${l.name}: only ${fmtQ(l.left)} ${l.uom} is still to decide`);
-      if (v > 0.0005) { await P.cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, qty: v, reason: 'DECIDED', user: req.user }); n += 1; }
+      if (v > 0.0005) { await P.cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, makeId: l.makeId, qty: v, reason: 'DECIDED', user: req.user }); n += 1; }
     }
     if (!n) throw badRequest(`Nothing left to add from ${r.doc_no}`);
     await log(conn, { entity: 'SRQ', entityId: r.id, docNo: r.doc_no, action: 'Added to the cart', user: req.user });
@@ -346,7 +346,7 @@ router.post('/store-requests/:id/close', validate(z.object({ note: z.string().tr
     if (r.status !== 'OPEN') throw conflict(`${r.doc_no} is already closed`);
     const ls = await P.srLines(conn, [r.id]);
     if (ls.some((l) => l.ord + l.rcv > 0.0005)) throw conflict('Part of it is on an order already. It closes itself when that arrives.');
-    for (const l of ls) if (l.cart > 0.0005) await P.cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, qty: -l.cart, reason: 'CLOSED', user: req.user });
+    for (const l of ls) if (l.cart > 0.0005) await P.cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, makeId: l.makeId, qty: -l.cart, reason: 'CLOSED', user: req.user });
     await run(`UPDATE store_requests SET status = 'CLOSED', close_note = ? WHERE id = ?`, [req.body.note, r.id], conn);
     await log(conn, { entity: 'SRQ', entityId: r.id, docNo: r.doc_no, action: 'Closed by Procurement', detail: req.body.note, user: req.user });
   });
@@ -399,7 +399,7 @@ router.put('/cart/part', validate(z.object({
     const l = (await P.srLines(conn, [r.id])).find((x) => x.lineId === b.srLineId);
     const max = r3(l.cart + l.left);
     if (b.qty > max + 0.0005) throw conflict(`At most ${fmtQ(max)} ${l.uom} can be bought for ${r.doc_no}`);
-    await P.cartEntry(conn, { branchId: r.branch_id, srLineId: b.srLineId, itemId: l.itemId, qty: r3(b.qty - l.cart), reason: 'SET', user: req.user });
+    await P.cartEntry(conn, { branchId: r.branch_id, srLineId: b.srLineId, itemId: l.itemId, makeId: l.makeId, qty: r3(b.qty - l.cart), reason: 'SET', user: req.user });
     return `${r.doc_no}: ${b.qty > 0.0005 ? 'cart quantity changed.' : 'taken out of the cart. It is back with you to decide.'}`;
   });
   res.json({ ok: true, message });

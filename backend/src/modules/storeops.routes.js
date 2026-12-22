@@ -707,7 +707,7 @@ router.get('/requests', validate(storeQuery, 'query'), wrap(async (req, res) => 
       const ls = lines.filter((l) => l.requestId === r.id);
       return { id: r.id, docNo: r.doc_no, date: iso(r.raised_on), need: iso(r.needed_by), forWhom: r.for_whom, note: r.note,
         status: r.status, closeNote: r.close_note, by: r.raised_by_name, st: srState(r, ls),
-        lines: ls.map((l) => ({ itemId: l.itemId, code: l.code, name: l.name, uom: l.uom, qty: l.qty, cart: l.cart, ord: l.ord, rcv: l.rcv })) };
+        lines: ls.map((l) => ({ itemId: l.itemId, makeId: l.makeId, make: l.make, code: l.code, name: l.name, uom: l.uom, qty: l.qty, cart: l.cart, ord: l.ord, rcv: l.rcv })) };
     }),
   });
 }));
@@ -717,16 +717,22 @@ router.post('/requests', validate(z.object({
   forWhom: z.string().trim().min(2, 'Say what it is for').max(200),
   neededBy: DAY.nullish(),
   note: z.string().trim().max(400).optional(),
-  lines: z.array(z.object({ itemId: z.coerce.number().int().positive(), qty: z.coerce.number().positive() })).min(1).max(100),
+  lines: z.array(z.object({ itemId: z.coerce.number().int().positive(), makeId: z.coerce.number().int().positive().nullish(), qty: z.coerce.number().positive() })).min(1).max(100),
 })), wrap(async (req, res) => {
   const store = await storeOf(req);
   const b = req.body;
   const out = await tx(async (conn) => {
+    // every line goes with a make: the one picked, or the item's only make
+    for (const l of b.lines) {
+      const it = await one(`SELECT id, code, name FROM items WHERE id = ?`, [l.itemId], conn);
+      if (!it) throw notFound('No such item');
+      l.makeId = (await makeFor(conn, it, l.makeId)).id;
+    }
     const docNo = await nextDocNo(conn, 'IND', today());
     const r = await run(
       `INSERT INTO store_requests (doc_no, branch_id, store_id, for_whom, needed_by, note, raised_by, raised_on)
        VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`, [docNo, store.branch_id, store.id, b.forWhom, b.neededBy || null, b.note || null, req.user?.id || null], conn);
-    for (const l of b.lines) await run(`INSERT INTO store_request_lines (request_id, item_id, qty) VALUES (?, ?, ?)`, [r.insertId, l.itemId, r3(l.qty)], conn);
+    for (const l of b.lines) await run(`INSERT INTO store_request_lines (request_id, item_id, make_id, qty) VALUES (?, ?, ?, ?)`, [r.insertId, l.itemId, l.makeId, r3(l.qty)], conn);
     await log(conn, { entity: 'SRQ', entityId: r.insertId, docNo, action: 'Asked of Procurement', detail: `${b.lines.length} item(s) · ${b.forWhom}`, user: req.user });
     return { id: r.insertId, docNo };
   });
@@ -739,14 +745,50 @@ router.post('/requests', validate(z.object({
  * store; every change is in the audit log. */
 async function cartLines(store) {
   const rows = await many(
-    `SELECT c.item_id, c.qty, c.note, c.updated_at, u.name AS by_name, it.code, it.name, um.code AS uom
+    `SELECT c.item_id, c.make_id, mk.name AS make, c.qty, c.note, c.updated_at, u.name AS by_name, it.code, it.name, um.code AS uom
        FROM store_request_cart c JOIN items it ON it.id = c.item_id JOIN uoms um ON um.id = it.uom_id
-       LEFT JOIN users u ON u.id = c.updated_by
-      WHERE c.store_id = ? ORDER BY it.name`, [store.id]);
+       LEFT JOIN makes mk ON mk.id = c.make_id LEFT JOIN users u ON u.id = c.updated_by
+      WHERE c.store_id = ? ORDER BY c.make_id IS NULL DESC, it.name, mk.name`, [store.id]);
   const stock = new Map((await stockRows(store)).map((x) => [x.itemId, x]));
+  const choices = await makesOfItems(null, [...new Set(rows.map((r) => r.item_id))]);
   return rows.map((r) => { const s = stock.get(r.item_id) || {};
-    return { itemId: r.item_id, code: r.code, name: r.name, uom: r.uom, qty: N(r.qty), note: r.note || '', by: r.by_name, at: r.updated_at,
+    return { itemId: r.item_id, makeId: r.make_id || null, make: r.make || null, makes: choices.get(r.item_id),
+      code: r.code, name: r.name, uom: r.uom, qty: N(r.qty), note: r.note || '', by: r.by_name, at: r.updated_at,
       free: s.free || 0, need: s.need || 0, order: s.order || 0 }; });
+}
+
+/**
+ * The makes each item comes in, [{ id, name }] by item id. An item with no
+ * make in the master is GENERAL, so every item has at least one.
+ */
+async function makesOfItems(conn, itemIds) {
+  const out = new Map();
+  if (!itemIds.length) return out;
+  const rows = await many(
+    `SELECT im.item_id, mk.id, mk.name FROM item_makes im JOIN makes mk ON mk.id = im.make_id
+      WHERE im.item_id IN (?) ORDER BY mk.name`, [itemIds], conn);
+  let general = null;
+  for (const id of itemIds) {
+    const ms = rows.filter((r) => r.item_id === id).map((r) => ({ id: r.id, name: r.name }));
+    if (!ms.length) {
+      general = general || await one(`SELECT id, name FROM makes WHERE name = 'GENERAL'`, [], conn);
+      if (general) ms.push({ id: general.id, name: general.name });
+    }
+    out.set(id, ms);
+  }
+  return out;
+}
+
+/** The make a store indent line goes with: the one picked, or the item's only make. More than one and none picked is refused. */
+async function makeFor(conn, it, makeId) {
+  const ms = (await makesOfItems(conn, [it.id])).get(it.id);
+  if (makeId) {
+    const m = ms.find((x) => x.id === makeId);
+    if (!m) throw badRequest(`${it.code} does not come in that make. Pick one of: ${ms.map((x) => x.name).join(', ')}`);
+    return m;
+  }
+  if (ms.length === 1) return ms[0];
+  throw badRequest(`Pick a make for ${it.code} ${it.name}: ${ms.map((x) => x.name).join(', ')}`, { itemId: it.id, makes: ms });
 }
 
 router.get('/request-cart', validate(storeQuery, 'query'), wrap(async (req, res) => {
@@ -754,39 +796,59 @@ router.get('/request-cart', validate(storeQuery, 'query'), wrap(async (req, res)
   res.json({ store, lines: await cartLines(store) });
 }));
 
-/** Set how much of an item is in the cart (adds the line if it is not there). */
+/**
+ * Set how much of an item, in a make, is in the cart (adds the line if it
+ * is not there). `was` names the make of a line being moved to another
+ * make (0: a line with no make yet); its quantity joins that make's line.
+ */
 router.put('/request-cart/:itemId', validate(z.object({
   storeId: z.coerce.number().int().positive(),
   qty: z.coerce.number().positive('Type a quantity more than 0').max(1e9),
+  makeId: z.coerce.number().int().positive().nullish(),
+  was: z.coerce.number().int().min(0).nullish(),
   note: z.string().trim().max(400).optional(),
 })), wrap(async (req, res) => {
   const store = await storeOf(req);
+  const b = req.body;
   const it = await one(`SELECT id, code, name FROM items WHERE id = ?`, [req.params.itemId]);
   if (!it) throw notFound('No such item');
   await tx(async (conn) => {
-    const had = await one(`SELECT qty FROM store_request_cart WHERE store_id = ? AND item_id = ? FOR UPDATE`, [store.id, it.id], conn);
-    await run(`INSERT INTO store_request_cart (store_id, item_id, qty, note, updated_by) VALUES (?, ?, ?, ?, ?)
-               ON DUPLICATE KEY UPDATE qty = VALUES(qty), note = COALESCE(VALUES(note), note), updated_by = VALUES(updated_by)`,
-      [store.id, it.id, r3(req.body.qty), req.body.note ?? null, req.user?.id || null], conn);
-    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code, action: had ? 'Cart changed' : 'Added to the cart',
-      detail: `${it.code} ${it.name}: ${had ? `${N(had.qty)} to ` : ''}${r3(req.body.qty)}`, user: req.user });
+    const mk = await makeFor(conn, it, b.makeId);
+    const lineOf = (makeId) => one(`SELECT id, qty FROM store_request_cart WHERE store_id = ? AND item_id = ? AND make_id ${makeId ? '= ?' : 'IS NULL'} FOR UPDATE`,
+      makeId ? [store.id, it.id, makeId] : [store.id, it.id], conn);
+    const moving = b.was != null && b.was !== mk.id;
+    const from = moving ? await lineOf(b.was) : null;
+    if (moving && !from) throw notFound('That line is not in the cart');
+    const had = await lineOf(mk.id);
+    const qty = r3(moving ? b.qty + N(had?.qty) : b.qty);
+    if (from) await run(`DELETE FROM store_request_cart WHERE id = ?`, [from.id], conn);
+    if (had) await run(`UPDATE store_request_cart SET qty = ?, note = COALESCE(?, note), updated_by = ? WHERE id = ?`, [qty, b.note ?? null, req.user?.id || null, had.id], conn);
+    else await run(`INSERT INTO store_request_cart (store_id, item_id, make_id, qty, note, updated_by) VALUES (?, ?, ?, ?, ?, ?)`,
+      [store.id, it.id, mk.id, qty, b.note ?? null, req.user?.id || null], conn);
+    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code,
+      action: moving ? 'Make picked' : had ? 'Cart changed' : 'Added to the cart',
+      detail: `${it.code} ${it.name} (${mk.name}): ${had && !moving ? `${N(had.qty)} to ` : ''}${qty}`, user: req.user });
   });
   res.json({ lines: await cartLines(store) });
 }));
 
-router.delete('/request-cart/:itemId', validate(storeQuery, 'query'), wrap(async (req, res) => {
+/** Take a line out of the cart: the item in that make (no makeId: the line with no make yet). */
+router.delete('/request-cart/:itemId', validate(storeQuery.extend({ makeId: z.coerce.number().int().min(0).optional() }), 'query'), wrap(async (req, res) => {
   const store = await storeOf(req);
+  const makeId = req.query.makeId || null;
   await tx(async (conn) => {
-    const had = await one(`SELECT c.qty, it.code, it.name FROM store_request_cart c JOIN items it ON it.id = c.item_id
-                            WHERE c.store_id = ? AND c.item_id = ? FOR UPDATE`, [store.id, req.params.itemId], conn);
-    if (!had) throw notFound('That item is not in the cart');
-    await run(`DELETE FROM store_request_cart WHERE store_id = ? AND item_id = ?`, [store.id, req.params.itemId], conn);
-    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code, action: 'Removed from the cart', detail: `${had.code} ${had.name}: ${N(had.qty)}`, user: req.user });
+    const ls = await many(`SELECT c.id, c.make_id, c.qty, it.code, it.name, mk.name AS make FROM store_request_cart c JOIN items it ON it.id = c.item_id
+                            LEFT JOIN makes mk ON mk.id = c.make_id WHERE c.store_id = ? AND c.item_id = ? FOR UPDATE`, [store.id, req.params.itemId], conn);
+    // no make named: the line with no make yet, or the item's only line
+    const had = makeId ? ls.find((l) => l.make_id === makeId) : ls.find((l) => !l.make_id) || (ls.length === 1 ? ls[0] : null);
+    if (!had) throw notFound(ls.length > 1 ? 'Say which make to take out' : 'That item is not in the cart');
+    await run(`DELETE FROM store_request_cart WHERE id = ?`, [had.id], conn);
+    await log(conn, { entity: 'SRC', entityId: store.id, docNo: store.code, action: 'Removed from the cart', detail: `${had.code} ${had.name}${had.make ? ` (${had.make})` : ''}: ${N(had.qty)}`, user: req.user });
   });
   res.json({ lines: await cartLines(store) });
 }));
 
-/** Send the cart: it becomes one store request to Procurement and the cart is emptied. */
+/** Send the cart: it becomes one store request to Procurement and the cart is emptied. Every line needs its make first. */
 router.post('/request-cart/send', validate(z.object({
   storeId: z.coerce.number().int().positive(),
   forWhom: z.string().trim().min(2, 'Say what it is for').max(200),
@@ -796,14 +858,17 @@ router.post('/request-cart/send', validate(z.object({
   const store = await storeOf(req);
   const b = req.body;
   const out = await tx(async (conn) => {
-    const lines = await many(`SELECT item_id, qty FROM store_request_cart WHERE store_id = ? FOR UPDATE`, [store.id], conn);
+    const lines = await many(`SELECT c.item_id, c.make_id, c.qty, it.code FROM store_request_cart c JOIN items it ON it.id = c.item_id
+                               WHERE c.store_id = ? FOR UPDATE`, [store.id], conn);
     if (!lines.length) throw badRequest('The cart is empty. Add what the store needs first.');
     if (lines.length > 100) throw badRequest('A request takes up to 100 items. Send part of the cart first.');
+    const open = lines.filter((l) => !l.make_id);
+    if (open.length) throw badRequest(`Pick a make for ${open.map((l) => l.code).join(', ')} before placing the indent`, { itemIds: open.map((l) => l.item_id) });
     const docNo = await nextDocNo(conn, 'IND', today());
     const r = await run(
       `INSERT INTO store_requests (doc_no, branch_id, store_id, for_whom, needed_by, note, raised_by, raised_on)
        VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`, [docNo, store.branch_id, store.id, b.forWhom, b.neededBy || null, b.note || null, req.user?.id || null], conn);
-    for (const l of lines) await run(`INSERT INTO store_request_lines (request_id, item_id, qty) VALUES (?, ?, ?)`, [r.insertId, l.item_id, r3(l.qty)], conn);
+    for (const l of lines) await run(`INSERT INTO store_request_lines (request_id, item_id, make_id, qty) VALUES (?, ?, ?, ?)`, [r.insertId, l.item_id, l.make_id, r3(l.qty)], conn);
     await run(`DELETE FROM store_request_cart WHERE store_id = ?`, [store.id], conn);
     await log(conn, { entity: 'SRQ', entityId: r.insertId, docNo, action: 'Asked of Procurement', detail: `${lines.length} item(s) from the cart · ${b.forWhom}`, user: req.user });
     return { id: r.insertId, docNo, lines: lines.length };
@@ -819,7 +884,7 @@ router.post('/requests/:id/withdraw', validate(z.object({ note: z.string().trim(
   if (ls.some((l) => l.ord + l.rcv > 0.0005)) throw conflict('Part of it is on an order already. It closes itself when that arrives.');
   await tx(async (conn) => {
     for (const l of ls) {
-      if (l.cart > 0.0005) await cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, qty: -l.cart, reason: 'CLOSED', user: req.user });
+      if (l.cart > 0.0005) await cartEntry(conn, { branchId: r.branch_id, srLineId: l.lineId, itemId: l.itemId, makeId: l.makeId, qty: -l.cart, reason: 'CLOSED', user: req.user });
     }
     await run(`UPDATE store_requests SET status = 'CLOSED', close_note = ? WHERE id = ?`, [req.body.note || 'Withdrawn by the store', r.id], conn);
     await log(conn, { entity: 'SRQ', entityId: r.id, docNo: r.doc_no, action: 'Withdrawn', detail: req.body.note, user: req.user });

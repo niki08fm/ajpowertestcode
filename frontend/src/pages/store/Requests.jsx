@@ -113,6 +113,7 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
   const [f, setF] = useState({ forWhom: '', need: addDays(10), note: '' });
   const [noteOn, setNoteOn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(null);
   const cartRef = useRef(null);
   const looking = find.trim().length >= 2;
   const found = useApi(looking ? `/items/search?q=${encodeURIComponent(find.trim())}` : null, [find]);
@@ -120,19 +121,39 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
   useEffect(() => { onCount(lines.length); }, [lines.length, onCount]);
   const rows = st.data?.rows || [];
   const rowOf = (id) => rows.find((x) => x.itemId === Number(id));
-  const inCart = new Map(lines.map((l) => [l.itemId, l]));
+  // an item can be in the cart in more than one make: its lines, by item
+  const inCart = new Map();
+  for (const l of lines) inCart.set(l.itemId, [...(inCart.get(l.itemId) || []), l]);
+  const keyOf = (l) => `${l.itemId}:${l.makeId || 0}`;
+  const noMake = lines.filter((l) => !l.makeId);
 
   const call = async (fn) => {
     setSaving((k) => k + 1);
     try { const out = await fn(); if (out?.lines) setLines(out.lines); return out; } catch (e) { toast(e.message, 'bad'); onChange(); return null; } finally { setSaving((k) => k - 1); }
   };
-  const put = (itemId, qty) => call(() => api.put(`/storeops/request-cart/${itemId}`, { storeId, qty }));
-  const add = async (itemId) => {
-    if (inCart.has(Number(itemId))) { setFresh(Number(itemId)); return; }
-    const out = await put(itemId, suggest(rowOf(itemId)));
-    if (out) setFresh(Number(itemId));
+  const put = (itemId, qty, makeId, was) => call(() => api.put(`/storeops/request-cart/${itemId}`, { storeId, qty, makeId: makeId || undefined, ...(was != null ? { was } : {}) }));
+  /** Add an item: its only make goes in at once; with more than one, the store is asked which. */
+  const add = async (itemId, x) => {
+    const id = Number(itemId);
+    setSaving((k) => k + 1);
+    try {
+      const out = await api.put(`/storeops/request-cart/${id}`, { storeId, qty: suggest(rowOf(id)) });
+      setLines(out.lines);
+      const l = out.lines.find((y) => y.itemId === id);
+      if (l) setFresh(keyOf(l));
+    } catch (e) {
+      if (e.detail?.makes) setAsk({ itemId: id, name: x?.name || rowOf(id)?.name || '', code: x?.code || rowOf(id)?.code || '', uom: x?.uom || rowOf(id)?.uom || '',
+        makes: e.detail.makes, qty: suggest(rowOf(id)), taken: (inCart.get(id) || []).map((y) => y.makeId) });
+      else toast(e.message, 'bad');
+    } finally { setSaving((k) => k - 1); }
   };
-  const remove = (l) => call(() => api.del(`/storeops/request-cart/${l.itemId}?storeId=${storeId}`));
+  const addMake = async (a, makeId, qty) => {
+    const out = await put(a.itemId, qty, makeId);
+    if (out) { setAsk(null); setFresh(`${a.itemId}:${makeId}`); }
+  };
+  const remove = (l) => call(() => api.del(`/storeops/request-cart/${l.itemId}?storeId=${storeId}&makeId=${l.makeId || 0}`));
+  const another = (itemId) => { const ls = inCart.get(itemId) || []; const l = ls[0];
+    if (l?.makes) setAsk({ itemId, name: l.name, code: l.code, uom: l.uom, makes: l.makes, qty: suggest(rowOf(itemId)), taken: ls.map((y) => y.makeId) }); };
 
   // an item sent here from Stock or Home (?item=) goes straight into the cart
   const took = useRef(false);
@@ -150,7 +171,7 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
     try {
       const out = await api.post('/storeops/request-cart/send', { storeId, forWhom: f.forWhom.trim(), neededBy: f.need || null, note: f.note.trim() || undefined });
       onSent({ ...out, forWhom: f.forWhom.trim(), need: f.need });
-    } catch (e) { toast(e.message, 'bad'); onChange(); } finally { setBusy(false); }
+    } catch (e) { toast(e.message, 'bad'); if (!e.detail?.itemIds) onChange(); } finally { setBusy(false); }
   };
 
   // the shelf of items to pick from: a filter, a category, words, and an order
@@ -188,13 +209,13 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
         <div className="shop-h">{SHELVES.find(([k]) => k === shelf)[3]}{` · ${plural(items.length, 'item')}`}{cat !== 'All' ? ` in ${cat}` : ''}{words.length ? ` matching “${find.trim()}”` : ''}</div>
         {!st.data ? <Loading what="the items" /> : shown.length ? (
           <div className="shop-grid">
-            {shown.map((x) => <ItemCard key={x.itemId} x={x} line={inCart.get(x.itemId)} onAdd={() => add(x.itemId)} onQty={(q) => put(x.itemId, q)} onRemove={() => remove(inCart.get(x.itemId))} />)}
+            {shown.map((x) => <ItemCard key={x.itemId} x={x} lines={inCart.get(x.itemId)} onAdd={() => add(x.itemId, x)} onAnother={() => another(x.itemId)} onQty={(l, q) => put(l.itemId, q, l.makeId)} onRemove={remove} />)}
           </div>
         ) : <div className="empty"><b>{shelf === 'short' && !words.length ? 'Nothing is short' : 'No item here'}</b>{words.length || cat !== 'All' ? 'Try another filter, or clear the search and category.' : 'Pick another filter, or search for any item.'}</div>}
         {items.length > shown.length ? <div style={{ textAlign: 'center' }}><Btn onClick={() => setMore(true)}>{`Show all ${items.length}`}</Btn></div> : null}
         {master.length ? (<>
           <div className="shop-h shop-sep">{`From the item master · not held by the store · ${plural(master.length, 'item')}`}</div>
-          <div className="shop-grid">{master.map((x) => <ItemCard key={x.itemId} x={x} line={inCart.get(x.itemId)} onAdd={() => add(x.itemId)} onQty={(q) => put(x.itemId, q)} onRemove={() => remove(inCart.get(x.itemId))} />)}</div>
+          <div className="shop-grid">{master.map((x) => <ItemCard key={x.itemId} x={x} lines={inCart.get(x.itemId)} onAdd={() => add(x.itemId, x)} onAnother={() => another(x.itemId)} onQty={(l, q) => put(l.itemId, q, l.makeId)} onRemove={remove} />)}</div>
         </>) : null}
       </section>
 
@@ -203,10 +224,12 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
           <div><b>Your indent</b><small className={saving ? 'on' : ''}>{saving ? 'Saving…' : last ? `Saved · last change by ${last.by || 'the store'}` : 'Shared by the store team'}</small></div></div>
         {lines.length ? (
           <div className="sc-lines">{lines.map((l) => (
-            <div key={l.itemId} className={`sc-line ${fresh === l.itemId ? 'hl' : ''}`}>
+            <div key={keyOf(l)} className={`sc-line ${fresh === keyOf(l) ? 'hl' : ''} ${l.makeId ? '' : 'nomake'}`}>
               <Avatar code={l.code} size={34} />
-              <span className="t"><b title={l.name}>{l.name}</b><small>{`${l.code} · ${num(Math.max(0, l.free))} free`}</small></span>
-              <Qty qty={l.qty} uom={l.uom} name={l.name} onQty={(q) => put(l.itemId, q)} onRemove={() => remove(l)} />
+              <span className="t"><b title={l.name}>{l.name}</b>
+                <MakePick l={l} taken={(inCart.get(l.itemId) || []).map((y) => y.makeId)} onPick={(m) => put(l.itemId, l.qty, m, l.makeId || 0)} />
+                <small>{`${l.code} · ${num(Math.max(0, l.free))} free`}</small></span>
+              <Qty qty={l.qty} uom={l.uom} name={l.name} disabled={!l.makeId} onQty={(q) => put(l.itemId, q, l.makeId)} onRemove={() => remove(l)} />
             </div>))}
           </div>
         ) : <div className="sc-empty"><Icon name="cart" size={30} /><b>Your cart is empty</b><span>Add items from the left. What is running short is shown first.</span></div>}
@@ -218,12 +241,14 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
             <Field label="Needed by"><Inp type="date" value={f.need} onChange={(v) => setF({ ...f, need: v })} /></Field>
             {noteOn ? <Field label="Note · optional"><Area value={f.note} onChange={(v) => setF({ ...f, note: v })} /></Field>
               : <button type="button" className="sc-link" onClick={() => setNoteOn(true)}>+ Add a note for Procurement</button>}
-            <button type="button" className="sc-go" disabled={busy || saving > 0} onClick={send}><Icon name="send" size={17} />{busy ? 'Placing…' : `Place indent · ${plural(lines.length, 'item')}`}</button>
+            {noMake.length ? <div className="sc-warn"><Icon name="alert" size={15} />{`Pick a make for ${plural(noMake.length, 'line')} to place the indent`}</div> : null}
+            <button type="button" className="sc-go" disabled={busy || saving > 0 || noMake.length > 0} onClick={send}><Icon name="send" size={17} />{busy ? 'Placing…' : `Place indent · ${plural(lines.length, 'item')}`}</button>
             <small className="sc-fine">Goes to Procurement as one indent. The cart empties when it is placed.</small>
           </div>
         ) : null}
       </aside>
 
+      {ask ? <WhichMake a={ask} onClose={() => setAsk(null)} onPick={(m, q) => addMake(ask, m, q)} /> : null}
       {lines.length ? (
         <button type="button" className="shop-float" onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth' })}>
           <span className="sc-ic"><Icon name="cart" size={18} /><i>{lines.length}</i></span><span>{`${plural(lines.length, 'item')} · ${num(total)} in all`}</span><b>View cart →</b>
@@ -233,29 +258,76 @@ function RequestCart({ data, addItem, onAdded, onChange, onSent, onCount }) {
   );
 }
 
-/** One item on the shelf, as a card: what it is, the stock beside it, and Add (or − qty + once it is in the cart). */
-function ItemCard({ x, line, onAdd, onQty, onRemove }) {
+/**
+ * One item on the shelf, as a card: what it is, the stock beside it, and
+ * Add (or − qty + once it is in the cart). In the cart in more than one
+ * make, the card says how much of each; the cart changes them.
+ */
+function ItemCard({ x, lines, onAdd, onAnother, onQty, onRemove }) {
   const short = shortOf(x);
   const tone = short > 0.0005 ? 'stopped' : x.need > 0.0005 ? 'done' : 'neutral';
   const label = short > 0.0005 ? `Short by ${num(short)}` : x.need > 0.0005 ? 'Enough' : x.on > 0.0005 ? 'In stock' : 'None in store';
+  const ls = lines || [];
+  const many = (ls[0]?.makes || []).length > 1;
   return (
-    <article className={`icard ${line ? 'in' : ''}`}>
+    <article className={`icard ${ls.length ? 'in' : ''}`}>
       <div className="icard-top"><Avatar code={x.code} cat={x.cat} size={40} /><Tag tone={tone}>{label}</Tag></div>
       <b className="icard-n" title={x.name}>{x.name}</b>
-      <small className="icard-c">{[x.code, x.make].filter(Boolean).join(' · ')}</small>
+      <small className="icard-c">{x.code}</small>
       <dl className="icard-f">
         <div><dt>Free</dt><dd>{num(Math.max(0, x.free || 0))}</dd></div>
         <div><dt>Sites need</dt><dd>{num(x.need || 0)}</dd></div>
         <div><dt>On order</dt><dd>{num(x.order || 0)}</dd></div>
       </dl>
-      <div className="icard-a">{line ? <Qty qty={line.qty} uom={x.uom} name={x.name} onQty={onQty} onRemove={onRemove} wide />
-        : <button type="button" className="icard-add" onClick={onAdd}><Icon name="plus" size={15} />{`Add${short > 0.0005 ? ` ${num(Math.ceil(short))}` : ''}`}<small>{x.uom}</small></button>}</div>
+      <div className="icard-a">{ls.length === 1 ? (<>
+          <Qty qty={ls[0].qty} uom={x.uom} name={x.name} disabled={!ls[0].makeId} onQty={(q) => onQty(ls[0], q)} onRemove={() => onRemove(ls[0])} wide />
+          <div className="icard-mk"><span>{ls[0].make || 'Pick a make in the cart'}</span>{many && ls[0].makeId ? <button type="button" onClick={onAnother}>+ Another make</button> : null}</div>
+        </>) : ls.length > 1 ? (
+          <div className="icard-mk many"><span>{ls.map((l) => `${num(l.qty)} ${l.make || 'no make'}`).join(' · ')}</span>{many ? <button type="button" onClick={onAnother}>+ Another make</button> : null}</div>
+        ) : <button type="button" className="icard-add" onClick={onAdd}><Icon name="plus" size={15} />{`Add${short > 0.0005 ? ` ${num(Math.ceil(short))}` : ''}`}<small>{x.uom}</small></button>}</div>
     </article>
   );
 }
 
+/** The make of a cart line: written out when the item has one make, a choice when it has more, and asked for when none is picked yet. */
+function MakePick({ l, taken, onPick }) {
+  const ms = l.makes || [];
+  if (ms.length <= 1 && l.makeId) return <span className="sc-mk">{l.make}</span>;
+  return (
+    <select className={`sc-mk sel ${l.makeId ? '' : 'need'}`} aria-label={`Make of ${l.name}`} value={l.makeId || ''}
+      onChange={(e) => e.target.value && onPick(Number(e.target.value))}>
+      {l.makeId ? null : <option value="">Pick a make</option>}
+      {ms.map((m) => <option key={m.id} value={m.id} disabled={m.id !== l.makeId && taken.includes(m.id)}>{m.name}</option>)}
+    </select>
+  );
+}
+
+/** Which make? — asked when an item added to the indent comes in more than one. */
+function WhichMake({ a, onClose, onPick }) {
+  const free = a.makes.filter((m) => !a.taken.includes(m.id));
+  const [m, setM] = useState(free.length === 1 ? free[0].id : null);
+  const [q, setQ] = useState(String(a.qty || 1));
+  const ok = m && Number(q) > 0;
+  return (
+    <Modal title="Which make?" sub={`${a.code} · ${a.name}`} onClose={onClose}
+      footer={<><span className="sp" /><Btn onClick={onClose}>Cancel</Btn><Btn kind="pri" disabled={!ok} onClick={() => onPick(m, Number(q))}>Add to indent</Btn></>}>
+      <div className="wm">
+        <div className="wm-list" role="radiogroup" aria-label="Make">
+          {a.makes.map((x) => { const t = a.taken.includes(x.id);
+            return (
+              <button key={x.id} type="button" role="radio" aria-checked={m === x.id ? 'true' : 'false'} disabled={t}
+                className={`wm-opt ${m === x.id ? 'on' : ''}`} onClick={() => setM(x.id)}>
+                <i />{x.name}{t ? <small>in the cart</small> : null}
+              </button>); })}
+        </div>
+        <Field label={`Quantity${a.uom ? ` · ${a.uom}` : ''}`}><Inp num value={q} onChange={(v) => setQ(clean(v))} /></Field>
+      </div>
+    </Modal>
+  );
+}
+
 /** − qty + for a cart line. Saves a moment after the last change; − at the last one takes it out. */
-function Qty({ qty, uom, name, onQty, onRemove, wide }) {
+function Qty({ qty, uom, name, onQty, onRemove, wide, disabled }) {
   const [q, setQ] = useState(String(qty));
   const timer = useRef(null);
   useEffect(() => { setQ(String(qty)); }, [qty]);
@@ -274,10 +346,10 @@ function Qty({ qty, uom, name, onQty, onRemove, wide }) {
   return (
     <span className={`qty ${wide ? 'wide' : ''}`}>
       <span className="stepper sm">
-        <button type="button" aria-label={Number(q) <= 1 ? `Take ${name} out` : `One less ${name}`} onClick={() => step(-1)}>{Number(q) <= 1 ? <Icon name="trash" size={14} /> : '−'}</button>
-        <input inputMode="decimal" value={q} aria-label={`Quantity of ${name}`} onChange={(e) => { const v = clean(e.target.value); setQ(v); save(v, 900); }}
+        <button type="button" aria-label={Number(q) <= 1 ? `Take ${name} out` : `One less ${name}`} onClick={() => (disabled && Number(q) > 1 ? null : step(-1))}>{Number(q) <= 1 ? <Icon name="trash" size={14} /> : '−'}</button>
+        <input inputMode="decimal" value={q} disabled={disabled} aria-label={`Quantity of ${name}`} onChange={(e) => { const v = clean(e.target.value); setQ(v); save(v, 900); }}
           onBlur={() => { if (!(Number(q) > 0)) setQ(String(qty)); else save(q, 0); }} />
-        <button type="button" aria-label={`One more ${name}`} onClick={() => step(1)}>+</button>
+        <button type="button" aria-label={`One more ${name}`} disabled={disabled} onClick={() => step(1)}>+</button>
       </span>{uom ? <small>{uom}</small> : null}
     </span>
   );
@@ -338,10 +410,10 @@ function IndentItems({ x, onClose }) {
   return (
     <Modal wide title={`${x.docNo} · ${plural(x.lines.length, 'item')}`} sub={`${st.label} · for ${x.forWhom} · placed ${D(x.date)}${x.need ? ` · needed by ${D(x.need)}` : ''}`} onClose={onClose}>
       <DataTable minw={640} tools={x.lines.length > 5} filters={['st']} empty="No item matches."
-        rows={x.lines.map((l) => ({ i: l.name, code: `${l.code} · ${l.uom}`, qty: num(l.qty), _s_qty: l.qty,
+        rows={x.lines.map((l, n) => ({ i: l.name, code: `${l.code} · ${l.uom}`, mk: l.make || 'Make not given', qty: num(l.qty), _s_qty: l.qty,
           ord: (l.ord || 0) + (l.rcv || 0) > 0.0005 ? num((l.ord || 0) + (l.rcv || 0)) : '—', rcv: z(l.rcv), rcvTone: (l.rcv || 0) >= l.qty - 0.0005 ? 'good' : '',
-          st: lineSt(l), _key: l.itemId }))}
-        cols={[{ k: 'i', label: 'Item', sub: 'code' }, { k: 'qty', label: 'Asked', al: 'r' }, { k: 'ord', label: 'Ordered', al: 'r' }, { k: 'rcv', label: 'Received', al: 'r' }, { k: 'st', label: 'Where it stands', kind: 'tag' }]} />
+          st: lineSt(l), _key: `${l.itemId}:${l.makeId || 0}:${n}` }))}
+        cols={[{ k: 'i', label: 'Item', sub: 'code' }, { k: 'mk', label: 'Make' }, { k: 'qty', label: 'Asked', al: 'r' }, { k: 'ord', label: 'Ordered', al: 'r' }, { k: 'rcv', label: 'Received', al: 'r' }, { k: 'st', label: 'Where it stands', kind: 'tag' }]} />
     </Modal>
   );
 }

@@ -305,4 +305,62 @@ describe('the central store', () => {
     assert.deepEqual(mine.lines.map((l) => [l.itemId, l.qty]), [[S.cable, 80]]);
     assert.equal((await call(U.store)('/storeops/request-cart/send', { method: 'POST', body: { storeId: S.store, forWhom: 'Again' } })).status, 400, 'an empty cart cannot be sent');
   });
+
+  test('every store indent line goes with a make: asked when the item has more than one', async (t) => {
+    if (!live) return t.skip('no database');
+    const [mA, mB] = await Promise.all(['SR MAKE A', 'SR MAKE B'].map(async (nm) => {
+      await pool.query(`INSERT IGNORE INTO makes (name) VALUES (?)`, [nm]);
+      const [[r]] = await pool.query(`SELECT id FROM makes WHERE name = ?`, [nm]); return r.id;
+    }));
+    await pool.query(`DELETE FROM item_makes WHERE item_id IN (?, ?)`, [S.cable, S.mcb]);
+    await pool.query(`INSERT INTO item_makes (item_id, make_id) VALUES (?, ?), (?, ?)`, [S.cable, mA, S.cable, mB]);
+    const put = (itemId, body) => call(U.store)(`/storeops/request-cart/${itemId}`, { method: 'PUT', body: { storeId: S.store, ...body } });
+    const cart = async () => (await call(U.store)(`/storeops/request-cart?storeId=${S.store}`)).body.lines;
+
+    // two makes, none picked: refused, and told which makes there are
+    const ask = await put(S.cable, { qty: 10 });
+    assert.equal(ask.status, 400);
+    assert.match(ask.body.error.message, /make/i);
+    assert.equal((await put(S.cable, { qty: 10, makeId: 999999 })).status, 400, 'a make the item does not come in is refused');
+    // picked: the same item in two makes is two lines
+    assert.equal((await put(S.cable, { qty: 10, makeId: mA })).status, 200);
+    assert.equal((await put(S.cable, { qty: 5, makeId: mB })).status, 200);
+    // one make (here GENERAL, the item has none): taken without asking
+    const one = await put(S.mcb, { qty: 4 });
+    assert.equal(one.status, 200, JSON.stringify(one.body));
+    let ls = await cart();
+    assert.deepEqual(ls.map((l) => [l.itemId, l.make, l.qty]).sort(), [[S.cable, 'SR MAKE A', 10], [S.cable, 'SR MAKE B', 5], [S.mcb, 'GENERAL', 4]].sort());
+    assert.deepEqual(ls.find((l) => l.makeId === mA).makes.map((m) => m.name).sort(), ['SR MAKE A', 'SR MAKE B'], 'each line carries the makes to choose from');
+
+    // a line from before makes were asked (no make) holds the indent back until one is picked
+    await pool.query(`INSERT INTO store_request_cart (store_id, item_id, make_id, qty) VALUES (?, ?, NULL, 3)`, [S.store, S.cable]);
+    const held = await call(U.store)('/storeops/request-cart/send', { method: 'POST', body: { storeId: S.store, forWhom: 'Makes' } });
+    assert.equal(held.status, 400);
+    assert.match(held.body.error.message, /make/i);
+    // picking its make moves it onto that make's line
+    assert.equal((await put(S.cable, { qty: 3, makeId: mA, was: 0 })).status, 200);
+    ls = await cart();
+    assert.equal(ls.filter((l) => l.itemId === S.cable && !l.makeId).length, 0);
+    assert.equal(ls.find((l) => l.makeId === mA).qty, 13);
+    // a line is removed by item and make
+    assert.equal((await call(U.store)(`/storeops/request-cart/${S.cable}?storeId=${S.store}&makeId=${mB}`, { method: 'DELETE' })).status, 200);
+    assert.deepEqual((await cart()).map((l) => [l.make, l.qty]).sort(), [['GENERAL', 4], ['SR MAKE A', 13]]);
+
+    const sent = await call(U.store)('/storeops/request-cart/send', { method: 'POST', body: { storeId: S.store, forWhom: 'Makes' } });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    const mine = (await call(U.store)(`/storeops/requests?storeId=${S.store}`)).body.rows.find((x) => x.id === sent.body.id);
+    assert.deepEqual(mine.lines.map((l) => [l.itemId, l.make]).sort(), [[S.cable, 'SR MAKE A'], [S.mcb, 'GENERAL']].sort());
+
+    // Procurement buys the make the store asked for
+    const dec = await call(U.buyer)(`/procure/store-requests/${sent.body.id}/cart`, { method: 'POST', body: {} });
+    assert.equal(dec.status, 200, JSON.stringify(dec.body));
+    const [rows] = await pool.query(
+      `SELECT c.item_id, c.make_id FROM procure_cart_entries c JOIN store_request_lines l ON l.id = c.sr_line_id WHERE l.request_id = ?`, [sent.body.id]);
+    assert.deepEqual(rows.find((r) => r.item_id === S.cable).make_id, mA);
+    // and the direct way of raising a store indent asks the same
+    const direct = (lines) => call(U.store)('/storeops/requests', { method: 'POST', body: { storeId: S.store, forWhom: 'Direct', lines } });
+    assert.equal((await direct([{ itemId: S.cable, qty: 2 }])).status, 400);
+    assert.equal((await direct([{ itemId: S.cable, qty: 2, makeId: mB }])).status, 201);
+    await pool.query(`DELETE FROM item_makes WHERE item_id = ?`, [S.cable]);
+  });
 });
