@@ -123,6 +123,18 @@ Production rules for every rebuilt screen:
   migration 040 (additive).
 - Store requests show "Ordered", "Part received" and "Received in full" once
   Procurement buys against them.
+- Store, premium design (23 Dec 2026, branch store-redesign; reference: the
+  "AJ Power ERP redesign" prototype): the Store department only, over the same
+  APIs. `storeV2.css` (new `sv-*` parts, and overrides scoped to
+  `.app.dept-store`, so no other department changes): number cards, one Filter
+  button with the search inside (no rows of chips: chip rows read as tabs),
+  clean paged tables, sites side by side on Home and Pack & dispatch, challans
+  tracked like orders (Packed, On the road, At site), Stock as a paged table
+  (cards still one click away), and the challan and the goods receipt read as
+  paper with the status stamped on it and a rail of steps, actions and linked
+  PRNs (`pages/store/Paper.jsx`). Phone: four tabs (Today, Receive, Pack,
+  Report; the stock audit opens from Today), Today with your documents and
+  their status and the store log, and the picker counter with −10, +10 and All.
 
 - Procurement ✅ Home (to do at a glance, short in the store, needs you;
   stock check, orders in flight and buying numbers under Customize); PRNs
