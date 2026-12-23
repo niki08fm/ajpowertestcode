@@ -10,7 +10,7 @@
 .app.with-tabs .pg { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
 
 /* the store app's top bar: just the store and the person */
-.app.store-app .top .crumb, .app.store-app .top .top-date { display: none; }
+.app.store-app .top .crumb { display: none; }
 
 /* page */
 .sa { padding: 14px 14px 20px; display: flex; flex-direction: column; gap: 12px; }

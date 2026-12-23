@@ -7,7 +7,6 @@ import {
 import { Icon } from './components/icons';
 import Sidebar from './shell/Sidebar';
 import { Bell, Profile } from './shell/TopMenus';
-import CommandBar from './shell/CommandBar';
 import { Chooser } from './pages/Choose';
 
 
@@ -524,7 +523,6 @@ function Shell({ children }) {
   const { pathname, state } = useLocation();
   const section = sectionFor(sections, pathname, state?.dept);
   const [pwOpen, setPwOpen] = useState(false);
-  const [cmdOpen, setCmdOpen] = useState(false);
   // the store's badges: PRNs ready to pack, orders to receive, notes waiting (design: counts for STORE)
   const storeBoard = useApi(access.role === 'Store' && storeId ? `/storeops/home?storeId=${storeId}` : null, [storeId, pathname]);
   // Procurement's badges: PRNs to decide, the cart, orders that need it, items short (design: counts for PROC)
@@ -547,8 +545,6 @@ function Shell({ children }) {
   const screen = screenFor(section, pathname);
   const [theme, setTheme] = useTheme();
   const [navOpen, setNavOpen] = useState(false);
-  const [crumbAt, setCrumb] = useState({ path: '', title: '' });
-  const crumb = crumbAt.path === pathname ? crumbAt.title : '';
   useEffect(() => { setNavOpen(false); }, [pathname]);
   // the agreed look goes department by department; these wear it so far
   useEffect(() => {
@@ -564,15 +560,6 @@ function Shell({ children }) {
     try { localStorage.setItem('ajp.nav', v ? 'wide' : 'mini'); } catch { /* private window */ }
     return !v;
   });
-
-  // Ctrl K (or ⌘K) opens search from anywhere
-  useEffect(() => {
-    const kd = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdOpen(true); }
-    };
-    window.addEventListener('keydown', kd);
-    return () => window.removeEventListener('keydown', kd);
-  }, []);
 
   // Where every Planning site stands, for the desk, the menu's counts,
   // the bell and search. Follows the branch picker; refreshed on every
@@ -609,7 +596,7 @@ function Shell({ children }) {
     : branches.find((b) => b.id === branchSel)?.name || 'All branches';
 
   const inner = {
-    refreshAlerts, alertCount, setCrumb,
+    refreshAlerts, alertCount,
     // may this login open that address? A page asks before it draws a link (Report rows do)
     canOpen: (to) => reachable(sections, access, String(to).split('?')[0]),
     ...outer,
@@ -658,7 +645,7 @@ function Shell({ children }) {
     : ['Management', 'Planning', 'Procurement', 'Billing', 'Accounts'].includes(user.department) ? `All ${projects} projects`
       : access.overseer ? branchName
         : allSites.length ? allSites.map((x) => x.name).join(', ') : 'No project assigned yet';
-  // a screen reached from another page sits under it in the crumb
+  // the one name of the screen, in the top bar; a screen reached from another goes by that one's name
   const upTo = screen?.hidden && screen.up ? section.screens.find((x) => x.to === screen.up) : null;
   const topTitle = upTo ? upTo.label : section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
 
@@ -675,18 +662,12 @@ function Shell({ children }) {
             <Icon name="menu" size={17} />
           </button>
           <div className="crumb">
-            <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
-            <span className="sep">/</span><b>{topTitle}</b>
-            {crumb && screen && (pathname !== screen.to || upTo) && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}
+            <b>{topTitle}</b>
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
             )}
           </div>
-          <button type="button" className="topbtn top-search" onClick={() => setCmdOpen(true)} aria-label="Search sites, BOQs and pages">
-            <Icon name="search" size={16} /><span>Search</span><kbd>Ctrl K</kbd>
-          </button>
-          <span className="top-date" aria-label="Today"><Icon name="calendar" size={15} />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
           <Scope section={section} site={site} store={store} branches={branches}
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore} keeper={!!access?.keeperOnly}
             branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
@@ -695,14 +676,9 @@ function Shell({ children }) {
             onPassword={() => setPwOpen(true)} onSignOut={signOut} />
         </header>
         {pwOpen && <PasswordForm onClose={() => setPwOpen(false)} />}
-        {cmdOpen && (
-          <CommandBar onClose={() => setCmdOpen(false)} sections={sections}
-            sites={board.sites.length ? board.sites : allSites} boqs={board.boqs} />
-        )}
-
         <DocHost />
         <main className="pg" id="main" tabIndex={-1}>
-          <AppCtx.Provider value={inner}>
+          <AppCtx.Provider value={{ ...inner, screenTitle: topTitle }}>
             {!reachable(sections, access, pathname)
               ? <NotYours home={sections[0]?.screens[0]?.to || '/'} />
               : choosing
@@ -759,20 +735,20 @@ function Scope({
 }
 
 /**
- * A page's title row. `title` defaults to the screen's menu label, so a
- * screen is called the same thing in the menu and on the page.
+ * A page's title row. A screen's own name is in the top bar, so a page with
+ * that name draws no title; a page under it (one order, one site) does.
  */
 export const PageHead = ({ title, sub, actions, back, pre }) => {
   const nav = useNavigate();
-  const setCrumb = useContext(AppCtx)?.setCrumb;
-  const { pathname } = useLocation();
-  useEffect(() => { if (setCrumb) setCrumb({ path: pathname, title: typeof title === 'string' ? title : '' }); }, [title, pathname, setCrumb]);
+  // the top bar already says the screen's name; it is not written twice
+  const named = useContext(AppCtx)?.screenTitle === title && !back;
+  if (named && !sub && !actions && !pre) return <div className="page-gap" />;
   return (
     <div className="page-head">
       <div style={{ minWidth: 0, flex: '1 1 420px' }}>
         {back && <button type="button" className="back" onClick={() => nav(back.to)}>{`← ${back.label || 'Back'}`}</button>}
         {pre && <div className="pre">{pre}</div>}
-        <h1>{title}</h1>{sub && <p>{sub}</p>}
+        {named ? null : <h1>{title}</h1>}{sub && <p>{sub}</p>}
       </div>
       {actions && <div className="acts">{actions}</div>}
     </div>

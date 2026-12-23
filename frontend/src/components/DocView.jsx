@@ -6,25 +6,14 @@ import '../docView.css';
 /*
  * One way to read a document that may run to hundreds of items (24 Dec 2026).
  *
- *   <Workbench list={<DocList …/>} open={…}> <Doc …/> </Workbench>
+ *   <Workbench><DocTable …/></Workbench>   the list, full width
+ *   <Workbench><Doc …/></Workbench>         one document, on the full page
  *
- * The documents are on the left; the one you pick opens beside them. Its head
- * and its tabs stay where they are, and only the list under them scrolls, in
- * its own area, with the column names held on top. Nothing is drawn in a box
- * of its own: one surface, lines between things. An item opens under itself.
- * On a phone the list is one screen and the document the next.
+ * Its head and its tabs stay where they are, and only the list under them
+ * scrolls, in its own area, with the column names held on top. An item opens
+ * under itself.
  */
-export function Workbench({ list, open, children }) {
-  return <div className={`dv${list ? '' : ' solo'}${open ? ' open' : ''}`}>{list}{children}</div>;
-}
-
-/** Too narrow for the list and the document side by side. */
-export function useNarrow() {
-  const q = '(max-width: 860px)';
-  const [m, setM] = useState(() => !!window.matchMedia?.(q).matches);
-  useEffect(() => { const mq = window.matchMedia?.(q); if (!mq) return undefined; const on = () => setM(mq.matches); mq.addEventListener('change', on); return () => mq.removeEventListener('change', on); }, []);
-  return m;
-}
+export const Workbench = ({ children }) => <div className="dv">{children}</div>;
 
 /** Papers and downloads behind one symbol. items [[label, onClick]] */
 export function IconMenu({ items, label, icon = 'download' }) {
@@ -89,40 +78,40 @@ export const Search = ({ value, set, ph }) => (
     <input type="search" value={value} placeholder={ph} aria-label={ph} onChange={(e) => set(e.target.value)} /></label>
 );
 
-/* ------------------------------------------------------------ the documents, on the left */
-const FEW = 20;
+/* ------------------------------------------------------------ the list of documents */
 /**
- * groups: [{ k, label, rows: [{ id, title, sub, right, note, tone, pct }] }]
- * A row: who it is with, its number, and the one thing worth knowing now.
+ * Every document as one row, with its status line: the steps are named once, in
+ * the head, and each row draws how far it has got. The last stretch fills with
+ * what has arrived.
+ *
+ * steps ['Sent', 'Approved', …] · extra: name of the last column
+ * rows [{ id, title, sub, at, pct, bad, word, note, tone, end, endSub }]
+ *   at: the step it is on (steps.length: finished) · pct: how much of the stretch after it is done
+ * scroll: a ref that remembers where the list was, for the way back from a document
  */
-export function DocList({ groups, sel, onPick, find, setFind, ph, filters, tools, empty }) {
-  const [all, setAll] = useState({});
-  const cur = useRef(null);
-  useEffect(() => { cur.current?.scrollIntoView?.({ block: 'nearest' }); }, [sel]);
-  const live = groups.filter((g) => g.rows.length);
+export function DocTable({ name, steps, extra, rows, onPick, find, setFind, ph, filters, tools, empty, scroll }) {
+  const box = useRef(null);
+  useLayoutEffect(() => { if (box.current && scroll?.current) box.current.scrollTop = scroll.current; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const grid = { gridTemplateColumns: `repeat(${steps.length - 1}, minmax(0, 1fr)) max-content` };
   return (
-    <aside className="dv-list" aria-label="Documents">
-      <div className="dv-lh"><Search value={find} set={setFind} ph={ph} />{filters}{tools}</div>
-      <div className="dv-ls">
-        {live.map((g) => {
-          const at = g.rows.findIndex((x) => x.id === sel);
-          const n = all[g.k] || find ? g.rows.length : Math.max(FEW, at + 1);
-          return (
-            <section key={g.k}>
-              <h2>{g.label}<em>{num(g.rows.length)}</em></h2>
-              {g.rows.slice(0, n).map((x) => (
-                <button key={x.id} type="button" ref={x.id === sel ? cur : null} className={`dv-li${x.id === sel ? ' on' : ''}`} aria-current={x.id === sel ? 'true' : undefined} onClick={() => onPick(x.id)}>
-                  <span className="a"><b>{x.title}</b>{x.right ? <span>{x.right}</span> : null}</span>
-                  <span className="b"><span>{x.sub}</span>{x.note ? <em className={x.tone || ''}>{x.note}</em> : null}</span>
-                  {x.pct > 0 && x.pct < 100 ? <i className="bar" aria-hidden="true"><i style={{ width: `${x.pct}%` }} /></i> : null}
-                </button>))}
-              {g.rows.length > n ? <button type="button" className="dv-older" onClick={() => setAll({ ...all, [g.k]: true })}>{`Show ${num(g.rows.length - n)} more`}</button> : null}
-            </section>
-          );
-        })}
-        {!live.length ? <div className="dv-none">{empty}</div> : null}
+    <section className="dt" aria-label={name}>
+      <div className="dt-t"><Search value={find} set={setFind} ph={ph} /><span className="sp" />{filters}{tools}</div>
+      <div className="dt-b" ref={box} onScroll={(e) => { if (scroll) scroll.current = e.currentTarget.scrollTop; }}>
+        <div className="dt-h" aria-hidden="true"><span>{name}</span><span className="ss" style={grid}>{steps.map((x) => <span key={x}>{x}</span>)}</span><span>Status</span><span className="e">{extra}</span><span /></div>
+        {rows.map((x) => (
+          <button key={x.id} type="button" className="dt-r" onClick={() => onPick(x.id)}>
+            <span className="n"><b>{x.title}</b><small>{x.sub}</small></span>
+            <span className="ss" style={grid} role="img" aria-label={x.at >= steps.length ? steps[steps.length - 1] : `${x.bad ? 'Stopped at' : 'At'} ${steps[x.at]}`}>
+              {steps.map((l, k) => (
+                <span key={l} className={`stp ${k < x.at ? 'd' : k === x.at ? (x.bad ? 'x' : 'c') : ''}`}><i />{k < steps.length - 1 ? <u><s style={{ width: k < x.at ? '100%' : k === x.at ? `${x.pct || 0}%` : 0 }} /></u> : null}</span>))}
+            </span>
+            <span className="w"><b className={x.bad ? 'bad' : ''}>{x.word}</b>{x.note ? <small className={x.tone || ''}>{x.note}</small> : null}</span>
+            <span className="e"><b>{x.end}</b>{x.endSub ? <small>{x.endSub}</small> : null}</span>
+            <Icon name="chevronRight" size={16} />
+          </button>))}
+        {!rows.length ? <div className="dv-none">{empty}</div> : null}
       </div>
-    </aside>
+    </section>
   );
 }
 
@@ -131,12 +120,12 @@ export function DocList({ groups, sel, onPick, find, setFind, ph, filters, tools
  * status [label, tone] · facts [[label, value, extra, tone]] · progress { done, of, pct, word }
  * tabs [{ k, label, n, body }]   a body fills the space under the tabs and scrolls by itself
  */
-export function Doc({ title, no, status, actions, facts = [], progress, alert, tabs, tab, setTab, onBack, wide }) {
+export function Doc({ title, no, status, actions, facts = [], progress, alert, tabs, tab, setTab, onBack }) {
   const list = tabs.filter(Boolean);
   const cur = list.find((t) => t.k === tab) || list[0];
   const [more, setMore] = useState(false);
   return (
-    <section className={`dv-doc${wide ? ' wide' : ''}`} aria-label={no}>
+    <section className="dv-doc" aria-label={no}>
       <header className="dv-h">
         <div className="dv-t">
           {onBack ? <button type="button" className="dv-ib dv-back" aria-label="Back" onClick={onBack}><Icon name="arrowLeft" size={18} /></button> : null}

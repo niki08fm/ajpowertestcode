@@ -138,13 +138,15 @@ Production rules for every rebuilt screen:
 
 - Documents that run to hundreds of items (24 Dec 2026, branch backup/doc-view):
   one view, `components/DocView.jsx` + `docView.css`, on Orders (`/procure/orders`)
-  and Challans (`/challans`), web and phone. The list of documents on the left, the
-  open one beside it; its head and tabs stay, only the items scroll, in one frame,
-  with the column names and the category held on top; an item opens under itself
-  (rate, make, PRNs, which delivery brought it). One filter symbol, one papers
-  symbol. It replaces the challan drawn as paper; the goods receipt still is, and
-  the order signing page, PRNs and Approvals come next. No explanation line under a
-  page title anywhere.
+  and Challans (`/challans`), web and phone. The list is a normal full-width table,
+  each row with its status line (`DocTable`: the steps named once in the head, the
+  last stretch filled with what has arrived). One opens on the full page: its head
+  and tabs stay, only the items scroll, in one frame, with their own search and one
+  filter symbol; an item opens under itself. It replaces the challan drawn as paper;
+  the goods receipt still is, and the order signing page, PRNs and Approvals follow.
+- Top bar (24 Dec 2026): only the screen's name, the branch or place picker, the bell
+  and the profile. No universal search, no trail, no date. A page does not repeat the
+  screen's name as a heading, and has no explanation line under a title.
 
 - Procurement ✅ Home (to do at a glance, short in the store, needs you;
   stock check, orders in flight and buying numbers under Customize); PRNs

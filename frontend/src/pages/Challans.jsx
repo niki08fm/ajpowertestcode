@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../App';
 import { api, qty, units, dmy, today, canWrite } from '../api';
 import { printDoc } from '../download';
 import { useApi, Loading, ErrorNote, Banner, Field, Modal, useToast, Code, Status, DateField } from '../components/ui';
-import { Workbench, DocList, Doc, Lines, LineDetail, Linked, Story, FilterButton, IconMenu, useLines, useNarrow } from '../components/DocView';
+import { Workbench, DocTable, Doc, Lines, LineDetail, Linked, Story, FilterButton, IconMenu, useLines } from '../components/DocView';
 import { openDoc } from '../components/DocPanel';
 import { useDcPapers, daysSince } from './store/common';
 import { Icon } from '../components/icons';
@@ -32,48 +32,43 @@ const F = { all: () => true, part: (d) => d.state === 'PART_ACK', road: (d) => d
 const NAMES = { all: 'All challans', part: 'Not received in full', road: 'On the road', in: 'Received' };
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
-/**
- * Challans: every one the store sent on the left, the open one beside it
- * (components/DocView.jsx). A challan opened by a site, a manager or from a
- * link has the page to itself.
- */
+const STEPS = ['Packed', 'On the road', 'At site'];
+
+/** Challans: every one the store sent, with its status line; one opens on the full page (components/DocView.jsx). */
 export default function Challans() {
   const { id } = useParams();
   const nav = useNavigate();
-  const phone = useNarrow();
-  const { store, storeId, setCrumb } = useApp();
+  const { store, storeId } = useApp();
   const solo = !!id && !store;
   const r = useApi(solo ? null : storeId ? `/challans?fromSiteId=${storeId}&state=ALL` : '/challans?state=ALL', [storeId, solo]);
   const [find, setFind] = useState('');
   const [show, setShow] = useState('all');
-  const mine = (r.data || []).filter((d) => d.state !== 'DRAFT' && d.state !== 'CANCELLED');
-  const cur = id ? Number(id) : (!phone && (mine.find(F.part) || mine.find(F.road) || mine[0])?.dc_id) || null;
-  const no = mine.find((d) => d.dc_id === cur)?.doc_no;
-  useEffect(() => { setCrumb?.({ path: id ? `/challans/${id}` : '/challans', title: id && no ? no : '' }); }, [id, no, setCrumb]);
-
-  if (solo) return <Workbench open><ChallanDoc key={id} id={id} wide back={() => nav(-1)} /></Workbench>;
+  const scroll = useRef(0);
+  if (id) return <Workbench><ChallanDoc key={id} id={id} back={() => (solo ? nav(-1) : nav('/challans'))} changed={r.reload} /></Workbench>;
   if (r.error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <Loading what="the challans" />;
+  const mine = r.data.filter((d) => d.state !== 'DRAFT' && d.state !== 'CANCELLED');
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const list = mine.filter(F[show]).filter((d) => words.every((w) => `${d.doc_no} ${d.to_name} ${d.vehicle_no || ''} ${d.driver || ''} ${d.prns || ''}`.toLowerCase().includes(w)));
+  const rank = { PART_ACK: 0, IN_TRANSIT: 1, ACKNOWLEDGED: 2 };
+  const list = mine.filter(F[show]).filter((d) => words.every((w) => `${d.doc_no} ${d.to_name} ${d.vehicle_no || ''} ${d.driver || ''} ${d.prns || ''}`.toLowerCase().includes(w)))
+    .sort((a, b) => rank[a.state] - rank[b.state]);
   const line = (d) => {
     const n = daysSince(String(d.dc_date).slice(0, 10)); const pct = Number(d.sent_qty) ? Math.floor((Number(d.acked_qty) / Number(d.sent_qty)) * 100) : 0;
-    return { id: d.dc_id, title: d.to_name, sub: d.doc_no, right: D(d.dc_date), pct: d.state === 'PART_ACK' ? pct : 0,
-      note: d.state === 'PART_ACK' ? `${pct}% received` : d.state === 'ACKNOWLEDGED' ? '' : n ? `${days(n)} out` : 'Sent today', tone: d.state === 'PART_ACK' ? 'bad' : d.state === 'IN_TRANSIT' && n > 1 ? 'warn' : '' };
+    const part = d.state === 'PART_ACK'; const inn = d.state === 'ACKNOWLEDGED';
+    return { id: d.dc_id, title: d.to_name, sub: d.doc_no, at: inn ? 3 : 1, pct: part ? pct : 0, word: inn ? 'Received' : part ? `${pct}% received` : 'On the road',
+      note: inn ? '' : n ? `${days(n)} out` : 'Sent today', tone: n > 3 ? 'bad' : '', end: D(d.dc_date), endSub: d.vehicle_no || '' };
   };
   return (
-    <Workbench open={!!id} list={(
-      <DocList sel={cur} onPick={(k) => nav(`/challans/${k}`)} find={find} setFind={setFind} ph="Site, challan, vehicle or PRN"
-        groups={['part', 'road', 'in'].map((k) => ({ k, label: NAMES[k], rows: list.filter(F[k]).map(line) }))}
+    <Workbench>
+      <DocTable name="Challan" steps={STEPS} extra="Sent" rows={list.map(line)} scroll={scroll} onPick={(k) => nav(`/challans/${k}`)} find={find} setFind={setFind} ph="Site, challan, vehicle or PRN"
         filters={<FilterButton label="Filter challans" sets={[{ k: 'show', label: 'Show', value: show, set: setShow, options: ['all', 'part', 'road', 'in'].filter((k) => k === 'all' || mine.some(F[k])).map((k) => [k, NAMES[k], mine.filter(F[k]).length]) }]} />}
-        empty={words.length || show !== 'all' ? 'No challan matches.' : 'No challan has been sent yet.'} />)}>
-      {cur ? <ChallanDoc key={cur} id={cur} back={() => nav('/challans')} changed={r.reload} /> : <section className="dv-doc" />}
+        empty={words.length || show !== 'all' ? 'No challan matches.' : 'No challan has been sent yet.'} />
     </Workbench>
   );
 }
 
 /** One challan: what went, what the site has signed for, and what is still owed. Quantities only. */
-function ChallanDoc({ id, back, changed, wide }) {
+function ChallanDoc({ id, back, changed }) {
   const nav = useNavigate();
   const toast = useToast();
   const { store } = useApp();
@@ -110,7 +105,7 @@ function ChallanDoc({ id, back, changed, wide }) {
   );
   return (
     <>
-      <Doc wide={wide} title={data.to_name} no={data.doc_no} status={[st.label, st.tone]} onBack={back} tab={tab} setTab={setTab}
+      <Doc title={data.to_name} no={data.doc_no} status={[st.label, st.tone]} onBack={back} tab={tab} setTab={setTab}
         actions={<>
           {data.canDispatch && canWrite('/challans') ? <button type="button" className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch</button> : null}
           {data.canAck && canWrite(`/challans/${id}/acknowledge`) ? <button type="button" className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button> : null}

@@ -214,3 +214,5 @@ select.sc-mk.need { border-color: var(--red); color: var(--red); background: var
 .wm-opt:disabled { opacity: .5; cursor: default; }
 .wm-opt small { margin-left: auto; font-weight: 400; color: var(--muted); font-size: 12px; }
 .pc-mk { font-weight: 600; color: var(--ink); }
+.page-gap { height: 20px; flex: none; }
+.skip:not(:focus) { box-shadow: none; }

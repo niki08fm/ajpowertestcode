@@ -45,7 +45,7 @@ Every screen follows the redesign in `design/prototype/` (see `REDESIGN.md`).
 **30 backend route modules** mounted in `src/routes/index.js` (including `/procure`, `/mgmt` for Management and the GM, and `/billdesk` for Billing).
 **Frontend pages** across `frontend/src/pages/` and `frontend/src/pages/planning/`. A PRN, PO, challan or GRN opened from a report or list opens in a side panel (`components/DocPanel.jsx`, `openDoc(path)`, backed by `GET /docs/:type/:id`) with its linked documents stacked underneath.
 
-> **Note — A document with many items** (an order, a challan) is read in `components/DocView.jsx` (`Workbench`, `DocList`, `Doc`, `useLines`, `Lines`, `LineDetail`, `Linked`, `Story`): the head stays, only the items scroll. Use it for the next ones (GRN, PRN, approvals); do not draw a document as paper on the screen, stack cards of facts, or add explanation lines under titles.
+> **Note — A document with many items** (an order, a challan) is read in `components/DocView.jsx` (`Workbench`, `DocTable` — the full-width list with a status line per row —, `Doc` on the full page, `useLines`, `Lines`, `LineDetail`, `Linked`, `Story`): the head stays, only the items scroll. Use it for the next ones (GRN, PRN, approvals); do not draw a document as paper on the screen, stack cards of facts, or add explanation lines under titles.
 
 > **Note — Old screens were removed** (Pending PRNs / To buy, the comparison and PO lists, the old store PRNs, issue sheet, stock and movement screens, the site ledgers, Expense report, Profit & loss, the old billing sheet, Users, the parked department desks). Their addresses redirect to the screen that replaced them. The backend routes behind them (`/procurement`, `/desk`, `/costs`, `/tracking`, …) are still mounted and tested.
 
@@ -153,8 +153,7 @@ ajpowertestcode/
         │   └── StorePrn.jsx     ← PrnLink + StorePrnPeek modal (PRN with stock context)
         ├── shell/
         │   ├── Sidebar.jsx      ← Navigation rail
-        │   ├── TopMenus.jsx     ← Bell (alerts + notes) + Profile menu
-        │   └── CommandBar.jsx   ← Ctrl+K search/jump
+        │   └── TopMenus.jsx     ← Bell (alerts + notes) + Profile menu
         └── pages/
             ├── mgmt/            ← Management and the GM: MgmtHome, Fin, Tracker, Material, Projects,
             │                      Depts, Consol, Access, common

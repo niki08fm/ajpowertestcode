@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, useToast, useDialog } from '../../components/ui';
 import { Btn } from '../../components/proto';
-import { Workbench, DocList, Doc, Lines, LineDetail, Linked, Story, FilterButton, IconMenu, useLines, useNarrow } from '../../components/DocView';
+import { Workbench, DocTable, Doc, Lines, LineDetail, Linked, Story, FilterButton, IconMenu, useLines } from '../../components/DocView';
 import { D, M, inr, todayIso, num } from '../../lib/fmt';
 import { plural, q, wordsOf, match } from './common';
 import { openDoc } from '../../components/DocPanel';
@@ -63,37 +63,40 @@ export function useStatusDocs(toast) {
   };
 }
 
-/* ------------------------------------------------------------ the screen: every order on the left, the open one beside it */
+/* ------------------------------------------------------------ the screen: every order with its status line; one opens on the full page */
 const DOT = { rates: 'info', back: 'stopped', toorder: 'attention', draft: '', order: 'info', placed: 'info', part: 'attention', done: 'done' };
 const SAY = { rates: 'Rates waiting for approval', back: 'Sent back', toorder: 'Ready to place', draft: 'Draft', order: 'Waiting for signature', placed: 'With the supplier', part: 'Part delivered', done: 'Delivered' };
-const GROUPS = [['you', 'Needs you'], ['way', 'On the way'], ['wait', 'Waiting for approval'], ['done', 'Delivered']];
+const STEPS = ['Sent', 'Approved', 'On the way', 'Received'];
+const AT = { draft: 0, rates: 1, order: 1, back: 1, toorder: 1, placed: 2, part: 2, done: 4 };
+const FIRST = { you: 0, way: 1, wait: 2, done: 3 };
 
 export default function Orders() {
   const { key } = useParams();
   const nav = useNavigate();
   const toast = useToast();
-  const phone = useNarrow();
-  const { branchId, access, setCrumb } = useApp();
+  const { branchId, access } = useApp();
   const proc = access.role === 'Procurement';
   const r = useApi(`/procure/orders${branchId ? `?branchId=${branchId}` : ''}`, [branchId]);
   const [find, setFind] = useState('');
   const [stage, setStage] = useState('all');
   const all = r.data || [];
-  const cur = key || (!phone && (GROUPS.map(([g]) => all.find((o) => o.group === g)).find(Boolean) || all[0])?.key) || null;
-  const no = all.find((o) => o.key === cur);
-  useEffect(() => { setCrumb?.({ path: key ? `/procure/orders/${key}` : '/procure/orders', title: key && no ? orderNo(no) : '' }); }, [key, no, setCrumb]);
+  const scroll = useRef(0);
+  if (key) return <Workbench><OrderDoc key={key} k={key} proc={proc} back={() => nav('/procure/orders')} changed={r.reload} /></Workbench>;
   if (r.error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={r.error} onRetry={r.reload} /></div>;
   if (!r.data) return <Loading what="the orders" />;
 
   const F = { all: () => true, you: (o) => o.group === 'you', wait: (o) => o.group === 'wait', way: (o) => o.group === 'way', late: (o) => lateBy(o) > 0, done: (o) => o.group === 'done' };
   const words = wordsOf(find);
-  const list = all.filter((o) => F[stage](o) && match(words, `${o.key} ${orderNo(o)} ${o.cmp?.docNo || ''} ${o.supplier || ''} ${o.to || ''} ${o.items.map((x) => `${x.code} ${x.name}`).join(' ')}`));
+  const list = all.filter((o) => F[stage](o) && match(words, `${o.key} ${orderNo(o)} ${o.cmp?.docNo || ''} ${o.supplier || ''} ${o.to || ''} ${o.items.map((x) => `${x.code} ${x.name}`).join(' ')}`))
+    .sort((a, b) => FIRST[a.group] - FIRST[b.group] || (a.group === 'way' ? lateBy(b) - lateBy(a) : 0));
   const count = (k) => all.filter(F[k]).length;
   const line = (o) => {
-    const late = lateBy(o); const way = o.group === 'way';
-    return { id: o.key, title: o.supplier || 'No supplier yet', sub: o.pos.length ? orderNo(o) : o.cmp.docNo, right: o.value ? M(o.value) : '', pct: way ? o.pct : 0,
-      note: o.stage === 'back' ? 'Sent back' : o.stage === 'toorder' ? 'Place it' : o.stage === 'draft' ? 'Draft' : o.group === 'wait' ? (o.stage === 'rates' ? 'Rates' : 'Order') : late ? `${late} ${late === 1 ? 'day' : 'days'} late` : way && o.expected ? `Due ${D(o.expected)}` : D(o.date),
-      tone: o.stage === 'back' || late ? 'bad' : o.stage === 'toorder' ? 'warn' : '' };
+    const late = lateBy(o); const way = o.group === 'way'; const now = o.steps.find((x) => x.st === 'now');
+    const got = way ? Math.min(99, o.pct) : 0; // 100% only once every item is in
+    return { id: o.key, title: o.supplier || 'No supplier yet', sub: o.pos.length ? orderNo(o) : o.cmp.docNo, at: AT[o.stage], pct: got, bad: o.stage === 'back',
+      word: got ? `${got}% received` : SAY[o.stage],
+      note: way ? (late ? `${late} ${late === 1 ? 'day' : 'days'} late` : o.expected ? `Due ${D(o.expected)}` : '') : o.group === 'wait' && now?.who ? `With ${now.who}` : o.stage === 'back' ? o.returnNote || '' : '',
+      tone: late ? 'bad' : '', end: o.value ? M(o.value) : '', endSub: plural(o.pos.length ? o.pos.reduce((a, p) => a + p.lines.length, 0) : o.items.length, 'item') };
   };
   const dlList = async (kind) => {
     try {
@@ -110,13 +113,11 @@ export default function Orders() {
     } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
   };
   return (
-    <Workbench open={!!key} list={(
-      <DocList sel={cur} onPick={(k) => nav(`/procure/orders/${k}`)} find={find} setFind={setFind} ph="Order, supplier or item"
-        groups={GROUPS.map(([g, l]) => ({ k: g, label: g === 'you' && !proc ? 'With Procurement' : l, rows: list.filter((o) => o.group === g).map(line) }))}
+    <Workbench>
+      <DocTable name="Order" steps={STEPS} extra="Value" rows={list.map(line)} scroll={scroll} onPick={(k) => nav(`/procure/orders/${k}`)} find={find} setFind={setFind} ph="Order, supplier or item"
         filters={<FilterButton label="Filter orders" sets={[{ k: 'stage', label: 'Show', value: stage, set: setStage, options: ['all', 'you', 'way', 'late', 'wait', 'done'].filter((k) => k === 'all' || count(k)).map((k) => [k, k === 'you' && !proc ? 'With Procurement' : TAB[k], count(k)]) }]} />}
         tools={<IconMenu label="Download this list" items={[['This list · PDF', () => dlList('pdf')], ['This list · Excel', () => dlList('xlsx')]]} />}
-        empty={words.length || stage !== 'all' ? 'No order matches.' : 'Orders show here from the moment they are sent.'} />)}>
-      {cur ? <OrderDoc key={cur} k={cur} proc={proc} back={() => nav('/procure/orders')} changed={r.reload} /> : <section className="dv-doc" />}
+        empty={words.length || stage !== 'all' ? 'No order matches.' : 'No orders yet.'} />
     </Workbench>
   );
 }
