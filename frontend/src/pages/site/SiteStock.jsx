@@ -23,7 +23,7 @@ export default function SiteStock() {
   const [open, setOpen] = useState(null);
   const r = useApi(siteId ? `/site-store/${siteId}/stock?hideEmpty=false` : null, [siteId]);
   const keeper = (access?.keeperOf || []).map(Number).includes(Number(siteId));
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title={keeper ? 'Store' : 'Site stock'} sub="What is in stock now, what is on the road, and when each item last moved. Quantities only." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title={keeper ? 'Store' : 'Site stock'} />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see its stock.</Banner></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the stock" /></div></>;

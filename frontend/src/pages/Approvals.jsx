@@ -64,7 +64,7 @@ export function Approvals() {
   const set = (o) => { const n = { tab, open: openKey, ...o }; setSp(Object.fromEntries(Object.entries(n).filter(([k, v]) => v && !(k === 'tab' && v === 'mine'))), { replace: true }); };
   // a document opens as its own page, with a way back to this list
   const open = (k) => nav(`/approvals/${k.replace(':', '/')}`, { state: { from: `${loc.pathname}${loc.search}` } });
-  const head = <PageHead title="Approvals" sub="What is waiting for your signature, oldest first. Management and GMs also see where everything else is waiting." />;
+  const head = <PageHead title="Approvals" />;
   // the old address of an open document (?open=TYPE:id) lands on its page
   if (openKey && openKey.includes(':')) return <Navigate to={`/approvals/${openKey.replace(':', '/')}`} replace />;
   const err = mine.error || all.error || dec.error;

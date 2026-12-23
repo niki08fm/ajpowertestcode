@@ -52,7 +52,7 @@ export default function Material() {
   const from = m === 'ALL' ? mo.months[0]?.key : m; const to = m === 'ALL' ? mo.now : m;
   const reps = useApi('/reports');
   const r = useApi(mo.now ? `/mgmt/material?from=${from}&to=${to}&place=${place}${mo.branchId ? `&branchId=${mo.branchId}` : ''}` : null, [from, to, place, mo.now, mo.branchId]);
-  const head = <PageHead title="Material" sub="How material moves through the central store and how the sites use it." />;
+  const head = <PageHead title="Material" />;
   const err = mo.error || r.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { mo.reload(); r.reload(); }} /></div></>;
   if (!mo.data || !r.data) return <>{head}<div className="page-body"><Loading what="the store and the sites" /></div></>;

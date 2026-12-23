@@ -35,7 +35,7 @@ export default function Receive() {
     if (k === 'DC') setAck(Number(id)); else if (k === 'PO') receive(Number(id), true);
   }, [r.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Receive deliveries" sub="Challans and direct POs coming to your site, and everything received so far." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Receive deliveries" />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see what is coming to it.</Banner></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="deliveries" /></div></>;

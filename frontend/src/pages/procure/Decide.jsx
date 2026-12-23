@@ -25,7 +25,7 @@ export default function Decide() {
   const [busy, setBusy] = useState(false);
   const fold = useFold(find);
   const r = useApi(`/procure/prns${branchId ? `?branchId=${branchId}` : ''}`, [branchId]);
-  const head = <PageHead title="PRNs" sub="Decide each approved PRN line — the store sends it, or you buy it — and follow every decided PRN until it is at site. Store indents are here too." />;
+  const head = <PageHead title="PRNs" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
   const { todo, sr, prog } = r.data;

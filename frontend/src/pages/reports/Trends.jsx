@@ -29,7 +29,7 @@ export default function Trends() {
   const tab = tabs.includes(sp.get('tab')) ? sp.get('tab') : tabs[0];
   const head = (
     <PageHead back={{ to: '/report-center', label: 'Report center' }} title="Charts and trends"
-      sub="Position, cost and margin, procurement and material — worked out from the live documents. Click any chart or row for what is behind it." />
+      />
   );
   if (t.error) return <>{head}<div className="page-body"><ErrorNote error={t.error} onRetry={t.reload} /></div></>;
   if (!t.data) return <>{head}<div className="page-body"><Loading what="the charts" /></div></>;

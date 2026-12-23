@@ -64,7 +64,7 @@ export default function Consol() {
   const path = !mo.data ? null : kind[0] === 'pl' || kind[0] === 'cost' ? `/mgmt/money?from=${from}&to=${to}${b}${s}`
     : kind[0] === 'material' ? `/mgmt/material?from=${from}&to=${to}&place=${project}${b}` : `/mgmt/tracker?x=1${b}${s}`;
   const r = useApi(path, [path]);
-  const head = <PageHead back={{ to: '/report-center', label: 'Report center' }} title={`Consolidated ${kind[1].toLowerCase()}`} sub="Generated from the Report center. Switch between the visual and the statement; download either." />;
+  const head = <PageHead back={{ to: '/report-center', label: 'Report center' }} title={`Consolidated ${kind[1].toLowerCase()}`} />;
   const err = mo.error || r.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { mo.reload(); r.reload(); }} /></div></>;
   if (!mo.data || !r.data) return <>{head}<div className="page-body"><Loading what="the report" /></div></>;

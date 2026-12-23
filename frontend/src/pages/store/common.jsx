@@ -99,7 +99,7 @@ export function DocMenu({ label = 'Documents', kind = 'sm', icon = 'down', items
 }
 
 /** A challan's slip, status report and acknowledgement slips, fetched when asked for. */
-export function DcPapers({ id, label = 'Papers', kind }) {
+export function useDcPapers(id) {
   const toast = useToast();
   const [c, setC] = useState(null);
   const load = async () => c || api.get(`/challans/${id}`).then((x) => { setC(x); return x; });
@@ -112,9 +112,14 @@ export function DcPapers({ id, label = 'Papers', kind }) {
       if (r === 'saved') toast(`${name(x)} downloaded.`, 'ok');
     } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
   };
-  const items = [['Delivery challan · driver’s copy', () => save((x) => `Delivery challan ${x.doc_no}`, (m, x) => m.dcSlipPdf(x))],
-    ['Delivery status · what was received', () => save((x) => `DC status ${x.doc_no}`, (m, x) => m.dcStatusPdf(x))]];
-  (c?.acks || []).forEach((a, i) => items.push([`Site receipt ${i + 1}${a.ack_date ? ` · ${D(a.ack_date)}` : ''}`, () => save((x) => `Challan acknowledgement ${x.doc_no}-A${i + 1}`, (m, x) => m.dcAckPdf(x, i))]));
-  const warm = () => { if (!c) load().catch(() => {}); };
-  return <span onMouseEnter={warm} onPointerDown={warm}><DocMenu label={label} kind={kind} items={items} /></span>;
+  /** The papers there are; `acks` when the challan is already at hand. */
+  const items = (acks = c?.acks || []) => [['Delivery challan · driver’s copy', () => save((x) => `Delivery challan ${x.doc_no}`, (m, x) => m.dcSlipPdf(x))],
+    ['Delivery status · what was received', () => save((x) => `DC status ${x.doc_no}`, (m, x) => m.dcStatusPdf(x))],
+    ...acks.map((a, i) => [`Site receipt ${i + 1}${a.ack_date ? ` · ${D(a.ack_date)}` : ''}`, () => save((x) => `Challan acknowledgement ${x.doc_no}-A${i + 1}`, (m, x) => m.dcAckPdf(x, i))])];
+  return { items, warm: () => { if (!c) load().catch(() => {}); } };
+}
+
+export function DcPapers({ id, label = 'Papers', kind }) {
+  const { items, warm } = useDcPapers(id);
+  return <span onMouseEnter={warm} onPointerDown={warm}><DocMenu label={label} kind={kind} items={items()} /></span>;
 }

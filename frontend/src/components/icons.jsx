@@ -53,6 +53,7 @@ const P = {
   moon: <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></>,
   search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></>,
+  filter: <path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" />,
   download: <><path d="M12 4v11" /><path d="m7 10 5 5 5-5" /><path d="M5 20h14" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   arrowRight: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,

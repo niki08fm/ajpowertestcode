@@ -72,7 +72,7 @@ export function Issue() {
   const [find, setFind] = useState('');
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
-  const head = <PageHead back={{ to: '/site/stock', label: 'Store' }} title="Issue material" sub="Material out of the site store, against the name of whoever takes it." />;
+  const head = <PageHead back={{ to: '/site/stock', label: 'Store' }} title="Issue material" />;
   if (k.stop) return <>{head}<div className="page-body">{k.stop}</div></>;
   const err = k.ppl.error || stock.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { k.ppl.reload(); stock.reload(); }} /></div></>;
@@ -151,7 +151,7 @@ export function TakeBack() {
   const [q, setQ] = useState({});
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
-  const head = <PageHead back={{ to: '/site/stock', label: 'Store' }} title="Take back" sub="What a worker brings back goes into the site stock again." />;
+  const head = <PageHead back={{ to: '/site/stock', label: 'Store' }} title="Take back" />;
   if (k.stop) return <>{head}<div className="page-body">{k.stop}</div></>;
   if (k.ppl.error) return <>{head}<div className="page-body"><ErrorNote error={k.ppl.error} onRetry={k.ppl.reload} /></div></>;
   if (!k.ppl.data) return <>{head}<div className="page-body"><Loading what="who holds what" /></div></>;
@@ -212,7 +212,7 @@ export function People() {
   const [who, setWho] = useState(params.get('person'));
   const [slip, setSlip] = useState(null);
   const r = useApi(siteId ? `/consumption/holders/${siteId}` : null, [siteId]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Who holds what" sub="Everyone the site store has issued material to, and every slip both ways." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Who holds what" />;
   if (!siteId) return <>{head}<div className="page-body"><Card><Empty title="No site store to show">Material is issued from a site store once the site is receiving deliveries.</Empty></Card></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="who holds what" /></div></>;

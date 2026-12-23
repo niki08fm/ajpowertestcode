@@ -35,7 +35,7 @@ export default function Invoices() {
   const q = new URLSearchParams(Object.entries({ from, to, supplierId: sup }).filter(([, v]) => v)).toString();
   const r = useApi(withBranch(`/invoices${q ? `?${q}` : ''}`, branchId), [q, branchId]);
   const ln = useApi(view === 'lines' ? withBranch(`/invoices/lines${q ? `?${q}` : ''}`, branchId) : null, [q, branchId, view]);
-  const head = <PageHead title="Supplier invoices" sub="Every supplier challan / invoice number typed when a delivery was acknowledged, with its items at the rates the order agreed." />;
+  const head = <PageHead title="Supplier invoices" />;
 
   const tables = useMemo(() => {
     if (!r.data) return null;

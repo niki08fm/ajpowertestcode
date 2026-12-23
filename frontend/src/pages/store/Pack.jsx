@@ -55,7 +55,7 @@ export default function Pack() {
   const [find, setFind] = useState('');
   const [flt, setFlt] = useState([]);
   const [open, setOpen] = useState(null);
-  const head = <PageHead title="Pack & dispatch" sub="What is ready to go out, site by site · one challan per site" />;
+  const head = <PageHead title="Pack & dispatch" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="what is ready" /></div></>;
   const last = new Map();
@@ -146,7 +146,7 @@ function PackForm({ siteId, store, lines }) {
   const [veh, setVeh] = useState({ vehicle: '', driver: '', mode: 'OWN', transporter: '' });
   const [done, setDone] = useState(null);
   const [busy, setBusy] = useState(false);
-  const head = <PageHead back={{ to: '/store/dispatch', label: 'Pack & dispatch' }} title={`Pack for ${site}`} sub="Three steps: choose the PRNs, pack each item, then check and dispatch — on one challan to this site." />;
+  const head = <PageHead back={{ to: '/store/dispatch', label: 'Pack & dispatch' }} title={`Pack for ${site}`} />;
   if (done) {
     return (
       <>

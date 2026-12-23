@@ -71,7 +71,7 @@ export function HowWorkMoves() {
   return (
     <>
       <PageHead title="How work moves"
-        sub="From the client's work order to the bill, as the documents that carry it. Select any document to open its screen." />
+        />
       <div className="page-body">
         <Card title="The project execution process"
           sub="Every document marked “approved twice” goes to the site's GM first (level 1) and Management second (level 2), one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs. Expense claims go the GM, Accounts, then Management.">
@@ -130,7 +130,7 @@ export function Glossary() {
   return (
     <>
       <PageHead title="Glossary"
-        sub="One name for each thing, used the same way on every screen. These are the words on the company's own paperwork." />
+        />
       <div className="page-body">
         <Card>
           <dl className="gloss" style={{ margin: 0 }}>

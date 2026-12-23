@@ -49,7 +49,7 @@ export default function SitePrns() {
   };
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="PRNs" sub="Material requests from site. Follow each one from request to delivery."
+      <PageHead back={{ to: '/', label: 'Home' }} title="PRNs"
         actions={canWrite('/indents') ? <Btn kind="pri" icon="plus" onClick={() => nav('/indents/new')}>Raise a PRN</Btn> : null} />
       <div className="page-body">
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the PRNs" /> : (

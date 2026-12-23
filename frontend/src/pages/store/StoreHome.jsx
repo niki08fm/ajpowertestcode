@@ -138,7 +138,7 @@ export default function StoreHome() {
   const tr = useApi(`/storeops/trends?${qs}${qs ? '&' : ''}days=${days}`, [qs, days]);
   const t14 = useApi(`/storeops/trends?${qs}${qs ? '&' : ''}days=14`, [qs]);
   const act = useApi(`/storeops/activity?${qs}${qs ? '&' : ''}days=2`, [qs]);
-  const head = <PageHead title={r.data ? r.data.store.name : 'Central store'} sub="What to send out today, and what is coming in"
+  const head = <PageHead title={r.data ? r.data.store.name : 'Central store'}
     actions={<>
       <button type="button" className="sv-ibtn" title="Report damaged or missing stock" aria-label="Report damaged or missing stock" onClick={() => setMark(true)}><Icon name="alert" size={17} /></button>
       <button type="button" className="sv-btn" onClick={() => nav('/grns')}><Icon name="download" size={16} />Receive delivery</button>

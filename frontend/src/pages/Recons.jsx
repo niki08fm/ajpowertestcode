@@ -43,7 +43,7 @@ const stageOf = (r) => (r.status !== 'OPEN' ? [r.status === 'CLOSED' ? 'Closed' 
 export function ReconList() {
   const nav = useNavigate();
   const r = useApi('/recons');
-  const head = <PageHead title="Reconciliations" sub="After a bill: the books against a physical count of every item at the site. Differences go to the PM, the GM and Management."
+  const head = <PageHead title="Reconciliations"
     actions={canWrite('/recons') ? <Btn kind="pri" icon="plus" onClick={() => nav('/billing/recons/new')}>Start a reconciliation</Btn> : null} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the reconciliations" /></div></>;
@@ -74,7 +74,7 @@ export function ReconNew() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const head = <PageHead back={{ to: '/billing/recons', label: 'Reconciliations' }} title="Start a reconciliation"
-    sub="The books for every item at the site, from what came in, went out and was billed. The site then counts every item, matching or not." />;
+    />;
   if (p.error) return <>{head}<div className="page-body"><ErrorNote error={p.error} onRetry={p.reload} /></div></>;
   if (!p.data) return <>{head}<div className="page-body"><Loading what="the sites" /></div></>;
   const s = p.data.sites.find((x) => String(x.id) === site);
@@ -140,7 +140,7 @@ export function SiteAudit() {
   const { siteId } = useApp();
   const nav = useNavigate();
   const list = useApi(siteId ? `/recons?siteId=${siteId}` : null, [siteId]);
-  const head = <PageHead title="Stock audit" sub="When Billing asks for one, count every item on the site and type what is physically there." />;
+  const head = <PageHead title="Stock audit" />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top.</Banner></div></>;
   if (list.error) return <>{head}<div className="page-body"><ErrorNote error={list.error} onRetry={list.reload} /></div></>;
   if (!list.data) return <>{head}<div className="page-body"><Loading what="the stock audits" /></div></>;

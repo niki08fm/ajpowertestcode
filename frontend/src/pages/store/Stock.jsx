@@ -26,7 +26,7 @@ export default function StoreStock() {
   const [cat, setCat] = useState('All');
   const [flt, setFlt] = useState(params.get('flt') || 'all');
   const [page, setPage] = useState(1);
-  const head = <PageHead title="Stock" sub="What the store holds, and how much of it is free to send" />;
+  const head = <PageHead title="Stock" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the stock" /></div></>;
   const setView = (v) => { setView0(v); try { localStorage.setItem('ajp.stockview2', v); } catch { /* only a convenience */ } };

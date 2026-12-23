@@ -136,6 +136,16 @@ Production rules for every rebuilt screen:
   Report; the stock audit opens from Today), Today with your documents and
   their status and the store log, and the picker counter with −10, +10 and All.
 
+- Documents that run to hundreds of items (24 Dec 2026, branch backup/doc-view):
+  one view, `components/DocView.jsx` + `docView.css`, on Orders (`/procure/orders`)
+  and Challans (`/challans`), web and phone. The list of documents on the left, the
+  open one beside it; its head and tabs stay, only the items scroll, in one frame,
+  with the column names and the category held on top; an item opens under itself
+  (rate, make, PRNs, which delivery brought it). One filter symbol, one papers
+  symbol. It replaces the challan drawn as paper; the goods receipt still is, and
+  the order signing page, PRNs and Approvals come next. No explanation line under a
+  page title anywhere.
+
 - Procurement ✅ Home (to do at a glance, short in the store, needs you;
   stock check, orders in flight and buying numbers under Customize); PRNs
   (to decide with the suggestion — free stock first, soonest needed first —

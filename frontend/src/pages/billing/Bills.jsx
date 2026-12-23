@@ -8,7 +8,7 @@ import { BillTable } from './common';
 export default function Bills() {
   const [sp, setSp] = useSearchParams();
   const r = useApi('/billdesk/bills');
-  const head = <PageHead title="RA bills" sub="Running-account bills and where each one stands." />;
+  const head = <PageHead title="RA bills" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the bills" /></div></>;
   const all = r.data.rows; const open = all.filter((b) => b.status !== 'RAISED');

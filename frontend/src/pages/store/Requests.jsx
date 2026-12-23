@@ -42,8 +42,8 @@ export default function StoreRequests() {
   const [sent, setSent] = useState(null);
   const [cartCount, setCartCount] = useState(null);
   const [open, setOpen] = useState(null);
-  const head = mine ? <PageHead back={{ to: '/', label: 'Home' }} title="Request material" sub="Put what the store needs in the cart, then send it to Procurement as one indent." />
-    : <PageHead back={{ to: '/', label: 'Home' }} title="Store indents" sub="What the central store asked Procurement for, and where each indent stands. A store indent needs no approval." />;
+  const head = mine ? <PageHead back={{ to: '/', label: 'Home' }} title="Request material" />
+    : <PageHead back={{ to: '/', label: 'Home' }} title="Store indents" />;
   const err = r.error || c.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { r.reload(); c.reload(); }} /></div></>;
   if (!r.data || (mine && !c.data)) return <>{head}<div className="page-body"><Loading what="the indents" /></div></>;

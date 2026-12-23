@@ -39,7 +39,7 @@ export default function Fin() {
   const fin = useApi(mo.now && !bySite ? `/mgmt/fin?month=${m}${project !== 'ALL' ? `&siteId=${project}` : ''}${b}` : null, [m, project, bySite, mo.now, mo.branchId]);
   const site = useApi(mo.now && bySite ? `/mgmt/money?from=${pf}&to=${pt}${b}` : null, [pf, pt, bySite, mo.now, mo.branchId]);
 
-  const head = <PageHead title="Financials" sub="Profit and loss month by month — billed, material, site expenses and margin, before labour. Switch between the visual and the statement." />;
+  const head = <PageHead title="Financials" />;
   const err = mo.error || fin.error || site.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { mo.reload(); fin.reload(); site.reload(); }} /></div></>;
   if (!mo.data || (!bySite && !fin.data) || (bySite && !site.data)) return <>{head}<div className="page-body"><Loading what="the figures" /></div></>;

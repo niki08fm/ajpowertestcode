@@ -1,18 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../App';
-import { api, qty, units, dmy, today, canWrite, plural } from '../api';
+import { api, qty, units, dmy, today, canWrite } from '../api';
 import { printDoc } from '../download';
-import {
-  useApi, Card, Empty, Loading, ErrorNote, Banner, Field, Modal, Meter, useToast, Code, Status,
-  DateField, DocHead, NextStep,
-} from '../components/ui';
-import { PrnLink } from '../components/StorePrn';
-import { DcPapers } from './store/common';
-import { Paper, Rail, Mini } from './store/Paper';
+import { useApi, Loading, ErrorNote, Banner, Field, Modal, useToast, Code, Status, DateField } from '../components/ui';
+import { Workbench, DocList, Doc, Lines, LineDetail, Linked, Story, FilterButton, IconMenu, useLines, useNarrow } from '../components/DocView';
+import { openDoc } from '../components/DocPanel';
+import { useDcPapers, daysSince } from './store/common';
 import { Icon } from '../components/icons';
-import { DocTop, MoreTabs } from '../components/proto';
-import { dcState, prnStage } from '../vocab';
+import { dcState } from '../vocab';
+import { D } from '../lib/fmt';
 
 /**
  * Delivery challans.
@@ -31,213 +28,104 @@ const EVENT_WORD = {
   Drafted: 'Saved as draft',
 };
 
+const F = { all: () => true, part: (d) => d.state === 'PART_ACK', road: (d) => d.state === 'IN_TRANSIT', in: (d) => d.state === 'ACKNOWLEDGED' };
+const NAMES = { all: 'All challans', part: 'Not received in full', road: 'On the road', in: 'Received' };
+const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
+
 /**
- * Where a challan has got to, left to right.
- *
- * A lorry goes through four states and it should be readable at a
- * glance which one it is in.
+ * Challans: every one the store sent on the left, the open one beside it
+ * (components/DocView.jsx). A challan opened by a site, a manager or from a
+ * link has the page to itself.
  */
-/** The challan's steps for the head of its page. */
-function dcSteps(dc) {
-  const acked = Number(dc.acked_qty); const sent = Number(dc.sent_qty); const left = Number(dc.in_transit_qty);
-  const gone = dc.status !== 'DRAFT' && dc.status !== 'CANCELLED';
-  const shortNow = gone && acked > 0 && left > 0.0005;
-  return [
-    { label: 'Packed', sub: dc.created_by_name || '', cls: 'done' },
-    { label: 'Dispatched', sub: dc.dispatched_at ? dmy(dc.dispatched_at) : '', cls: gone ? 'done' : 'now' },
-    { label: 'Received at site', sub: gone ? `${qty(acked)} of ${qty(sent)}` : '', cls: acked > 0 ? 'done' : gone ? 'now' : '' },
-    { label: shortNow ? `${qty(left)} not received` : 'Complete', sub: shortNow ? 'short or still on the road' : '', cls: shortNow ? 'bad' : gone && left <= 0.0005 && acked > 0 ? 'done' : '' },
-  ];
-}
-
-
-/* ===================================================================
-   One challan: what went, and what the site has received.
-   =================================================================== */
-export function ChallanDetail() {
+export default function Challans() {
   const { id } = useParams();
   const nav = useNavigate();
+  const phone = useNarrow();
+  const { store, storeId, setCrumb } = useApp();
+  const solo = !!id && !store;
+  const r = useApi(solo ? null : storeId ? `/challans?fromSiteId=${storeId}&state=ALL` : '/challans?state=ALL', [storeId, solo]);
+  const [find, setFind] = useState('');
+  const [show, setShow] = useState('all');
+  const mine = (r.data || []).filter((d) => d.state !== 'DRAFT' && d.state !== 'CANCELLED');
+  const cur = id ? Number(id) : (!phone && (mine.find(F.part) || mine.find(F.road) || mine[0])?.dc_id) || null;
+  const no = mine.find((d) => d.dc_id === cur)?.doc_no;
+  useEffect(() => { setCrumb?.({ path: id ? `/challans/${id}` : '/challans', title: id && no ? no : '' }); }, [id, no, setCrumb]);
+
+  if (solo) return <Workbench open><ChallanDoc key={id} id={id} wide back={() => nav(-1)} /></Workbench>;
+  if (r.error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={r.error} onRetry={r.reload} /></div>;
+  if (!r.data) return <Loading what="the challans" />;
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = mine.filter(F[show]).filter((d) => words.every((w) => `${d.doc_no} ${d.to_name} ${d.vehicle_no || ''} ${d.driver || ''} ${d.prns || ''}`.toLowerCase().includes(w)));
+  const line = (d) => {
+    const n = daysSince(String(d.dc_date).slice(0, 10)); const pct = Number(d.sent_qty) ? Math.floor((Number(d.acked_qty) / Number(d.sent_qty)) * 100) : 0;
+    return { id: d.dc_id, title: d.to_name, sub: d.doc_no, right: D(d.dc_date), pct: d.state === 'PART_ACK' ? pct : 0,
+      note: d.state === 'PART_ACK' ? `${pct}% received` : d.state === 'ACKNOWLEDGED' ? '' : n ? `${days(n)} out` : 'Sent today', tone: d.state === 'PART_ACK' ? 'bad' : d.state === 'IN_TRANSIT' && n > 1 ? 'warn' : '' };
+  };
+  return (
+    <Workbench open={!!id} list={(
+      <DocList sel={cur} onPick={(k) => nav(`/challans/${k}`)} find={find} setFind={setFind} ph="Site, challan, vehicle or PRN"
+        groups={['part', 'road', 'in'].map((k) => ({ k, label: NAMES[k], rows: list.filter(F[k]).map(line) }))}
+        filters={<FilterButton label="Filter challans" sets={[{ k: 'show', label: 'Show', value: show, set: setShow, options: ['all', 'part', 'road', 'in'].filter((k) => k === 'all' || mine.some(F[k])).map((k) => [k, NAMES[k], mine.filter(F[k]).length]) }]} />}
+        empty={words.length || show !== 'all' ? 'No challan matches.' : 'No challan has been sent yet.'} />)}>
+      {cur ? <ChallanDoc key={cur} id={cur} back={() => nav('/challans')} changed={r.reload} /> : <section className="dv-doc" />}
+    </Workbench>
+  );
+}
+
+/** One challan: what went, what the site has signed for, and what is still owed. Quantities only. */
+function ChallanDoc({ id, back, changed, wide }) {
+  const nav = useNavigate();
   const toast = useToast();
-  const { data, error, loading, reload } = useApi(`/challans/${id}`, [id]);
-  const [acking, setAcking] = useState(false);
   const { store } = useApp();
+  const { data, error, reload } = useApi(`/challans/${id}`, [id]);
+  const papers = useDcPapers(id);
+  const [acking, setAcking] = useState(false);
+  const [tab, setTab] = useState('items');
+  const rows = useMemo(() => (data?.lines || []).map((l) => ({ key: l.dc_line_id, name: l.item_name, code: l.item_code, make: l.make_name, cat: l.category, uom: l.uom, full: Number(l.sent_qty), got: Number(l.acked_qty), against: l.against })), [data]);
+  const gone = !!data && data.status !== 'DRAFT' && data.status !== 'CANCELLED';
+  const ctl = useLines(rows, gone ? { left: 'Pending', part: 'Part received', done: 'Received in full' } : null);
+  if (error) return <section className="dv-doc"><div style={{ padding: 24 }}><ErrorNote error={error} onRetry={reload} /></div></section>;
+  if (!data) return <section className="dv-doc"><Loading what="the challan" /></section>;
 
-  if (loading && !data) return <Loading what="the delivery challan" />;
-  if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
-
+  const fresh = () => { reload(); changed?.(); };
   const dispatch = async () => {
     try {
       const r = await api.post(`/challans/${id}/dispatch`);
       toast(`Dispatched — ${units(r.inTransitQty)} on the road until the site confirms receipt`, 'ok');
-      reload();
+      fresh();
     } catch (e) { toast(e.message, 'bad'); }
   };
-
-  // the Store department reads its challan as paper, its status stamped on it (premium design, Dec 2026)
-  if (store) {
-    const sent = Number(data.sent_qty); const acked = Number(data.acked_qty); const left = Number(data.in_transit_qty);
-    const gone = data.status !== 'DRAFT' && data.status !== 'CANCELLED';
-    const last = data.acks[data.acks.length - 1];
-    const stamp = data.status === 'DRAFT' ? ['Draft', 'b', 'Not dispatched yet'] : data.status === 'CANCELLED' ? ['Cancelled', 'r', '']
-      : data.state === 'ACKNOWLEDGED' ? ['Received', 'g', `In full, ${dmy(last?.ack_date)}`]
-        : acked > 0 ? ['Part received', 'r', `${qty(left)} not received`] : ['On the way', 't', data.dispatched_at ? `Left ${dmy(data.dispatched_at)}` : ''];
-    const trail = [['Packed', data.from_name, data.created_by_name || '', true],
-      ['Dispatched', data.vehicle_no ? `Vehicle ${data.vehicle_no}` : 'On the vehicle', data.dispatched_at ? dmy(data.dispatched_at) : '', gone],
-      ['Signed at site', data.to_name, last ? `${last.acked_by_name || ''} · ${dmy(last.ack_date)}` : '', acked > 0 && left <= 0.0005, acked > 0 && left > 0.0005 ? 'r' : '']];
-    const next = !gone ? 'Dispatch it when the lorry leaves the store.' : left > 0.0005 ? (acked > 0 ? `${qty(left)} still not received at ${data.to_name}. The site counts it again or it is reported short.` : `${data.to_name} signs for it when it arrives.`) : 'Nothing more to do.';
-    return (
-      <>
-        <div className="page-head">
-          <div style={{ minWidth: 0, flex: '1 1 420px' }}>
-            <button type="button" className="back" onClick={() => nav('/challans')}>{'← Challans'}</button>
-            <h1>{data.doc_no}</h1><p>{`${data.from_name} to ${data.to_name}`}</p>
-          </div>
-        </div>
-        <div className="page-body">
-          <div className="sv-dlay">
-            <Paper kind="Delivery challan" no={data.doc_no} stamp={stamp}
-              meta={[['From', data.from_name, data.dispatched_by_name ? `Packed by ${data.dispatched_by_name}` : ''],
-                ['To', data.to_name, data.prns.length ? `Against ${data.prns.map((x) => x.doc_no).join(', ')}` : 'No PRN behind it'],
-                ['Vehicle', data.vehicle_no || '—', data.driver ? `Driver: ${data.driver}` : '']]}
-              head={['#', 'Item', 'Unit', 'Sent', 'Received at site', 'Not yet received']} num={[3, 4, 5]}
-              rows={data.lines.map((l, i) => ({ flag: Number(l.in_transit_qty) > 0.0005 && Number(l.acked_qty) > 0, c: [i + 1,
-                <>{l.item_name}<br /><small style={{ color: '#5d6b7e' }}>{`${l.item_code}${l.make_name ? ` · ${l.make_name}` : ''}${l.against ? ` · for ${l.against}` : ''}`}</small></>,
-                l.uom, qty(l.sent_qty), <>{Number(l.acked_qty) ? qty(l.acked_qty) : '—'}<Mini v={Number(l.acked_qty)} of={Number(l.sent_qty)} warn={Number(l.in_transit_qty) > 0.0005 && Number(l.acked_qty) > 0} /></>,
-                Number(l.in_transit_qty) > 0.0005 ? <b>{qty(l.in_transit_qty)}</b> : '—'] }))}
-              foot={['', `Total · ${data.lines.length} ${data.lines.length === 1 ? 'line' : 'lines'}`, '', qty(sent), qty(acked), qty(left)]}
-              note={last?.note ? `${data.to_name}: “${last.note}”` : data.note || ''}
-              trail={trail} />
-            <Rail pill={<DcTag state={data.state} />} next={next} trail={trail}
-              actions={<>
-                <DcPapers id={id} label="PDF" kind="" />
-                {data.canDispatch && canWrite('/challans') ? <button className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch</button> : null}
-                {data.canAck && canWrite(`/challans/${id}/acknowledge`) ? <button className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button> : null}
-              </>}
-              linked={data.prns.map((p) => [p.doc_no, `${qty(p.on_this_dc)} on this challan · ${qty(p.to_deliver_qty)} still to deliver`, p.indent_id])}
-              onOpen={(pid) => nav(`/store/fulfil/${pid}`)} />
-          </div>
-        </div>
-        {acking && <AckModal dcId={id} onClose={() => setAcking(false)} onDone={() => { setAcking(false); reload(); }} />}
-      </>
-    );
-  }
-
+  const full = rows.filter((x) => x.got >= x.full - 0.0005).length;
+  const out = Number(data.days_out) || 0;
+  const last = data.acks[data.acks.length - 1];
+  const st = dcState(data.state);
+  // what happened, newest first, with what the site or the store wrote
+  const story = [...data.events.map((e) => ({ t: e.created_at, at: D(e.created_at), by: e.user_name, title: EVENT_WORD[e.action] || e.action, sub: e.detail })),
+    ...data.acks.filter((a) => a.note).map((a) => ({ t: a.created_at, at: D(a.ack_date), by: a.acked_by_name, title: `Note from ${data.to_name}`, note: a.note })),
+    ...(data.note ? [{ t: data.dispatched_at || '', at: D(data.dispatched_at || data.dc_date), by: data.created_by_name, title: 'Note from the store', note: data.note }] : [])]
+    .sort((a, b) => new Date(b.t) - new Date(a.t));
+  const detail = (x) => (
+    <LineDetail facts={[x.make ? ['Make', x.make] : null, ['For', x.against || 'No PRN']]} title="Signed for at site" none={gone ? 'The site has not signed for this yet.' : 'Not dispatched yet.'}
+      rows={data.acks.flatMap((a) => (a.lines || []).filter((l) => l.dc_line_id === x.key).map((l) => [D(a.ack_date), a.acked_by_name || 'Site', l.remark || '', `${qty(l.qty)} ${x.uom}`]))} />
+  );
   return (
     <>
-      <DocHead kind="Delivery challan"
-        back={<button type="button" className="btn sm ghost" style={{ marginLeft: -8 }} onClick={() => nav('/challans')}><Icon name="arrowLeft" size={14} />Delivery challans</button>}
-        docNo={<Code>{data.doc_no}</Code>}
-        status={<DcTag state={data.state} />}
-        actions={
-          <>
-            <DcPapers id={id} label="Download" kind="" />
-            {data.canDispatch && canWrite('/challans') && <button className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch challan</button>}
-            {data.canAck && canWrite(`/challans/${id}/acknowledge`) && (
-              <button className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button>
-            )}
-          </>
-        } />
-      <div className="page-body">
-        <DocTop items={[['From', data.from_name], ['To', data.to_name],
-          ['Sent', data.dispatched_at ? dmy(data.dispatched_at) : 'Not yet', data.dispatched_by_name || ''],
-          ['Vehicle', data.vehicle_no || '—', data.driver || ''],
-          data.acks.length ? ['Signed by site', data.acks[data.acks.length - 1].acked_by_name || '—', dmy(data.acks[data.acks.length - 1].ack_date)] : ['Raised by', data.created_by_name || '—']]}
-          steps={dcSteps(data)} />
-
-        {Number(data.in_transit_qty) > 0 && data.status !== 'DRAFT' && (
-          <NextStep tone={Number(data.days_out) > 3 ? 'attention' : 'info'} icon="truck"
-            now={`${units(data.in_transit_qty)} not yet received at ${data.to_name}${Number(data.days_out) > 0 ? ` · on the road ${plural(data.days_out, 'day')}` : ''}`}
-            then={`It has left the store's stock and is not yet in stock at ${data.to_name}. Next: the site confirms what arrived.`} />
-        )}
-        {data.state === 'ACKNOWLEDGED' && (
-          <NextStep tone="done" icon="check"
-            now="Received in full"
-            then={`Everything sent (${units(data.sent_qty)}) is in stock at ${data.to_name}.`} />
-        )}
-        {data.status === 'DRAFT' && (
-          <NextStep tone="neutral" icon="draft" now="Draft — not dispatched"
-            then="Nothing has left the store. Dispatch it when the lorry leaves." />
-        )}
-
-                <Card title="Items on this challan" sub="Dispatched, received at site, and what is still on the road">
-          <div className="tw">
-            <table className="osheet">
-              <thead>
-                <tr>
-                  <th style={{ width: 110 }}>Item code</th><th>Item</th><th style={{ width: 60 }}>Unit</th>
-                  <th className="rt">Dispatched</th><th className="rt">Received at site</th>
-                  <th className="rt">Not yet received</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.lines.map((l) => (
-                  <tr key={l.dc_line_id}>
-                    <td><Code>{l.item_code}</Code></td>
-                    <td>{l.item_name}
-                      {l.against && <small>For <Code>{l.against}</Code></small>}</td>
-                    <td>{l.uom}</td>
-                    <td className="rt mono">{qty(l.sent_qty)}</td>
-                    <td className="rt mono">{Number(l.acked_qty) ? qty(l.acked_qty) : '—'}</td>
-                    <td className="rt mono">
-                      <b>{Number(l.in_transit_qty) ? qty(l.in_transit_qty) : '—'}</b>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th colSpan={3} className="rt">Total</th>
-                  <th className="rt mono">{qty(data.sent_qty)}</th>
-                  <th className="rt mono">{qty(data.acked_qty)}</th>
-                  <th className="rt mono">{qty(data.in_transit_qty)}</th>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        </Card>
-        <MoreTabs tabs={[
-          { k: 'prn', label: 'PRNs', n: data.prns.length, body: (
-              <div className="tw">
-                <table>
-                  <thead>
-                    <tr><th>PRN</th><th>Needed by</th><th className="rt">On this challan</th>
-                      <th style={{ width: 150 }}>Received at site</th>
-                      <th className="rt">Still to deliver</th><th>Material</th></tr>
-                  </thead>
-                  <tbody>
-                    {data.prns.map((p) => (
-                      <tr key={p.indent_id}>
-                        <td><PrnLink id={p.indent_id}>
-                          <Code>{p.doc_no}</Code></PrnLink></td>
-                        <td className="mono">{p.needed_by ? dmy(p.needed_by) : '—'}</td>
-                        <td className="rt mono"><b>{qty(p.on_this_dc)}</b></td>
-                        <td>
-                          <Meter value={Number(p.at_site_qty)} max={Number(p.indented_qty)} label="Received at site" />
-                          <small className="mono">
-                            {qty(p.at_site_qty)} of {qty(p.indented_qty)}</small>
-                        </td>
-                        <td className="rt mono">{qty(p.to_deliver_qty)}</td>
-                        <td><Status is={prnStage(p.stage)} /></td>
-                      </tr>
-                    ))}
-                    {!data.prns.length && (
-                      <tr><td colSpan={6}>
-                        <Empty title="This challan is not for any PRN">
-                          Stock can be dispatched without a PRN behind it.
-                        </Empty>
-                      </td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-          ) },
+      <Doc wide={wide} title={data.to_name} no={data.doc_no} status={[st.label, st.tone]} onBack={back} tab={tab} setTab={setTab}
+        actions={<>
+          {data.canDispatch && canWrite('/challans') ? <button type="button" className="btn pri" onClick={dispatch}><Icon name="truck" />Dispatch</button> : null}
+          {data.canAck && canWrite(`/challans/${id}/acknowledge`) ? <button type="button" className="btn pri" onClick={() => setAcking(true)}>Confirm receipt</button> : null}
+          <IconMenu label="Papers" items={papers.items(data.acks)} />
+        </>}
+        facts={[['From', data.from_name], data.dispatched_at ? ['Sent', D(data.dispatched_at), gone && full < rows.length && out > 0 ? `${days(out)} out` : data.dispatched_by_name, gone && full < rows.length && out > 3 ? 'bad' : ''] : ['Packed by', data.created_by_name || '—'],
+          data.vehicle_no ? ['Vehicle', data.vehicle_no] : null, data.driver ? ['Driver', data.driver, data.driver_phone] : null, last ? ['Signed by', last.acked_by_name || 'Site', D(last.ack_date)] : null]}
+        progress={gone ? { done: full, of: rows.length, pct: rows.length ? Math.floor((full / rows.length) * 100) : 0, word: 'items received in full' } : null}
+        tabs={[
+          { k: 'items', label: 'Items', n: rows.length, tools: rows.length > 8 ? ctl.tools : null, body: <Lines ctl={ctl} plain={!gone} heads={['Sent', 'Received', 'Pending']} detail={detail} /> },
+          data.prns.length ? { k: 'prn', label: 'PRNs', n: data.prns.length, body: <Linked rows={data.prns.map((p) => { const pc = Number(p.indented_qty) ? Math.floor((Number(p.at_site_qty) / Number(p.indented_qty)) * 100) : 0; return { id: p.indent_id, a: p.doc_no, b: p.needed_by ? `needed ${D(p.needed_by)}` : '', pct: Math.min(100, pc),
+            right: `${qty(p.on_this_dc)} on this challan`, note: Number(p.to_deliver_qty) > 0 ? `${qty(p.to_deliver_qty)} still to deliver` : 'nothing left to deliver', go: () => (store ? nav(`/store/fulfil/${p.indent_id}`) : openDoc(`/indents/${p.indent_id}`)) }; })} /> } : null,
+          { k: 'story', label: 'History', body: <Story rows={story} /> },
         ]} />
-      </div>
-
-      {acking && (
-        <AckModal dcId={id} onClose={() => setAcking(false)}
-          onDone={() => { setAcking(false); reload(); }} />
-      )}
+      {acking ? <AckModal dcId={id} onClose={() => setAcking(false)} onDone={() => { setAcking(false); fresh(); }} /> : null}
     </>
   );
 }

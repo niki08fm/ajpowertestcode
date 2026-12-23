@@ -25,7 +25,7 @@ export default function Cart() {
   const [ed, setEd] = useState({});
   const [where, setWhere] = useState(null);
   const [busy, setBusy] = useState(false);
-  const head = <PageHead title="Cart" sub="What you decided to buy, item by item, across PRNs and store indents. Pick what to order and compare quotes." />;
+  const head = <PageHead title="Cart" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the cart" /></div></>;
   const { groups, reqs } = r.data;

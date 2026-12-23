@@ -153,7 +153,7 @@ export function FulfilPrn() {
   const losses = useApi(`/storeops/losses?indentId=${id}`, [id]);
   const o = r.data?.prns.find((x) => String(x.prn.id) === String(id));
   const docNo = o?.prn.docNo || dcs.data?.doc_no || dcs.data?.docNo || 'PRN';
-  const head = <PageHead back={{ to: '/store/fulfil', label: 'PRNs to fulfil' }} title={docNo} sub="As the store sees it: asked, sent till date, still to send, the stock on the shelf and what is ready now — item by item." />;
+  const head = <PageHead back={{ to: '/store/fulfil', label: 'PRNs to fulfil' }} title={docNo} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRN" /></div></>;
   const ls = o ? o.lines : []; const st = o ? o.st : ['Not the store’s', 'neutral'];

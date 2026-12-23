@@ -61,7 +61,7 @@ export default function Access() {
   const [busy, setBusy] = useState(false);
   // a new password for somebody else: { u, pw, again }
   const [pw, setPw] = useState(null);
-  const head = <PageHead title="Logins and access" sub="Who can sign in, which projects they see, and what each role may do. Changes apply at once." />;
+  const head = <PageHead title="Logins and access" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the logins" /></div></>;
   const users = r.data.users;

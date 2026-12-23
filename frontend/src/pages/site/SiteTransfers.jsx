@@ -48,7 +48,7 @@ export default function SiteTransfers() {
   const ofUs = useApi(siteId ? `/transfers?fromSiteId=${siteId}` : null, [siteId]);
   const canAsk = canWrite('/transfers/ask');
   const head = (
-    <PageHead title="Site transfers" sub="Ask another site for material it holds, and answer what is asked of your site."
+    <PageHead title="Site transfers"
       actions={<>
         <Btn icon="flow" onClick={() => nav('/site/sent')}>Sent to other sites</Btn>
         {canAsk && siteId ? <Btn kind="pri" icon="plus" onClick={() => nav('/site/transfers/new')}>Ask another site</Btn> : null}

@@ -102,7 +102,7 @@ export default function PrnForm() {
   const sh = useApi(boqId ? `/indents/boq/${boqId}/sheet` : null, [boqId]);
   const head = (
     <PageHead back={{ to: '/indents', label: 'PRNs' }} title={id ? `Change ${ex.data?.docNo || ''}` : 'Raise a PRN'}
-      sub="The site’s BOQ as it was prepared. Type a quantity against the lines you need." />
+      />
   );
   const body = (x) => <>{head}<div className="page-body">{x}</div></>;
 

@@ -264,7 +264,7 @@ function NewSite() {
     return (
       <>
         <PageHead back={{ to: '/sites', label: 'Sites' }} title="New site"
-          sub="Name the team that runs it. The client’s work order can come now or later." />
+          />
         <div className="page-body">
           <StepHead at={1} />
           {offerBanner}

@@ -26,7 +26,7 @@ export default function Losses() {
   const [mark, setMark] = useState(false);
   const isStore = access?.role === 'Store';
   const r = useApi(`/storeops/losses?${isStore ? qs : ''}`, [qs, isStore]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Damage & missing" sub="Every damage and missing note from the store: Procurement checks it, Management approves it, then the stock changes." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Damage & missing" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the notes" /></div></>;
   const all = r.data;

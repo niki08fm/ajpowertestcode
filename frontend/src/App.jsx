@@ -71,7 +71,6 @@ const ProcDecidePrn = lazy(() => import('./pages/procure/Decide').then((m) => ({
 const ProcCart = lazy(() => import('./pages/procure/Cart'));
 const ProcCheckout = lazy(() => import('./pages/procure/Checkout'));
 const ProcOrders = lazy(() => import('./pages/procure/Orders'));
-const ProcOrder = lazy(() => import('./pages/procure/Orders').then((m) => ({ default: m.OrderDetail })));
 const ProcStock = lazy(() => import('./pages/procure/Stock'));
 const ProcSuppliers = lazy(() => import('./pages/procure/Suppliers'));
 const ProcStockItem = lazy(() => import('./pages/procure/Stock').then((m) => ({ default: m.ProcStockItem })));
@@ -107,7 +106,7 @@ const Loss = lazy(() => import('./pages/store/Losses').then((m) => ({ default: m
 const StockAudit = lazy(() => import('./pages/store/Audit'));
 const StoreRequests = lazy(() => import('./pages/store/Requests'));
 const StoreReceive = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreReceive })));
-const StoreChallans = lazy(() => import('./pages/store/ReceiveChallans').then((m) => ({ default: m.StoreChallans })));
+const Challans = lazy(() => import('./pages/Challans'));
 const StoreTransfers = lazy(() => import('./pages/store/Transfers'));
 const StoreTransfer = lazy(() => import('./pages/store/Transfers').then((m) => ({ default: m.StoreTransfer })));
 const SiteProgress = lazy(() => import('./pages/site/Progress'));
@@ -121,7 +120,6 @@ const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const Trends = lazy(() => import('./pages/reports/Trends'));
-const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
 const SiteTransfers = lazy(() => import('./pages/site/SiteTransfers'));
 const AskSite = lazy(() => import('./pages/site/SiteTransfers').then((m) => ({ default: m.AskSite })));
 const TransferDoc = lazy(() => import('./pages/site/SiteTransfers').then((m) => ({ default: m.TransferDoc })));
@@ -1050,9 +1048,9 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/grns/:id" element={<GrnDetail />} />
                 <Route path="/stock" element={<StoreStock />} />
                 <Route path="/movements" element={<Navigate to="/stock" replace />} />
-                <Route path="/challans" element={<StoreChallans />} />
+                <Route path="/challans" element={<Challans />} />
                 <Route path="/challans/new" element={<Navigate to="/store/dispatch" replace />} />
-                <Route path="/challans/:id" element={<ChallanDetail />} />
+                <Route path="/challans/:id" element={<Challans />} />
                 <Route path="/site/inbox" element={<SiteReceive />} />
                 <Route path="/site/inbox/receive/:poId" element={<ReceivePo />} />
                 <Route path="/site/stock" element={<SiteStock />} />
@@ -1090,7 +1088,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/procure/cart" element={<ProcCart />} />
                 <Route path="/procure/checkout" element={<ProcCheckout />} />
                 <Route path="/procure/orders" element={<ProcOrders />} />
-                <Route path="/procure/orders/:key" element={<ProcOrder />} />
+                <Route path="/procure/orders/:key" element={<ProcOrders />} />
                 <Route path="/procure/stock" element={<ProcStock />} />
                 <Route path="/procure/stock/:itemId" element={<ProcStockItem />} />
                 {/* Pending PRNs, To buy and the comparison and order lists became PRNs, Cart and Orders */}

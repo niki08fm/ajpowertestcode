@@ -40,7 +40,7 @@ export default function StoreTransfers() {
   const [raise, setRaise] = useState(false);
   const head = (
     <PageHead back={{ to: '/', label: 'Home' }} title="Store transfers"
-      sub="Send stock to another central store — with Procurement's approval — and receive what other stores send you."
+     
       actions={isStore && me ? <Btn kind="pri" icon="plus" onClick={() => setRaise(true)}>New transfer</Btn> : null} />
   );
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;

@@ -24,7 +24,7 @@ export default function Tracker({ lead = null, inDocs = false }) {
   const set = (o) => setSp(qs({ view: inDocs ? 'pending' : '', tab, type: kind, ...o }), { replace: true });
   const b = mo.branchId ? `branchId=${mo.branchId}` : '';
   const r = useApi(`/mgmt/tracker?${[b, project !== 'ALL' ? `siteId=${project}` : ''].filter(Boolean).join('&')}`, [project, mo.branchId]);
-  const head = inDocs ? <>{/* the Documents page gives the head */}</> : <PageHead title="Tracker" sub="Everything still open across the company — PRNs, comparisons, orders, challans, bills, expenses — where each one is, with whom and for how long. History keeps every closed one." />;
+  const head = inDocs ? <>{/* the Documents page gives the head */}</> : <PageHead title="Tracker" />;
   if (r.error) return <>{head}<div className="page-body">{lead}<ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body">{lead}<Loading what="every open document" /></div></>;
 

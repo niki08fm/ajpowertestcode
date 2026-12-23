@@ -637,7 +637,7 @@ async function orderList({ branchId, siteIds, key } = {}) {
   const t = today();
   for (const [k, ps] of byGroup) {
     const mine = ps.map((p) => {
-      const ls = lines.filter((l) => l.po_id === p.po_id).map((l) => ({ itemId: l.item_id, code: l.item_code, name: l.item_name, uom: l.uom, make: l.make_name,
+      const ls = lines.filter((l) => l.po_id === p.po_id).map((l) => ({ lineId: l.po_line_id, itemId: l.item_id, code: l.item_code, name: l.item_name, uom: l.uom, make: l.make_name,
         qty: N(l.ordered_qty), rcv: N(l.received_qty), rate: N(l.rate), gst: N(l.gst_rate), total: N(l.total) }));
       const o = ls.reduce((a, l) => a + l.qty * (l.rate || 1), 0); const rv = ls.reduce((a, l) => a + Math.min(l.rcv, l.qty) * (l.rate || 1), 0);
       return { id: p.po_id, docNo: p.doc_no, status: p.status, placeId: p.deliver_to_id, place: p.deliver_to_name, placeKind: p.deliver_to_type, location: p.deliver_to_location,
@@ -745,7 +745,7 @@ router.get('/orders/:key', wrap(async (req, res) => {
   const [o] = await orderList({ key: req.params.key });
   if (!o) throw notFound('No such order');
   const grns = o.pos.length ? await many(
-    `SELECT g.id, g.doc_no, g.receipt_date, g.created_at, g.po_id, g.received_at, s.name AS place, u.name AS by_name,
+    `SELECT g.id, g.doc_no, g.receipt_date, g.supplier_dc, g.created_at, g.po_id, g.received_at, s.name AS place, u.name AS by_name,
             GROUP_CONCAT(CONCAT(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM FORMAT(gl.qty, 3))), ' ', un.code, ' ', it.name) SEPARATOR ', ') AS what
        FROM goods_receipts g JOIN sites s ON s.id = g.received_at LEFT JOIN users u ON u.id = g.received_by
        JOIN goods_receipt_lines gl ON gl.grn_id = g.id JOIN purchase_order_lines pol ON pol.id = gl.po_line_id
@@ -755,6 +755,17 @@ router.get('/orders/:key', wrap(async (req, res) => {
     `SELECT sp.name, sp.gstin, sp.address, cs.credit_days, cs.delivery_days, cs.discount_pct
        FROM suppliers sp LEFT JOIN comparisons c ON c.id = ? LEFT JOIN comparison_suppliers cs ON cs.comparison_id = c.id AND cs.supplier_id = sp.id
       WHERE sp.id = COALESCE(?, c.chosen_supplier_id)`, [o.cmp?.id || 0, o.supplierId || null]) : null;
+  // what each delivery brought and what each PRN is waiting for, line by line; each line's category
+  const poIds = o.pos.map((p) => p.id);
+  const [got, asks, cats] = o.pos.length ? await Promise.all([
+    many(`SELECT gl.grn_id, gl.po_line_id, gl.qty FROM goods_receipt_lines gl JOIN goods_receipts g ON g.id = gl.grn_id WHERE g.po_id IN (?) AND g.status = 'CONFIRMED' ORDER BY gl.id`, [poIds]),
+    many(`SELECT pli.indent_id, pli.po_line_id, SUM(pli.qty) AS qty FROM po_line_indents pli JOIN purchase_order_lines pl ON pl.id = pli.po_line_id WHERE pl.po_id IN (?) GROUP BY pli.indent_id, pli.po_line_id`, [poIds]),
+    many(`SELECT pl.id, c.name FROM purchase_order_lines pl JOIN items it ON it.id = pl.item_id JOIN item_categories c ON c.id = it.category_id WHERE pl.po_id IN (?)`, [poIds]),
+  ]) : [[], [], []];
+  const catOf = new Map(cats.map((x) => [x.id, x.name]));
+  for (const p of o.pos) for (const l of p.lines) l.cat = catOf.get(l.lineId) || 'Other';
+  const by = (rows, k) => { const m = new Map(); for (const x of rows) { if (!m.has(x[k])) m.set(x[k], []); m.get(x[k]).push({ lineId: x.po_line_id, qty: N(x.qty) }); } return m; };
+  const gotBy = by(got, 'grn_id'); const askBy = by(asks, 'indent_id');
   // the PRNs this order supplies, with how much of each is on it and how far each PRN has got
   const prns = o.pos.length ? await many(
     `SELECT i.id, i.doc_no, s.name AS site, u.name AS by_name, i.indent_date, i.needed_by, SUM(pli.qty) AS on_order,
@@ -764,8 +775,8 @@ router.get('/orders/:key', wrap(async (req, res) => {
        LEFT JOIN v_indent_pipeline vp ON vp.indent_id = i.id
       WHERE pl.po_id IN (?) GROUP BY i.id ORDER BY i.needed_by IS NULL, i.needed_by, i.doc_no`, [o.pos.map((p) => p.id)]) : [];
   res.json({ ...o, supplierInfo: sup, prns: prns.map((x) => ({ id: x.id, docNo: x.doc_no, site: x.site, by: x.by_name, raised: iso(x.indent_date), need: iso(x.needed_by),
-    onOrder: Number(x.on_order), asked: Number(x.indented_qty) || 0, atSite: Number(x.at_site_qty) || 0, stage: x.stage })),
-    history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, what: g.what })) });
+    onOrder: Number(x.on_order), asked: Number(x.indented_qty) || 0, atSite: Number(x.at_site_qty) || 0, stage: x.stage, items: askBy.get(x.id) || [] })),
+    history: orderHistory(o, grns), grns: grns.map((g) => ({ id: g.id, docNo: g.doc_no, date: iso(g.receipt_date), poId: g.po_id, placeId: g.received_at, place: g.place, by: g.by_name, supplierDc: g.supplier_dc, what: g.what, items: gotBy.get(g.id) || [] })) });
 }));
 
 /**

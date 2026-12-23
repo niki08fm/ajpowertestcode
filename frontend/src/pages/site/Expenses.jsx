@@ -42,7 +42,7 @@ export default function Expenses() {
   const cats = useApi('/expenses/categories');
   const canRaise = canWrite('/expenses');
   const sites = (allSites || []).filter((s) => !siteId || s.id === Number(siteId));
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Expenses" sub="Money spent at the site, with a photo of the bill. The GM, Accounts and Management decide each claim." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Expenses" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data || !cats.data) return <>{head}<div className="page-body"><Loading what="the claims" /></div></>;
 

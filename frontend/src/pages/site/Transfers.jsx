@@ -37,7 +37,7 @@ export function SendRequests({ bare } = {}) {
   const [send, setSend] = useState(null);
   const r = useApi(siteId ? `/transfers?fromSiteId=${siteId}&show=ALL` : null, [siteId]);
   const nav = useNavigate();
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Send to another site" sub="Procurement asks your site to send material it holds to another site. Answer, then dispatch it on a challan."
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Send to another site"
     actions={<Btn icon="sent" onClick={() => nav('/site/sent')}>Sent to other sites</Btn>} />;
   // inside Site transfers the page head and body are the page's own
   const wrap = (body) => (bare ? body : <>{head}<div className="page-body">{body}</div></>);
@@ -182,7 +182,7 @@ export function SentElsewhere() {
   const [reorder, setReorder] = useState(false);
   const hist = useApi(siteId ? `/transfers/site/${siteId}/history` : null, [siteId]);
   const lent = useApi(siteId ? `/transfers/site/${siteId}/lent-out?show=ALL` : null, [siteId]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Sent to other sites" sub="What your site sent to another site, and reordering it from the store." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Sent to other sites" />;
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top.</Banner></div></>;
   const err = hist.error || lent.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { hist.reload(); lent.reload(); }} /></div></>;

@@ -40,7 +40,7 @@ export default function Items() {
   }));
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Item master" sub="Every item we stock and buy." />
+      <PageHead back={{ to: '/', label: 'Home' }} title="Item master" />
       <div className="page-body">
         {can
           ? <div><Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn></div>

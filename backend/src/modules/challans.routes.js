@@ -93,7 +93,7 @@ router.get('/:id', wrap(async (req, res) => {
       WHERE dc.id = ?`, [dc.dc_id]);
 
   const lines = await many(
-    `SELECT l.*,
+    `SELECT l.*, (SELECT c.name FROM items it JOIN item_categories c ON c.id = it.category_id WHERE it.id = l.item_id) AS category,
             (SELECT GROUP_CONCAT(CONCAT(i.doc_no, ': ', TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM ROUND(dli.qty, 3)))) ORDER BY i.doc_no SEPARATOR ' · ')
                FROM dc_line_indents dli JOIN indents i ON i.id = dli.indent_id
               WHERE dli.dc_line_id = l.dc_line_id) AS against
@@ -110,7 +110,7 @@ router.get('/:id', wrap(async (req, res) => {
   // counted off the lorry, not just how much
   if (acks.length) {
     const al = await many(
-      `SELECT al.ack_id, al.qty, al.remark, l.item_code, l.item_name, l.uom,
+      `SELECT al.ack_id, al.dc_line_id, al.qty, al.remark, l.item_code, l.item_name, l.uom,
               l.rate, l.sent_qty, ROUND(al.qty * l.rate, 2) AS line_value
          FROM dc_acknowledgement_lines al
          JOIN v_dc_line_status l ON l.dc_line_id = al.dc_line_id

@@ -58,7 +58,7 @@ export default function Sites() {
   return (
     <>
       <PageHead back={{ to: '/', label: 'Home' }} title="Sites"
-        sub="Every project, with its client, its team and how far its BOQ has come"
+       
         actions={canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null} />
       <div className="page-body">
         <div className="chiprow" role="group" aria-label="Show sites by stage">

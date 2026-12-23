@@ -36,7 +36,7 @@ export function SiteBills() {
   const nav = useNavigate();
   const r = useApi('/rabills');
   const [view, setView] = useState(null);
-  const head = (act) => <PageHead title="RA bills" sub="Prepare the next running-account bill line by line and send it to Billing." actions={act} />;
+  const head = (act) => <PageHead title="RA bills" actions={act} />;
   if (r.error) return <>{head()}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head()}<div className="page-body"><Loading what="the bills" /></div></>;
   const rows = r.data.rows.filter((b) => !siteId || Number(b.siteId) === Number(siteId));

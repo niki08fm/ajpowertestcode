@@ -15,7 +15,7 @@ export default function BillProjects() {
   const nav = useNavigate();
   const { access } = useApp();
   const r = useApi('/billdesk/projects');
-  const head = <PageHead title="Projects" sub="Every project at a glance: contract, billed till date and what is left to bill. Open one for its bills, or raise the next RA bill." />;
+  const head = <PageHead title="Projects" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the projects" /></div></>;
   const bill = access.role === 'Billing';

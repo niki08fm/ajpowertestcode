@@ -52,7 +52,7 @@ export function ProjTable({ ps, title, sub }) {
 export default function Projects() {
   const { branchId, access } = useApp();
   const r = useApi(`/mgmt/projects${branchId ? `?branchId=${branchId}` : ''}`, [branchId]);
-  const head = <PageHead title="Projects" sub="Health, progress and money for each project in your view." />;
+  const head = <PageHead title="Projects" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the projects" /></div></>;
   const ps = r.data.rows;

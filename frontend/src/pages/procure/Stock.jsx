@@ -28,7 +28,7 @@ export default function StockEverywhere() {
   const [limit, setLimit] = useState(150);
   const [view, setView0] = useState(() => { try { return localStorage.getItem(VKEY) || (window.innerWidth < 760 ? 'cards' : 'grid'); } catch { return 'grid'; } });
   const setView = (v) => { setView0(v); try { localStorage.setItem(VKEY, v); } catch { /* only a convenience */ } };
-  const head = <PageHead title="Stock everywhere" sub="What every store and site holds right now, and where each item lies. Click an item for how much is where." />;
+  const head = <PageHead title="Stock everywhere" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the stock" /></div></>;
   const d = r.data;

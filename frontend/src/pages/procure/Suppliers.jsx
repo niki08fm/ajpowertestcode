@@ -14,7 +14,7 @@ import { SupplierForm } from '../../components/SupplierForm';
 export default function ProcSuppliers() {
   const r = useApi('/procure/suppliers');
   const [open, setOpen] = useState(null);
-  const head = <PageHead title="Suppliers" sub="Who we buy from, and how they deliver." actions={<Btn kind="pri" icon="plus" onClick={() => setOpen('new')}>Add a supplier</Btn>} />;
+  const head = <PageHead title="Suppliers" actions={<Btn kind="pri" icon="plus" onClick={() => setOpen('new')}>Add a supplier</Btn>} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the suppliers" /></div></>;
   return (

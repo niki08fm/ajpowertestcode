@@ -10,7 +10,7 @@ import { Tools, Pill, Summary, TableCard, Pager } from './kit';
 import { downloadCsv } from '../../download';
 import { Icon } from '../../components/icons';
 import { D, todayIso } from '../../lib/fmt';
-import { useStoreQs, daysSince, plural, DcPapers } from './common';
+import { useStoreQs, plural } from './common';
 
 
 /**
@@ -128,61 +128,6 @@ export function StoreReceive() {
               </table>
             )}
         </TableCard>
-      </div>
-    </>
-  );
-}
-
-/**
- * Challans (design/prototype: SCR.Challans, store view). Every challan the
- * store sent, as a card with where it stands: packed, on the road, then
- * received in full or in part at the site. Each has its papers.
- */
-const DC_STEPS = ['Packed', 'On the road', 'At site'];
-export function StoreChallans() {
-  const nav = useNavigate();
-  const { storeId } = useApp();
-  const [tab, setTab] = useState('open');
-  const [find, setFind] = useState('');
-  const [page, setPage] = useState(1);
-  const r = useApi(storeId ? `/challans?fromSiteId=${storeId}&state=ALL` : '/challans?state=ALL', [storeId]);
-  const head = <PageHead title="Challans" sub="Every challan the store sent and where it stands, like an order you track" />;
-  if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!r.data) return <>{head}<div className="page-body"><Loading what="the challans" /></div></>;
-  const mine = r.data.filter((d) => d.state !== 'DRAFT' && d.state !== 'CANCELLED');
-  const F = { open: (d) => d.state === 'IN_TRANSIT' || d.state === 'PART_ACK', road: (d) => d.state === 'IN_TRANSIT', part: (d) => d.state === 'PART_ACK', in: (d) => d.state === 'ACKNOWLEDGED', all: () => true };
-  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = mine.filter(F[tab]).filter((d) => words.every((w) => `${d.doc_no} ${d.to_name} ${d.vehicle_no || ''} ${d.driver || ''} ${d.prns || ''}`.toLowerCase().includes(w)));
-  const per = 10; const at = Math.min(page, Math.max(1, Math.ceil(shown.length / per)));
-  const tabs = [['open', 'Not received in full'], ['road', 'On the road'], ['part', 'Part received'], ['in', 'Received'], ['all', 'All']].map(([k, label]) => ({ k, label, n: mine.filter(F[k]).length }));
-  return (
-    <>
-      {head}
-      <div className="page-body">
-        <section className="sv-panel">
-          <Tools tabs={tabs} tab={tab} setTab={(k) => { setTab(k); setPage(1); }} find={find} setFind={(v) => { setFind(v); setPage(1); }} ph="Site, challan, vehicle or PRN" count={shown.length} />
-          {shown.length ? <div className="sv-orders">{shown.slice((at - 1) * per, at * per).map((d) => {
-            const n = daysSince(String(d.dc_date).slice(0, 10));
-            const step = d.state === 'ACKNOWLEDGED' ? 3 : d.state === 'PART_ACK' ? 2 : 1;
-            const sent = Number(d.sent_qty) || 0; const got = Number(d.acked_qty) || 0;
-            const st = d.state === 'ACKNOWLEDGED' ? ['Received', 'ok'] : d.state === 'PART_ACK' ? [`Short, ${Number(d.in_transit_qty).toLocaleString('en-IN')} not received`, 'bad']
-              : [n ? `On the road, ${n} ${n === 1 ? 'day' : 'days'}` : 'On the way, sent today', n > 1 ? 'warn' : 't'];
-            return (
-              <div key={d.dc_id} className="sv-order" role="button" tabIndex={0} onClick={() => nav(`/challans/${d.dc_id}`)} onKeyDown={(e) => { if (e.key === 'Enter') nav(`/challans/${d.dc_id}`); }}>
-                <span className={`sv-tag ${d.state === 'PART_ACK' ? 'r' : d.state === 'ACKNOWLEDGED' ? 'g' : 'b'}`}><Icon name="truck" size={16} /></span>
-                <span className="who"><b>{d.to_name}</b><small>{`${d.doc_no} · sent ${D(d.dc_date)}${d.vehicle_no ? ` · ${d.vehicle_no}` : ''}`}</small></span>
-                <span className={`sv-steps${d.state === 'PART_ACK' ? ' part' : ''}`} aria-label={DC_STEPS[Math.min(step, 2)]}>
-                  {DC_STEPS.map((l, k) => <span key={l} className={k < step ? 'd' : k === step ? 'n' : ''} title={l}><i />{k === 2 && d.state === 'PART_ACK' ? 'Short' : l}</span>)}
-                </span>
-                <span className="got"><span className="sv-bar"><i className={d.state === 'PART_ACK' ? 'r' : ''} style={{ width: `${sent ? Math.min(100, (got / sent) * 100) : 0}%` }} /></span>
-                  <small>{`${got.toLocaleString('en-IN')} of ${sent.toLocaleString('en-IN')} received`}</small></span>
-                <span className="end"><Pill tone={st[1]}>{st[0]}</Pill></span>
-                <span className="ic" onClick={(e) => e.stopPropagation()} role="presentation"><DcPapers id={d.dc_id} label="" kind="sm ghost" /></span>
-              </div>
-            );
-          })}</div> : <div className="sv-empty">{words.length ? 'No challan matches. Clear the search.' : tab === 'open' ? 'Every challan has been received in full.' : 'No challan here.'}</div>}
-          {shown.length > per ? <footer className="sv-tfoot"><Pager total={shown.length} page={at} setPage={setPage} per={per} /></footer> : shown.length ? <footer className="sv-tfoot"><span>{`${shown.length} ${shown.length === 1 ? 'challan' : 'challans'}`}</span><span>Every challan with its papers is also in Reports.</span></footer> : null}
-        </section>
       </div>
     </>
   );

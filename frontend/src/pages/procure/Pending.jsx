@@ -35,7 +35,7 @@ export default function Pending() {
   const [item, setItem] = useState(null);
   const [dl, setDl] = useState(false);
   const view = sp.get('view') === 'orders' ? 'orders' : 'items';
-  const head = (act) => <PageHead title="Pending with suppliers" sub="What approved orders still wait for — by item and by order, with the sites waiting — to follow up each supplier." actions={act} />;
+  const head = (act) => <PageHead title="Pending with suppliers" actions={act} />;
   if (r.error) return <>{head()}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head()}<div className="page-body"><Loading what="what is pending" /></div></>;
   const d = r.data; const o = d.options;

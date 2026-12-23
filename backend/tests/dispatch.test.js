@@ -345,6 +345,7 @@ describe('the Store sends only what is ready', () => {
     assert.equal(n(f.in_transit_qty), 50);
     assert.equal(whereItIs(f), 100);
     const dc = (await call(U.store)(`/challans/${r.body.id}`)).body;
+    assert.ok(dc.lines.every((l) => l.category), 'each line of a challan says its category');
     assert.equal(dc.transporter, 'Sri Balaji Transport');
     assert.equal(dc.lr_no, 'LR-4471');
     assert.equal(dc.to_code !== undefined, true);

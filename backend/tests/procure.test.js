@@ -223,6 +223,10 @@ describe('procurement', () => {
     // the PRNs it supplies, each with how much of it is on this order
     assert.ok(Array.isArray(d.body.prns) && d.body.prns.length >= 1, 'the order lists its PRNs');
     for (const x of d.body.prns) assert.ok(x.docNo && x.onOrder > 0, 'each PRN has its number and its quantity on this order');
+    // each line says its category, so a long order can be read section by section
+    for (const l of d.body.pos.flatMap((x) => x.lines)) assert.ok(l.lineId && l.cat, 'each line has its id and its category');
+    assert.ok(d.body.prns.every((x) => x.items.length && x.items.every((i) => i.lineId && i.qty > 0)), 'each PRN says which lines are for it');
+    assert.ok(Array.isArray(d.body.grns), 'and the deliveries');
     // its history: oldest first, and the last line says what it waits for
     const h = d.body.history;
     assert.ok(h.length >= 2, 'the order has a history');

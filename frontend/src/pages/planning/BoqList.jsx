@@ -96,7 +96,7 @@ export function BoqList() {
   return (
     <>
       <PageHead back={{ to: '/', label: 'Home' }} title="BOQs"
-        sub="Estimates for each project and where each one is in approval." />
+        />
       <div className="page-body">
         {board.error && <ErrorNote error={board.error} onRetry={reload} />}
         {loading && !data && !board.error ? <Loading what="BOQs" /> : (

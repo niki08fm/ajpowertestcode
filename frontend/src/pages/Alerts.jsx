@@ -59,7 +59,7 @@ export default function Alerts() {
   return (
     <>
       <PageHead title="Alerts"
-        sub="Challans not signed for a day after dispatch, short deliveries, PRNs past their needed-by date, and orders past their due date. Each clears itself once it is put right."
+       
         actions={<button className="btn" onClick={() => { reload(); refreshAlerts?.(); }}>Refresh</button>} />
       <div className="page-body">
         {error && <ErrorNote error={error} onRetry={reload} />}

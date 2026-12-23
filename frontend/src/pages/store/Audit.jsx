@@ -22,7 +22,7 @@ export default function Audit() {
   const qs = useStoreQs();
   const a = useApi(`/storeops/audits?${qs}`, [qs]);
   const st = useApi(`/storeops/stock?${qs}`, [qs]);
-  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Stock audit" sub="Count the shelves. Whatever does not match goes to Procurement, then Management, before the stock changes." />;
+  const head = <PageHead back={{ to: '/', label: 'Home' }} title="Stock audit" />;
   const err = a.error || st.error;
   if (err) return <>{head}<div className="page-body"><ErrorNote error={err} onRetry={() => { a.reload(); st.reload(); }} /></div></>;
   if (!a.data || !st.data) return <>{head}<div className="page-body"><Loading what="the shelves" /></div></>;

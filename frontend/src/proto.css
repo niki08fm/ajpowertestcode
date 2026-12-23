@@ -571,8 +571,8 @@ table.lp td small { display: block; color: var(--muted); font-size: 11.5px; }
 @media (max-width: 600px) { .who-n { display: none; } .brsel { max-width: 112px; } }
 @media (max-width: 900px) {
   .nav-scrim { display: block; position: fixed; inset: 0; background: var(--scrim); z-index: 45; }
-  .nav { position: fixed; left: 0; top: 0; bottom: 0; height: auto; transform: translateX(-100%); transition: transform .2s; box-shadow: var(--sh-float); padding-top: max(16px, env(safe-area-inset-top, 0px)); }
-  .nav.open { transform: none; }
+  .nav { position: fixed; left: 0; top: 0; bottom: 0; height: auto; transform: translateX(-100%); transition: transform .2s; box-shadow: none; padding-top: max(16px, env(safe-area-inset-top, 0px)); }
+  .nav.open { transform: none; box-shadow: var(--sh-float); }
   .topbtn.hamb { display: inline-flex; }
   .pipe { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-head h1 { font-size: 26px; }

@@ -42,7 +42,7 @@ export default function Checkout() {
   const keys = params.get('keys') || ''; const cmp = params.get('cmp') || '';
   const r = useApi(`/procure/checkout?${cmp ? `cmp=${cmp}` : `keys=${encodeURIComponent(keys)}`}`, [keys, cmp]);
   const title = r.data?.old ? (r.data.old.status === 'RETURNED' ? `Fix and resend ${r.data.old.docNo}` : `Place the order from ${r.data.old.docNo}`) : 'Place an order';
-  const head = <PageHead back={{ to: '/procure/cart', label: 'Cart' }} title={title} sub="Compare quotes, choose where it goes, then review and send for approval." />;
+  const head = <PageHead back={{ to: '/procure/cart', label: 'Cart' }} title={title} />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the order" /></div></>;
   return <>{head}<CheckoutBody key={keys + cmp} data={r.data} /></>;

@@ -31,7 +31,7 @@ export function DeptCards({ cards, ro }) {
 export default function Depts() {
   const { branchId } = useApp();
   const r = useApi(`/mgmt/depts${branchId ? `?branchId=${branchId}` : ''}`, [branchId]);
-  const head = <PageHead title="Departments" sub="Each department at a glance. Open one to see its own desk, read-only." />;
+  const head = <PageHead title="Departments" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the departments" /></div></>;
   return <>{head}<div className="page-body"><DeptCards cards={r.data.cards} /></div></>;
