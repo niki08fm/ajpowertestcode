@@ -11,6 +11,7 @@ import Success from '../../components/Success';
 import { D, num, todayIso } from '../../lib/fmt';
 import { useStoreQs, plural, q, clean, r3, DcPapers } from './common';
 import { bySite } from './StoreHome';
+import { Tools, Kpis } from './kit';
 import '../../storeDash.css';
 
 const STEPS = [['pick', 'Choose PRNs'], ['pack', 'Pack items'], ['send', 'Check & dispatch']];
@@ -53,35 +54,8 @@ export default function Pack() {
   const dcs = useApi(storeId ? `/challans?fromSiteId=${storeId}&state=ALL` : null, [storeId]);
   const [find, setFind] = useState('');
   const [flt, setFlt] = useState([]);
-  const [fOpen, setFOpen] = useState(false);
   const [open, setOpen] = useState(null);
-  const fRef = useRef(null);
-  // the filter closes on Escape or a click anywhere else
-  useEffect(() => {
-    if (!fOpen) return undefined;
-    const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : fRef.current && !fRef.current.contains(e.target)) setFOpen(false); };
-    document.addEventListener('mousedown', off); document.addEventListener('keydown', off);
-    return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', off); };
-  }, [fOpen]);
-  const head = <PageHead title="Pack & dispatch" sub="What is ready to go out, site by site · one challan per site"
-    actions={(
-      <div className="pk-tools">
-        <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search site, PRN or item…" aria-label="Search site, PRN or item" /></label>
-        <span style={{ position: 'relative' }} ref={fRef}>
-          <button type="button" className={`pk-fbtn${flt.length ? ' on' : ''}`} aria-expanded={fOpen ? 'true' : 'false'} onClick={() => setFOpen(!fOpen)}><FunnelIcon />Filter{flt.length ? <span className="n">{flt.length}</span> : null}</button>
-          {fOpen ? (
-            <div className="pk-fpanel" role="dialog" aria-label="Filter sites">
-              <h4>Show sites<button type="button" className="lnk" onClick={() => setFlt([])}>Clear all</button></h4>
-              <div><div className="lab">Status</div><div className="pk-chips">{FILTERS.map(([k, l]) => {
-                const on = flt.includes(k);
-                return <button key={k} type="button" className={`pk-chip${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} onClick={() => setFlt(on ? flt.filter((x) => x !== k) : [...flt, k])}>{l}</button>;
-              })}</div></div>
-              <Btn kind="pri" onClick={() => setFOpen(false)}>Done</Btn>
-            </div>
-          ) : null}
-        </span>
-      </div>
-    )} />;
+  const head = <PageHead title="Pack & dispatch" sub="What is ready to go out, site by site · one challan per site" />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="what is ready" /></div></>;
   const last = new Map();
@@ -102,8 +76,17 @@ export default function Pack() {
     <>
       {head}
       <div className="page-body sd">
+        <Kpis items={[
+          { k: 's', label: 'Sites to send to', v: all.length, sub: `${all.reduce((x, y) => x + y.prns.length, 0)} PRNs` },
+          { k: 'r', label: 'Ready to pack', v: all.filter((x) => x.ready > 0).length, sub: 'sites with something on the shelf', tone: all.some((x) => x.ready > 0) ? 'ok' : '' },
+          { k: 'l', label: 'Late', v: all.filter((x) => x.need && daysTo(x.need) < 0).length, sub: 'past the needed-by date', tone: all.some((x) => x.need && daysTo(x.need) < 0) ? 'bad' : '' },
+          { k: 'w', label: 'Waiting for stock', v: all.filter((x) => !x.ready && !x.part).length, sub: 'nothing on the shelf yet' },
+        ]} />
+        <section className="sv-panel">
+          <header><span><h3>Sites</h3><small>Soonest needed first · tap Pack to start, View more for each PRN</small></span>
+            <Tools find={find} setFind={setFind} ph="Site, PRN or item" filters={FILTERS.map(([k, label]) => ({ k, label }))} flt={flt} setFlt={setFlt} count={sites.length} /></header>
         {sites.length ? (
-          <div className="pk-board">{sites.map((s, i) => {
+          <div className="pk-board" style={{ padding: '0 16px 16px' }}>{sites.map((s, i) => {
             const dt = s.need ? daysTo(s.need) : null;
             const strip = dt == null ? 'var(--line)' : dt < 0 ? 'var(--red)' : dt === 0 ? 'var(--y)' : dt <= 3 ? 'oklch(0.50 0.15 255)' : dt <= 7 ? 'var(--g)' : 'var(--faint)';
             const isOpen = open === s.id;
@@ -133,8 +116,9 @@ export default function Pack() {
               </article>
             );
           })}</div>
-        ) : all.length ? <Card><Empty title="No site matches">Change the search or clear the filter.</Empty></Card>
-          : <Card><Empty title="Nothing to send">When Procurement tells the store to send something, or an order for a PRN arrives, the site shows here.</Empty></Card>}
+        ) : all.length ? <div className="sv-empty">No site matches. Change the search or clear the filter.</div>
+          : <div className="sv-empty">Nothing to send. When Procurement tells the store to send something, or an order for a PRN arrives, the site shows here.</div>}
+        </section>
       </div>
     </>
   );

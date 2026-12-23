@@ -91,7 +91,7 @@ export default function Fulfil() {
             find={tab === 'item' ? undefined : find} setFind={tab === 'item' ? undefined : go(setFind)} ph="Search PRN, site or item…"
             filters={tab === 'todo' ? FILTERS : undefined} flt={flt} setFlt={go(setFlt)}
             extra={<>
-              <button type="button" className="sk-ibtn" onClick={exportList}><Icon name="download" size={15} />Export</button>
+              <button type="button" className="sv-ibtn" title="Export the list to Excel" aria-label="Export the list to Excel" onClick={exportList}><Icon name="download" size={16} /></button>
               {isStore ? <button type="button" className="sk-ibtn pri" onClick={() => nav('/store/dispatch')}><Icon name="truck" size={15} />{'Pack & dispatch'}</button> : null}
             </>} />}
           foot={tab !== 'item' && rows.length ? <Pager total={rows.length} page={page} setPage={setPage} per={per} setPer={setPer} /> : null}>
@@ -111,7 +111,7 @@ export default function Fulfil() {
                     <td>{o.prn.site}</td>
                     <td className="dim">{D(o.prn.raised)}</td>
                     <td><Due need={o.prn.need} /></td>
-                    <td className="r num">{tab === 'road' ? ls.length : `${rd} / ${ls.length}`}</td>
+                    <td className="r num">{tab === 'road' ? ls.length : <span className="sv-qty"><span className="sv-bar"><i style={{ width: `${ls.length ? (rd / ls.length) * 100 : 0}%` }} /></span><span>{`${rd} / ${ls.length}`}</span></span>}</td>
                     <td><Pill tone={s.tone}>{s.label}</Pill></td>
                     <td className="r">{tab !== 'road' && isStore && o.lines.some((x) => x.ready > 0.0005)
                       ? <button type="button" className="lnk" onClick={(e) => { e.stopPropagation(); nav(`/store/dispatch/${o.prn.siteId}`); }}>{'Pack →'}</button>

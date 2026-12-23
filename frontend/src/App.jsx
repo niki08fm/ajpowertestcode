@@ -665,7 +665,7 @@ function Shell({ children }) {
   const topTitle = upTo ? upTo.label : section.bare ? (screen?.label || section.label) : (screen && !screen.hidden ? screen.label : section.label);
 
   return (
-    <div className={`app${storeApp ? ' store-app' : ''}${storeApp && onStoreTab(pathname) ? ' with-tabs' : ''}`}>
+    <div className={`app${section.id === 'store' ? ' dept-store' : ''}${storeApp ? ' store-app' : ''}${storeApp && onStoreTab(pathname) ? ' with-tabs' : ''}`}>
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
         mini={mini} onToggleMini={toggleMini} open={navOpen} onClose={() => setNavOpen(false)}

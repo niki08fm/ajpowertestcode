@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/icons';
 import '../../storeDash.css';
+import '../../storeV2.css';
 
 /*
  * The store's screens, classic: one row of tools (tabs, search, Filter),
@@ -10,60 +11,84 @@ import '../../storeDash.css';
 const FunnelIcon = () => <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8.5V20l-4-2v-4.5z" /></svg>;
 
 /**
- * Tabs, search and Filter for a store list.
+ * Tabs, then the one Filter button (design: premium prototype, Dec 2026):
+ * the search sits inside the Filter panel with the "show only" choices,
+ * so a list has no row of chips and no second search box.
  *   tabs:    [{ k, label, n }]  with tab / setTab
  *   filters: [{ k, label }]     with flt (array of keys) / setFlt
- *   extra:   a button that belongs to the screen (New transfer, Report damage)
+ *   extra:   buttons that belong to the screen (Export, New transfer)
  */
-export function Tools({ tabs, tab, setTab, find, setFind, ph, filters, flt = [], setFlt, extra }) {
+export function Tools({ tabs, tab, setTab, find, setFind, ph, filters, flt = [], setFlt, extra, count, popExtra, popN = 0, onClear }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const inp = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
+    inp.current?.focus();
     const off = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : ref.current && !ref.current.contains(e.target)) setOpen(false); };
     document.addEventListener('mousedown', off); document.addEventListener('keydown', off);
     return () => { document.removeEventListener('mousedown', off); document.removeEventListener('keydown', off); };
   }, [open]);
+  const n = flt.length + (find && find.trim() ? 1 : 0) + popN;
+  const clear = () => { setFlt?.([]); setFind?.(''); onClear?.(); };
+  const can = !!(setFind || filters || popExtra);
   return (
-    <div className="pk-tools sk-tools">
+    <div className="sv-tool">
       {tabs ? (
-        <div className="sk-tabs" role="tablist">{tabs.map((t) => (
+        <div className="sv-tabs" role="tablist">{tabs.map((t) => (
           <button key={t.k} type="button" role="tab" aria-selected={tab === t.k ? 'true' : 'false'} className={tab === t.k ? 'on' : ''} onClick={() => setTab(t.k)}>
-            {t.label}{t.n != null ? <b>{t.n}</b> : null}</button>))}
+            {t.label}{t.n != null ? <em>{t.n}</em> : null}</button>))}
         </div>
       ) : null}
-      {setFind ? <label className="pk-search"><Icon name="search" size={16} /><input value={find} onChange={(e) => setFind(e.target.value)} placeholder={ph} aria-label={ph} /></label> : null}
-      {filters ? (
-        <span style={{ position: 'relative' }} ref={ref}>
-          <button type="button" className={`pk-fbtn${flt.length ? ' on' : ''}`} aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen(!open)}><FunnelIcon />Filter{flt.length ? <span className="n">{flt.length}</span> : null}</button>
+      <span className="sv-sp" />
+      {n ? <button type="button" className="sv-btn ghost" onClick={clear}>Clear</button> : null}
+      {can ? (
+        <span className="sv-fwrap" ref={ref}>
+          <button type="button" className={`sv-btn${n ? ' on' : ''}`} aria-expanded={open ? 'true' : 'false'} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+            <FunnelIcon />Filter{n ? ` · ${n}` : ''}</button>
           {open ? (
-            <div className="pk-fpanel" role="dialog" aria-label="Filter">
-              <h4>Show only<button type="button" className="lnk" onClick={() => setFlt([])}>Clear all</button></h4>
-              <div className="pk-chips">{filters.map((f) => {
-                const on = flt.includes(f.k);
-                return <button key={f.k} type="button" className={`pk-chip${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} onClick={() => setFlt(on ? flt.filter((x) => x !== f.k) : [...flt, f.k])}>{f.label}</button>;
-              })}</div>
-              <button type="button" className="pk-go" style={{ justifyContent: 'center', height: 38 }} onClick={() => setOpen(false)}>Done</button>
+            <div className="sv-pop" role="dialog" aria-label="Filter">
+              {setFind ? (
+                <div><label htmlFor="sv-find">Search</label>
+                  <span className="sv-in-ic"><Icon name="search" size={16} /><input id="sv-find" ref={inp} className="sv-in" value={find} onChange={(e) => setFind(e.target.value)} placeholder={ph} /></span></div>
+              ) : null}
+              {filters ? (
+                <div><label>Show only</label>
+                  <div className="sv-ck">{filters.map((f) => {
+                    const on = flt.includes(f.k);
+                    return <button key={f.k} type="button" className={on ? 'on' : ''} aria-pressed={on ? 'true' : 'false'} onClick={() => setFlt(on ? flt.filter((x) => x !== f.k) : [...flt, f.k])}>{f.label}</button>;
+                  })}</div></div>
+              ) : null}
+              {popExtra || null}
+              <button type="button" className="sv-btn pri" onClick={() => setOpen(false)}>{count != null ? `Show ${count}` : 'Done'}</button>
             </div>
           ) : null}
         </span>
       ) : null}
-      {extra}
+      {extra ? <span className="sv-extra">{extra}</span> : null}
     </div>
   );
 }
 
-/** The band of numbers: [{ k, label, v, unit, color, sub, go }] */
+/** Number cards: [{ k, label, v, unit, color, sub, go, on, tone }] */
 export function Band({ items }) {
+  return <Kpis items={items} />;
+}
+
+/** The number cards of the premium design: label, the number, one line under it; each may filter or open. */
+export function Kpis({ items }) {
   return (
-    <div className="sd-band" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
-      {items.map((x) => (
-        <button key={x.k || x.label} type="button" className="sd-k" onClick={x.go} disabled={!x.go} aria-pressed={x.on ? 'true' : undefined} data-on={x.on ? '1' : undefined}>
-          <span className="l"><i style={{ background: x.color }} />{x.label}</span>
-          <span className="v">{x.v}<small>{x.unit}</small></span>
-          <span className="sub">{x.sub}</span>
-        </button>
-      ))}
+    <div className="sv-kpis">
+      {items.map((x) => {
+        const Tag = x.go ? 'button' : 'div';
+        return (
+          <Tag key={x.k || x.label} {...(x.go ? { type: 'button', onClick: x.go, 'aria-pressed': x.on ? 'true' : 'false' } : {})} className={`sv-kpi${x.on ? ' on' : ''}`}>
+            <span className="l"><span>{x.color ? <i style={{ background: x.color }} /> : null}{x.label}</span>{x.d ? <span className={`sv-d ${x.dc || ''}`}>{x.d}</span> : null}</span>
+            <span className="kr"><span><span className={`v${x.tone ? ` ${x.tone}` : ''}`}>{x.v}{x.unit ? <small>{x.unit}</small> : null}</span>
+              {x.sub ? <span className="s">{x.sub}</span> : null}</span>{x.spark || null}</span>
+          </Tag>
+        );
+      })}
     </div>
   );
 }
@@ -84,56 +109,42 @@ export function Track({ steps, at, warn }) {
 }
 
 /** A small coloured label. tone: ok | warn | bad | info | n */
-export const Pill = ({ tone = 'n', children }) => <span className={`sk-pill ${tone}`}>{children}</span>;
+export const Pill = ({ tone = 'n', children }) => <span className={`sv-pill ${tone}`}>{children}</span>;
 
-/**
- * The day at a glance, one white strip: a label block on the left, then a
- * few numbers between thin rules. Each number may filter the list below.
- *   items: [{ k, label, v, sub, tone, on, go }]   tone: bad | ok | n
- */
-export function Summary({ label = 'Today', icon = 'calendar', items }) {
-  return (
-    <div className="sk-sum">
-      <div className="lead"><span className="ic"><Icon name={icon} size={16} /></span><b>{label}</b></div>
-      {items.map((x) => (
-        <button key={x.k} type="button" className={`m${x.on ? ' on' : ''}`} onClick={x.go} disabled={!x.go} aria-pressed={x.go ? (x.on ? 'true' : 'false') : undefined}>
-          <span className="l">{x.label}</span>
-          <span className={`v${x.tone ? ` ${x.tone}` : ''}`}>{x.v}</span>
-          {x.sub ? <span className="s">{x.sub}</span> : null}
-        </button>
-      ))}
-    </div>
-  );
+/** The day at a glance, as number cards; each may filter the list below. */
+export function Summary({ items }) {
+  return <Kpis items={items} />;
 }
 
-/** A white card holding a table: title on the left, its tools on the right, pages at the foot. */
+/** A panel holding a table: title on the left, its tools under it, pages at the foot. */
 export function TableCard({ title, sub, tools, children, foot }) {
   return (
-    <section className="sk-card">
-      <header><span><h3>{title}</h3>{sub ? <small>{sub}</small> : null}</span><span className="sp" />{tools}</header>
-      {children}
-      {foot ? <footer>{foot}</footer> : null}
+    <section className="sv-panel sk-card">
+      <header><span><h3>{title}</h3>{sub ? <small>{sub}</small> : null}</span></header>
+      {tools}
+      <div className="sv-tw">{children}</div>
+      {foot ? <footer className="sv-tfoot">{foot}</footer> : null}
     </section>
   );
 }
 
-/** Pages under a long list: items per page, Previous 1 2 … Next. */
-export function Pager({ total, page, setPage, per, setPer }) {
+/** "1–10 of 37" and the pages, ‹ 1 2 3 ›, under a long list. */
+export function Pager({ total, page, setPage, per }) {
   const pages = Math.max(1, Math.ceil(total / per));
   const at = Math.min(page, pages);
   const nums = [];
   for (let i = 1; i <= pages; i += 1) if (i === 1 || i === pages || Math.abs(i - at) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…');
   return (
-    <div className="sk-pager">
-      <span className="per">Items per page
-        <select value={per} onChange={(e) => { setPer(Number(e.target.value)); setPage(1); }} aria-label="Items per page">{[10, 20, 50].map((n) => <option key={n} value={n}>{n}</option>)}</select>
-      </span>
-      <span className="sp" />
-      <span className="cnt">{total ? `${(at - 1) * per + 1}–${Math.min(total, at * per)} of ${total}` : '0'}</span>
-      <button type="button" className="nav" disabled={at <= 1} onClick={() => setPage(at - 1)}><Icon name="arrowLeft" size={14} />Previous</button>
-      {nums.map((n, i) => (n === '…' ? <span key={`d${i}`} className="dots">…</span>
-        : <button key={n} type="button" className={`pg${n === at ? ' on' : ''}`} aria-current={n === at ? 'page' : undefined} onClick={() => setPage(n)}>{n}</button>))}
-      <button type="button" className="nav" disabled={at >= pages} onClick={() => setPage(at + 1)}>Next<Icon name="arrowRight" size={14} /></button>
-    </div>
+    <>
+      <span>{total ? `${(at - 1) * per + 1}–${Math.min(total, at * per)} of ${total}` : 'Nothing to show'}</span>
+      {pages > 1 ? (
+        <span className="sv-pager">
+          <button type="button" disabled={at <= 1} onClick={() => setPage(at - 1)} aria-label="Previous page">‹</button>
+          {nums.map((n, i) => (n === '…' ? <span key={`d${i}`} className="dots">…</span>
+            : <button key={n} type="button" className={n === at ? 'on' : ''} aria-current={n === at ? 'page' : undefined} onClick={() => setPage(n)}>{n}</button>))}
+          <button type="button" disabled={at >= pages} onClick={() => setPage(at + 1)} aria-label="Next page">›</button>
+        </span>
+      ) : null}
+    </>
   );
 }
