@@ -1,0 +1,88 @@
+/* The new look, every login and every department (agreed from the Store prototype, 23 Dec 2026):
+   a light, roomy menu instead of the navy rail, the working page as one rounded white sheet,
+   number cards with a quiet tint, plain sentence-case tables, dark main buttons, teal for the brand.
+   Only styles change: no screen, route, data or API is touched. To drop it: delete this file and
+   its import in main.jsx. */
+
+/* colours, light mode only (dark mode keeps the existing dark tokens) */
+@media not (prefers-color-scheme: dark) {
+  :root[data-look]:not([data-theme="dark"]) {
+    --canvas: #f1f4f6; --card: #ffffff; --sunk: #f5f7f9; --soft: #edf1f4;
+    --line: #e1e7ec; --line-2: #edf1f4; --input: #d5dde4;
+    --ink: #14212c; --ink-2: #334452; --muted: #5f6f7c; --faint: #8b98a3;
+    --navy: #f1f4f6; --navy-2: #e6ecf0; --navy-line: #e1e7ec; --navy-ink: #14212c; --navy-muted: #5f6f7c;
+  }
+}
+:root[data-look][data-theme="light"] {
+  --canvas: #f1f4f6; --card: #ffffff; --sunk: #f5f7f9; --soft: #edf1f4;
+  --line: #e1e7ec; --line-2: #edf1f4; --input: #d5dde4;
+  --ink: #14212c; --ink-2: #334452; --muted: #5f6f7c; --faint: #8b98a3;
+  --navy: #f1f4f6; --navy-2: #e6ecf0; --navy-line: #e1e7ec; --navy-ink: #14212c; --navy-muted: #5f6f7c;
+}
+:root[data-look] { --r-lg: 14px; --r: 10px; --r-sm: 9px; --sh-card: 0 1px 2px rgb(20 33 44 / .05); }
+:root[data-look] body, :root[data-look] .app { background: var(--canvas); }
+:root[data-look] h1, :root[data-look] h2, :root[data-look] h3, :root[data-look] h4 { font-family: var(--font-sans); }
+
+/* the menu: light, roomy, grouped; the open page is a soft fill, no bar */
+:root[data-look] .nav { background: var(--canvas); color: var(--ink); border-right: 0; padding-top: 14px; gap: 6px; }
+:root[data-look] .brand { padding: 6px 6px 10px; border-radius: 10px; }
+:root[data-look] .brand .mark { background: var(--ink); color: var(--card); font-family: var(--font-sans); font-size: 12px; width: 32px; height: 32px; }
+:root[data-look] .brand b { font-family: var(--font-sans); font-size: 15px; font-weight: 600; color: var(--ink); }
+:root[data-look] .brand span { color: var(--muted); }
+:root[data-look] .nav-toggle { color: var(--muted); border-color: var(--line); background: transparent; }
+:root[data-look] .nav-toggle:hover { background: var(--soft); color: var(--ink); }
+:root[data-look] .nav-cap { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); padding: 16px 10px 6px; }
+:root[data-look] .nav-item { color: var(--ink-2); font-size: 14.5px; border-radius: 9px; min-height: 38px; }
+:root[data-look] .nav-item svg { color: var(--muted); }
+:root[data-look] .nav-item:hover { background: var(--soft); color: var(--ink); }
+:root[data-look] .nav-item.on { background: var(--navy-2); color: var(--ink); font-weight: 600; }
+:root[data-look] .nav-item.on svg { color: var(--ink); }
+:root[data-look] .nav-item.on::before { display: none; }
+:root[data-look] .nav-item .badge { background: var(--card); border: 1px solid var(--line); color: var(--ink-2); border-radius: 99px; padding: 0 7px; font-size: 11.5px; font-weight: 600; }
+:root[data-look] .nav-item .badge.y { background: oklch(0.93 0.07 85); border-color: transparent; color: oklch(0.42 0.1 75); }
+:root[data-look] .nav-item .badge.r { background: var(--red); border-color: transparent; color: #fff; }
+:root[data-look] .nav.mini > div + div { border-top-color: var(--line); }
+:root[data-look] .nav-foot { border-top: 0; color: var(--muted); border-radius: 10px; padding: 12px 10px; }
+:root[data-look] .nav-foot b { color: var(--ink); }
+
+/* the page: one rounded white sheet beside the menu, with a slim header */
+@media (min-width: 761px) {
+  :root[data-look] .main { margin: 8px 8px 8px 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; min-height: calc(100vh - 16px); box-shadow: var(--sh-card); overflow: clip; }
+  :root[data-look] .top { border-radius: 14px 14px 0 0; top: 0; }
+}
+:root[data-look] .top { background: var(--card); border-bottom: 1px solid var(--line); min-height: 58px; }
+:root[data-look] .crumb { color: var(--muted); }
+:root[data-look] .crumb b { color: var(--ink); font-weight: 500; }
+:root[data-look] .topbtn { border-radius: 9px; background: var(--card); border-color: var(--line); }
+:root[data-look] .topbtn.top-search { background: var(--sunk); }
+:root[data-look] .page-head { background: transparent; border-bottom: 0; margin-bottom: 4px; padding-top: 24px; padding-bottom: 12px; }
+:root[data-look] .page-head h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; }
+:root[data-look] .page-head p { color: var(--muted); }
+
+/* panels and number cards */
+:root[data-look] .card { border-radius: 14px; border-color: var(--line); box-shadow: var(--sh-card); }
+:root[data-look] .card-h h3, :root[data-look] .card > header h3 { font-family: var(--font-sans); font-size: 16px; font-weight: 600; }
+:root[data-look] .stat { border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--sh-card);
+  background: linear-gradient(to top, color-mix(in srgb, var(--brand) 5%, var(--card)), var(--card)); padding: 18px 18px 16px; }
+:root[data-look] button.stat:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); }
+:root[data-look] .stat .st-l { font-size: 14px; font-weight: 400; color: var(--muted); }
+:root[data-look] .stat .st-v, :root[data-look] .stat:not(.zero) .st-v { color: var(--ink); font-size: 30px; letter-spacing: -0.025em; }
+:root[data-look] .stat.stopped:not(.zero) .st-v { color: var(--red); }
+:root[data-look] .stat .st-i { border-radius: 9px; }
+
+/* tables: sentence case, quiet header, roomier rows */
+:root[data-look] table.t th, :root[data-look] table.bq th { font-family: var(--font-sans); font-size: 13px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--ink-2); background: var(--sunk); padding-top: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+:root[data-look] table.t td { padding-top: 11px; padding-bottom: 11px; font-size: 14px; }
+:root[data-look] table.t tr.go:hover td { background: var(--sunk); }
+
+/* buttons, toggles, tags, inputs */
+:root[data-look] .btn { border-radius: 9px; }
+:root[data-look] .btn:hover:not(:disabled) { border-color: var(--input); background: var(--sunk); }
+:root[data-look] .btn.pri { background: var(--ink); border-color: var(--ink); color: var(--card); }
+:root[data-look] .btn.pri:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 86%, var(--brand)); border-color: var(--ink); opacity: 1; }
+:root[data-look] .btn.toggle { border-radius: 8px; border-color: transparent; background: var(--soft); color: var(--muted); }
+:root[data-look] .btn.toggle[aria-pressed="true"], :root[data-look] .btn.toggle.on { background: var(--card); color: var(--ink); border-color: var(--line); box-shadow: 0 1px 2px rgb(20 33 44 / .08); }
+:root[data-look] .tag { font-family: var(--font-sans); font-size: 12px; border-radius: 99px; padding: 2px 9px; }
+:root[data-look] .inp, :root[data-look] input.inp, :root[data-look] select.inp, :root[data-look] textarea.inp { border-radius: 9px; }
+:root[data-look] .inp:focus, :root[data-look] .inp:focus-visible { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); outline: 0; }
+:root[data-look] .menu { border-radius: 12px; }
