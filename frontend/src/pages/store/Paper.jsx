@@ -68,7 +68,7 @@ export function Rail({ pill, next, trail = [], actions, linked = [], onOpen }) {
           <header><h3>Linked documents</h3></header>
           <div className="sv-rows">{linked.map((l) => (
             <button key={l[0]} type="button" className="sv-r" onClick={() => onOpen?.(l[2])}>
-              <span className="sv-tag t"><Icon name="clipboard" size={15} /></span>
+              <span className="sv-tag teal"><Icon name="clipboard" size={15} /></span>
               <span className="t"><b>{l[0]}</b><small>{l[1]}</small></span><Icon name="chevronRight" size={15} />
             </button>
           ))}</div>

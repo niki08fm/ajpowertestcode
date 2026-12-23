@@ -252,6 +252,11 @@ function Flow({ siteId, store, lines }) {
               onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.target.select()} />
             <button type="button" aria-label="One more" disabled={n >= ready} onClick={() => nudge(1)}>+</button>
           </span>
+          <span className="sa-quick">
+            <button type="button" onClick={() => setDraft(String(Math.max(0, r3(n - 10))))}>−10</button>
+            <button type="button" onClick={() => setDraft(String(Math.min(ready, r3(n + 10))))}>+10</button>
+            <button type="button" onClick={() => setDraft(String(ready))}>{`All ${num(ready)}`}</button>
+          </span>
           <span className={`say${bad ? ' bad' : gap ? ' part' : ''}`}>{bad ? `Only ${num(ready)} is ready` : gap ? `${num(gap)} short — why?` : 'All of it'}</span>
         </div>
         {gap ? (

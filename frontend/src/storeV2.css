@@ -62,7 +62,7 @@ button.sv-r { cursor: pointer; } button.sv-r:hover { background: var(--sunk); }
 .sv-r .e { text-align: right; font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sv-r .e small { display: block; color: var(--faint); font-size: 12px; }
 .sv-tag { width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; font-size: 11px; font-weight: 600; flex: none; background: var(--soft); color: var(--ink-2); }
-.sv-tag.b { background: var(--st-info-bg); color: var(--st-info); } .sv-tag.g { background: var(--st-done-bg); color: var(--st-done); } .sv-tag.t { background: var(--brand-soft); color: var(--brand-ink); } .sv-tag.y { background: var(--st-attn-bg); color: var(--st-attn); } .sv-tag.r { background: var(--st-stop-bg); color: var(--st-stop); }
+.sv-tag.b { background: var(--st-info-bg); color: var(--st-info); } .sv-tag.g { background: var(--st-done-bg); color: var(--st-done); } .sv-tag.teal { background: var(--brand-soft); color: var(--brand-ink); } .sv-tag.y { background: var(--st-attn-bg); color: var(--st-attn); } .sv-tag.r { background: var(--st-stop-bg); color: var(--st-stop); }
 .sv-bar { height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; display: block; }
 .sv-bar i { display: block; height: 100%; border-radius: 3px; background: var(--brand); }
 .sv-bar i.y { background: var(--c4); } .sv-bar i.r { background: var(--st-stop); }
@@ -75,7 +75,7 @@ button.sv-r { cursor: pointer; } button.sv-r:hover { background: var(--sunk); }
 .sv-pill.warn, .sv-pill.y, .app.dept-store .sk-pill.warn { background: var(--st-attn-bg); color: var(--st-attn); }
 .sv-pill.bad, .sv-pill.stopped, .sv-pill.r, .app.dept-store .sk-pill.bad { background: var(--st-stop-bg); color: var(--st-stop); }
 .sv-pill.info, .sv-pill.b, .app.dept-store .sk-pill.info { background: var(--st-info-bg); color: var(--st-info); }
-.sv-pill.t { background: var(--brand-soft); color: var(--brand-ink); }
+.sv-pill.teal { background: var(--brand-soft); color: var(--brand-ink); }
 .app.dept-store .tag { border-radius: 999px; font-size: 12.5px; font-weight: 500; padding: 2px 9px; border: 0; }
 .app.dept-store .sd-due { border-radius: 999px; font-size: 12.5px; font-weight: 500; padding: 2px 8px; }
 

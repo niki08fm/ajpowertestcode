@@ -109,7 +109,7 @@ export function Track({ steps, at, warn }) {
 }
 
 /** A small coloured label. tone: ok | warn | bad | info | n */
-export const Pill = ({ tone = 'n', children }) => <span className={`sv-pill ${tone}`}>{children}</span>;
+export const Pill = ({ tone = 'n', children }) => <span className={`sv-pill ${tone === 't' ? 'teal' : tone}`}>{children}</span>;
 
 /** The day at a glance, as number cards; each may filter the list below. */
 export function Summary({ items }) {

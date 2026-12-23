@@ -1,24 +1,25 @@
 import { useNavigate } from 'react-router-dom';
-import { useApp } from '../../../App';
 import { useApi, Loading, ErrorNote } from '../../../components/ui';
 import { Icon } from '../../../components/icons';
 import { useStoreQs } from '../common';
-import { D, todayIso, days } from '../../../lib/fmt';
+import { D, todayIso } from '../../../lib/fmt';
 import '../../../storeDash.css';
 import { ActivityRows } from './PhoneActivity';
 import TrackSheet from './Track';
 import { useState } from 'react';
 import '../../../storeApp.css';
+import '../../../storeV2.css';
+import { Pill } from '../kit';
 
 /*
- * The store's Home on a phone: the three jobs as big tiles with what is
- * waiting, then what is late today. Everything else is a tab away.
+ * The store's Home on a phone, "Today" (premium design, 23 Dec 2026): what to
+ * receive and pack, every document with its status (to do, on the way, done),
+ * the store log of who did what, and the stock audit. Tap a challan for its timeline.
  */
 const hello = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 export default function PhoneHome() {
   const nav = useNavigate();
-  const { user } = useApp();
   const qs = useStoreQs();
   const r = useApi(`/storeops/home?${qs}`, [qs]);
   const act = useApi(`/storeops/activity?${qs}&days=1`, [qs]);
@@ -31,60 +32,49 @@ export default function PhoneHome() {
   const inbound = d.inbound || [];
   const lateIn = inbound.filter((o) => o.late).length;
   const latePack = toPack.filter((o) => o.prn.need && o.prn.need < t);
-  const lateRows = [
-    ...latePack.map((o) => ({ k: `p${o.prn.id}`, kind: 'Pack', icon: 'truck', title: o.prn.site, sub: o.prn.docNo, late: days(o.prn.need, t), go: () => nav(`/store/dispatch/${o.prn.siteId}`) })),
-    ...inbound.filter((o) => o.late).map((o) => ({ k: `r${o.poId}`, kind: 'Receive', icon: 'download', title: o.supplier, sub: o.docNo, late: days(o.expected, t), go: () => nav(`/grns/receive/${o.poId}?at=${d.store.id}`) })),
-  ].sort((a, b) => b.late - a.late);
-  const first = String(user?.name || '').split(' ')[0];
 
+  const docs = [
+    ...inbound.map((o) => ({ k: `r${o.poId}`, no: o.docNo, sub: `${o.supplier}${o.expected ? ` · due ${D(o.expected)}` : ''}`, st: o.late ? ['Late', 'bad'] : o.part ? ['Part received', 'warn'] : ['To do', 'warn'], go: () => nav(`/grns/receive/${o.poId}?at=${d.store.id}`) })),
+    ...toPack.map((o) => ({ k: `p${o.prn.id}`, no: o.prn.docNo, sub: `Pack for ${o.prn.site}`, st: o.prn.need && o.prn.need < t ? ['Late', 'bad'] : ['To do', 'warn'], go: () => nav(`/store/dispatch/${o.prn.siteId}`) })),
+    ...(d.road || []).map((x) => ({ k: `d${x.id}`, no: x.docNo, sub: x.to, st: ['On the way', 't'], go: () => setOpen({ type: 'dc', id: x.id, docNo: x.docNo, kind: 'Challan' }) })),
+    ...(d.part || []).map((x) => ({ k: `s${x.id}`, no: x.docNo, sub: `${x.to} · ${x.left} not received`, st: ['Short', 'bad'], go: () => setOpen({ type: 'dc', id: x.id, docNo: x.docNo, kind: 'Challan' }) })),
+    ...(d.losses || []).map((x) => ({ k: `l${x.id}`, no: x.docNo, sub: x.what, st: ['Waiting', 'info'], go: () => nav('/store/losses') })),
+  ];
   return (
     <div className="sa">
-      <header className="sa-hello">
-        <small>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })}</small>
-        <h1>{`${hello()}${first ? `, ${first}` : ''}`}</h1>
-        <span>{d.store?.name}</span>
+      <header className="sa-mh">
+        <div><small>{d.store?.name}</small><h2>Today</h2></div>
+        <small>{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</small>
       </header>
-
-      <div className="sa-tiles">
-        <button type="button" className="sa-tile rcv" onClick={() => nav('/grns')}>
-          <span className="ic"><Icon name="download" size={20} /></span>
-          <b>{inbound.length}</b><span className="l">{inbound.length === 1 ? 'order to receive' : 'orders to receive'}</span>
-          {lateIn ? <em className="bad">{`${lateIn} late`}</em> : <em>on time</em>}
-        </button>
-        <button type="button" className="sa-tile pack" onClick={() => nav('/store/dispatch')}>
-          <span className="ic"><Icon name="truck" size={20} /></span>
-          <b>{sites.size}</b><span className="l">{sites.size === 1 ? 'site to pack for' : 'sites to pack for'}</span>
-          <em className={latePack.length ? 'bad' : ''}>{latePack.length ? `${latePack.length} PRN late` : `${toPack.length} PRN ready`}</em>
-        </button>
-        <button type="button" className="sa-tile wide road" onClick={() => nav('/store/dispatch')}>
-          <span className="ic"><Icon name="flow" size={20} /></span>
-          <span className="txt"><b>{(d.road || []).length}</b><span className="l">{(d.road || []).length === 1 ? 'challan on the road' : 'challans on the road'}</span></span>
-          <Icon name="arrowRight" size={16} />
-        </button>
-        <button type="button" className="sa-tile wide dmg" onClick={() => nav('/store/losses')}>
-          <span className="ic"><Icon name="alert" size={20} /></span>
-          <span className="txt"><b>{(d.losses || []).length}</b><span className="l">damage notes waiting</span></span>
-          <Icon name="arrowRight" size={16} />
-        </button>
+      <div className="sa-mk">
+        <button type="button" className="sv-kpi" onClick={() => nav('/grns')}><span className="l"><span>To receive</span>{lateIn ? <span className="sv-d dn">{`${lateIn} late`}</span> : null}</span>
+          <span className="v">{inbound.length}</span><span className="s">{inbound.length ? inbound.slice(0, 2).map((o) => o.supplier).join(', ') : 'Nothing due'}</span></button>
+        <button type="button" className="sv-kpi" onClick={() => nav('/store/dispatch')}><span className="l"><span>To pack</span>{latePack.length ? <span className="sv-d dn">{`${latePack.length} late`}</span> : null}</span>
+          <span className="v">{toPack.length}</span><span className="s">{`For ${sites.size} ${sites.size === 1 ? 'site' : 'sites'}`}</span></button>
       </div>
 
-      <h2 className="sa-h">{lateRows.length ? 'Late today' : 'Nothing late today'}</h2>
-      {lateRows.length ? (
-        <div className="sa-list">
-          {lateRows.slice(0, 8).map((x) => (
-            <button key={x.k} type="button" className="sa-row" onClick={x.go}>
-              <span className={`ic ${x.kind === 'Pack' ? 'pack' : 'rcv'}`}><Icon name={x.icon} size={17} /></span>
-              <span className="t"><b>{x.title}</b><small>{`${x.kind} · ${x.sub}`}</small></span>
-              <span className="late">{`${x.late}d late`}</span>
-            </button>
-          ))}
+      <section className="sa-card">
+        <header><h3>Your documents</h3><small className="muted">{docs.length}</small></header>
+        {docs.length ? <div className="sv-rows">{docs.slice(0, 8).map((x) => (
+          <button key={x.k} type="button" className="sv-r" onClick={x.go}>
+            <span className="t"><b>{x.no}</b><small>{x.sub}</small></span><Pill tone={x.st[1]}>{x.st[0]}</Pill>
+          </button>
+        ))}</div> : <div className="sa-empty">Nothing to receive, pack or follow up.</div>}
+      </section>
+
+      <section className="sa-card">
+        <header><h3>Store log</h3><button type="button" className="sv-more" onClick={() => nav('/store/activity')}>See all</button></header>
+        {!act.data ? <div className="sa-empty">Loading…</div> : !(act.data.rows || []).length ? <div className="sa-empty">Nothing done yet today.</div>
+          : <ActivityRows rows={act.data.rows.slice(0, 5)} onOpen={setOpen} />}
+      </section>
+
+      <section className="sa-card">
+        <div className="sv-rows" style={{ paddingTop: 6 }}>
+          <button type="button" className="sv-r" onClick={() => nav('/store/audit')}><span className="sv-tag teal"><Icon name="check" size={16} /></span><span className="t"><b>Stock audit</b><small>Count the shelves, one item at a time</small></span><Icon name="chevronRight" size={16} /></button>
+          <button type="button" className="sv-r" onClick={() => nav('/store/activity')}><span className="sv-tag b"><Icon name="history" size={16} /></span><span className="t"><b>Who did what</b><small>Every receipt, pack and report, by person</small></span><Icon name="chevronRight" size={16} /></button>
         </div>
-      ) : <div className="sa-empty">Every order and PRN is on time.</div>}
-      <h2 className="sa-h sa-h2"><span>Today in the store</span><button type="button" className="lnk" onClick={() => nav('/store/activity')}>See all</button></h2>
-      {!act.data ? null : !(act.data.rows || []).length ? <div className="sa-empty">Nothing done yet today.</div>
-        : <ActivityRows rows={act.data.rows.slice(0, 5)} onOpen={setOpen} />}
+      </section>
       {open ? <TrackSheet type={open.type} id={open.id} title={open.docNo} sub={open.kind} onClose={() => setOpen(null)} /> : null}
-      <p className="sa-foot-note">{`Updated ${D(t)}`}</p>
     </div>
   );
 }
