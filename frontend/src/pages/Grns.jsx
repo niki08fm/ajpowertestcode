@@ -8,6 +8,8 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/icons';
 import Success from '../components/Success';
+import { useApp } from '../App';
+import { Paper, Rail, Mini } from './store/Paper';
 
 /**
  * Goods receipt notes.
@@ -193,6 +195,7 @@ export function GrnDetail() {
   const toast = useToast();
   const { data, error, loading, reload } = useApi(`/grns/${id}`, [id]);
   const [inv, setInv] = useState(null);   // the number being typed while the box is open
+  const { store } = useApp();
 
   if (loading && !data) return <Loading what="the GRN" />;
   if (error) return <div className="page-body" style={{ paddingTop: 24 }}><ErrorNote error={error} onRetry={reload} /></div>;
@@ -224,6 +227,60 @@ export function GrnDetail() {
       if (res === 'saved') toast(`${data.doc_no} downloaded.`, 'ok');
     } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
   };
+
+  // the Store department reads its goods receipt as paper, its status stamped on it (premium design, Dec 2026)
+  if (store) {
+    const inStock = data.status === 'CONFIRMED';
+    const short = data.lines.filter((l) => Number(l.pending_qty) > 0.0005).length;
+    const trail = [['Received', data.site_name, `${data.received_by_name || ''}${data.receipt_date ? ` · ${dmy(data.receipt_date)}` : ''}`, true],
+      ['Put into stock', `Stock at ${data.site_name}`, inStock ? 'Done' : '', inStock],
+      ['Order', data.po_no, data.po ? (Number(data.po.pendingQty) > 0 ? `${qty(data.po.pendingQty)} still to come` : 'Received in full') : '', !!data.po && Number(data.po.pendingQty) <= 0]];
+    return (
+      <>
+        <div className="page-head">
+          <div style={{ minWidth: 0, flex: '1 1 420px' }}>
+            <button type="button" className="back" onClick={() => nav(-1)}>{'← Back'}</button>
+            <h1>{data.doc_no}</h1><p>{`${data.supplier_name} · against ${data.po_no}`}</p>
+          </div>
+        </div>
+        <div className="page-body">
+          <div className="sv-dlay">
+            <Paper kind="Goods receipt" no={data.doc_no}
+              stamp={inStock ? ['In stock', 'g', short ? `${short} ${short === 1 ? 'item' : 'items'} still to come` : dmy(data.receipt_date)] : ['Not in stock yet', 'y', 'Draft']}
+              meta={[['Received at', data.site_name, `on ${dmy(data.receipt_date)}`], ['Supplier', data.supplier_name, data.supplier_dc ? `Challan ${data.supplier_dc}` : 'No challan number yet'],
+                ['Against', data.po_no, Number(data.days_late) > 0 ? `${plural(data.days_late, 'day')} late` : '']]}
+              head={['#', 'Item', 'Unit', 'Ordered', 'This receipt', 'Still to receive']} num={[3, 4, 5]}
+              rows={data.lines.map((l, i) => ({ flag: Number(l.pending_qty) > 0.0005, c: [i + 1,
+                <>{l.item_name}<br /><small style={{ color: '#5d6b7e' }}>{`${l.item_code}${l.against ? ` · for ${l.against}` : ''}`}</small></>,
+                l.uom, qty(l.ordered_qty), <>{qty(l.qty)}<Mini v={Number(l.qty)} of={Number(l.ordered_qty)} warn={Number(l.pending_qty) > 0.0005} /></>,
+                Number(l.pending_qty) > 0.0005 ? <b>{qty(l.pending_qty)}</b> : '—'] }))}
+              foot={['', `Total · ${data.lines.length} ${data.lines.length === 1 ? 'line' : 'lines'}`, '', '', qty(data.grn_qty), '']}
+              note={data.note || ''} trail={trail} />
+            <Rail pill={inStock ? <Status tone="done" label="In stock" /> : <Status tone="attention" label="Not in stock yet" />}
+              next={inStock ? (short ? `${short} ${short === 1 ? 'item is' : 'items are'} still to come on the order.` : 'Nothing more to do.') : 'Put it into stock: until then nothing is on the shelf.'}
+              trail={trail}
+              actions={<>
+                <button className="btn" onClick={grab}><Icon name="download" size={14} />PDF</button>
+                {inStock && canWrite(`/grns/${id}/invoice`) ? <button className="btn" onClick={() => setInv(data.supplier_dc || '')}>{data.supplier_dc ? 'Change challan no.' : 'Add challan no.'}</button> : null}
+                {data.canConfirm && canWrite('/grns') ? <button className="btn pri" onClick={confirm}>Put into stock</button> : null}
+              </>}
+              linked={(data.siblings || []).filter((x) => x.grn_id !== data.grn_id).map((x) => [x.doc_no, `Another receipt on ${data.po_no} · ${dmy(x.receipt_date)}`, x.grn_id])}
+              onOpen={(gid) => nav(`/grns/${gid}`)} />
+          </div>
+        </div>
+      {inv != null ? (
+        <Modal title={data.supplier_dc ? "Change the supplier's challan / invoice number" : "Add the supplier's challan / invoice number"}
+          sub={`${data.doc_no} · ${data.supplier_name}`} onClose={() => setInv(null)}
+          footer={<><button className="btn" onClick={() => setInv(null)}>Cancel</button>
+            <button className="btn pri" disabled={!inv.trim()} onClick={saveInvoice}>Save</button></>}>
+          <Field label="Supplier's challan or invoice number" hint="As printed on the supplier's own paper. Supplier invoices are made from this number.">
+            <input className="inp code" spellCheck={false} autoComplete="off" autoFocus value={inv} onChange={(e) => setInv(e.target.value)} />
+          </Field>
+        </Modal>
+      ) : null}
+      </>
+    );
+  }
 
   return (
     <>

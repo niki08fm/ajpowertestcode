@@ -362,3 +362,27 @@ button.sa-order { font: inherit; color: inherit; text-align: left; cursor: point
 .sa-more { align-self: center; }
 .sa-order.dmg .stt { text-transform: none; letter-spacing: 0; font-size: 13px; }
 .sa-order .po { white-space: nowrap; }
+
+/* premium design (23 Dec 2026): four tabs, Today as cards */
+.app.store-app .sa-tabs { grid-template-columns: repeat(4, 1fr); }
+.app.store-app .sa-tabs a .ic { width: 52px; }
+.sa-mh { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 2px 4px; }
+.sa-mh small { display: block; color: var(--muted); font-size: 13px; }
+.sa-mh h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; font-family: var(--font-sans); }
+.sa-mk { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sa-mk .sv-kpi { padding: 12px; } .sa-mk .sv-kpi .v { font-size: 22px; }
+.sa-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.sa-card > header { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px 4px; }
+.sa-card h3 { margin: 0; font-size: 15px; font-weight: 600; font-family: var(--font-sans); }
+.sa-card .sv-rows { padding: 2px 4px 6px; }
+.sa-card .sa-list { border: 0; box-shadow: none; border-radius: 0; }
+
+/* counting, picker style (premium design): one item, a big number, − and + either side */
+.app.store-app .rcm-item { border-radius: 16px; box-shadow: none; }
+.app.store-app .rcm-item h2 { font-family: var(--font-sans); font-size: 19px; font-weight: 600; line-height: 1.25; }
+.app.store-app .rc-step.huge { display: grid; overflow: visible; grid-template-columns: 64px 1fr 64px; gap: 10px; align-items: center; border: 0; background: none; height: auto; }
+.app.store-app .rc-step.huge button { height: 64px; border-radius: 14px; border: 1px solid var(--line); background: var(--sunk); font-size: 28px; font-weight: 500; color: var(--ink); }
+.app.store-app .rc-step.huge button:disabled { opacity: .4; }
+.app.store-app .rc-step.huge input { width: 100%; min-width: 0; height: 64px; border: 0; background: none; text-align: center; font-size: 44px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.sa-quick { display: flex; gap: 6px; justify-content: center; margin-top: 10px; }
+.sa-quick button { border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 6px 12px; min-height: 36px; font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; }
