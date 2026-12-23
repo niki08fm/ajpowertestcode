@@ -86,3 +86,11 @@
 :root[data-look] .inp, :root[data-look] input.inp, :root[data-look] select.inp, :root[data-look] textarea.inp { border-radius: 9px; }
 :root[data-look] .inp:focus, :root[data-look] .inp:focus-visible { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); outline: 0; }
 :root[data-look] .menu { border-radius: 12px; }
+
+/* Quick create, under the brand (departments that have one) */
+:root[data-look] .qc-wrap { position: relative; margin: 2px 0 6px; }
+:root[data-look] .qc { width: 100%; display: flex; align-items: center; gap: 8px; height: 40px; border: 0; border-radius: 9px; background: var(--brand); color: #fff; font: inherit; font-size: 14.5px; font-weight: 500; padding: 0 12px; cursor: pointer; }
+:root[data-look] .qc:hover { background: var(--brand-ink); }
+:root[data-look] .qc-menu { position: absolute; left: 0; right: 0; top: 46px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--sh-float); padding: 6px; z-index: 60; display: flex; flex-direction: column; }
+:root[data-look] .qc-menu button { text-align: left; border: 0; background: none; padding: 9px 10px; border-radius: 7px; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
+:root[data-look] .qc-menu button:hover { background: var(--sunk); }

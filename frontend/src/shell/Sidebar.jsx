@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { Icon } from '../components/icons';
 
 /**
@@ -45,6 +46,37 @@ export function groupsOf(section, many) {
   ].filter(Boolean);
 }
 
+/** Quick create: the department's most common new pieces of work, one tap from anywhere. */
+const QUICK = {
+  store: [['/store/dispatch', 'Pack & dispatch to a site'], ['/grns', 'Receive a delivery'], ['/store/requests', 'Request material'], ['/store/losses', 'Report damage or missing']],
+};
+function QuickCreate({ list, onPick }) {
+  const nav = useNavigate();
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', away); window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc); };
+  }, [open]);
+  return (
+    <div className="qc-wrap" ref={box}>
+      <button type="button" className="qc" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
+        <Icon name="plusCircle" size={17} /><span>Quick create</span>
+      </button>
+      {open ? (
+        <div className="qc-menu" role="menu">
+          {list.map(([to, label]) => (
+            <button key={to} type="button" role="menuitem" onClick={() => { setOpen(false); onPick?.(); nav(to); }}>{label}</button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export default function Sidebar({
   sections, section, screen, counts, mini, onToggleMini, open, onClose, user, roleLabel, scopeLabel,
 }) {
@@ -62,6 +94,7 @@ export default function Sidebar({
             <Icon name={mini ? 'panelShut' : 'panelOpen'} size={16} />
           </button>
         </div>
+        {QUICK[section?.id] && !mini ? <QuickCreate list={QUICK[section.id]} onPick={onClose} /> : null}
         {work.flatMap((s) => groupsOf(s, many).map(([cap, list], gi) => (
           <div key={`${s.id}-${gi}`}>
             {cap ? <div className="nav-cap">{cap}</div> : null}

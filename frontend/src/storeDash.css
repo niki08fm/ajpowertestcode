@@ -575,3 +575,62 @@ table.sd-t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 .rcm-jump .hits .nm small { display: block; font-size: 11.5px; font-weight: 600; color: var(--brand-ink); font-family: var(--mono, ui-monospace, monospace); }
 .rcm-jump .hits .q { flex: none; font-size: 12.5px; color: var(--muted); }
 .rcm-jump .hits .none { padding: 14px; font-size: 13.5px; color: var(--muted); }
+
+
+/* ===== Store Home, new layout (23 Dec 2026): number cards, one chart with a range switch, a tabbed list ===== */
+.sh2 { gap: 20px; }
+.sh2-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.sh2-card { position: relative; display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: var(--ink); cursor: pointer;
+  border: 1px solid var(--line); border-radius: 14px; padding: 20px 20px 18px; box-shadow: 0 1px 2px rgb(20 33 44 / .05);
+  background: linear-gradient(to top, color-mix(in srgb, var(--brand) 5%, var(--card)), var(--card)); transition: border-color .15s; }
+.sh2-card:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); }
+.sh2-card .l { color: var(--muted); font-size: 14px; }
+.sh2-card .v { font-size: 32px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.sh2-card .bd { position: absolute; top: 18px; right: 18px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--card);
+  border-radius: 8px; padding: 2px 8px; font-size: 12.5px; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sh2-card .f1 { margin-top: 14px; font-weight: 500; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.sh2-card .f2 { color: var(--muted); font-size: 13.5px; }
+.sh2-panel { border: 1px solid var(--line); border-radius: 14px; background: var(--card); box-shadow: 0 1px 2px rgb(20 33 44 / .05); padding: 20px 22px 16px; min-width: 0; }
+.sh2-panel > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.sh2-panel h3 { font-family: var(--font-sans); font-size: 17px; font-weight: 600; }
+.sh2-panel header small { display: block; color: var(--muted); font-size: 14px; margin-top: 2px; }
+.sh2-tg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--card); }
+.sh2-tg button { border: 0; background: none; padding: 7px 13px; font: inherit; font-size: 13.5px; color: var(--ink-2); cursor: pointer; }
+.sh2-tg button + button { border-left: 1px solid var(--line); }
+.sh2-tg button.on { background: var(--soft); color: var(--ink); font-weight: 500; }
+.sh2-legend { display: flex; gap: 16px; font-size: 13px; color: var(--muted); margin: 0 0 4px; }
+.sh2-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.sh2-area { width: 100%; height: auto; display: block; }
+.sh2-area text { font-size: 12px; fill: var(--faint); }
+.sh2-area .gl { stroke: var(--line-2); }
+.sh2-area text.tip { fill: var(--card); font-size: 12.5px; }
+.sh2-area text.tip.b { font-weight: 600; }
+.sh2-tbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.sh2-tabs { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.sh2-tabs button { border: 0; background: none; padding: 6px 12px; border-radius: 8px; color: var(--muted); font: inherit; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.sh2-tabs button.on { background: var(--card); color: var(--ink); font-weight: 500; box-shadow: 0 1px 2px rgb(20 33 44 / .08); }
+.sh2-tabs em { font-style: normal; font-size: 11.5px; background: var(--line); color: var(--ink-2); border-radius: 99px; padding: 0 6px; min-width: 18px; text-align: center; }
+.sh2-tbox { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.sh2-tbox .sc { overflow: auto; }
+.sh2-tbox.all .sc { max-height: 440px; }
+.sh2-tbox table.t thead th { position: sticky; top: 0; z-index: 1; }
+.sh2-tbox table.t td small { display: block; color: var(--muted); }
+.sh2-prog { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sh2-prog .bar { width: 110px; height: 6px; border-radius: 3px; background: var(--soft); overflow: hidden; display: block; }
+.sh2-prog .bar i { display: block; height: 100%; background: var(--brand); border-radius: 3px; }
+.sh2-foot { display: flex; justify-content: space-between; align-items: center; padding: 10px 4px 0; color: var(--muted); font-size: 13.5px; gap: 10px; }
+.sh2-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.sh2-bars { display: flex; flex-direction: column; gap: 4px; }
+.sh2-bars button { display: block; width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; padding: 8px; border-radius: 8px; cursor: pointer; }
+.sh2-bars button:hover { background: var(--sunk); }
+.sh2-bars .lab { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; margin-bottom: 6px; }
+.sh2-bars .lab span:last-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+.sh2-bars .bar { display: block; height: 10px; border-radius: 5px; background: var(--soft); overflow: hidden; }
+.sh2-bars .bar i { display: block; height: 100%; border-radius: 5px; background: color-mix(in srgb, var(--brand) 28%, var(--soft)); }
+.sh2-bars .bar b { display: block; height: 100%; border-radius: 5px; background: var(--brand); }
+@media (max-width: 1100px) { .sh2-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sh2-two { grid-template-columns: 1fr; } }
+@media (max-width: 760px) {
+  .sh2-cards { gap: 10px; } .sh2-card { padding: 14px; } .sh2-card .v { font-size: 24px; }
+  .sh2-card .bd { position: static; align-self: flex-start; order: -1; margin-bottom: 4px; } .sh2-card .f1 { margin-top: 8px; }
+  .sh2-panel { padding: 16px 14px; } .sh2-tg button { padding: 6px 9px; font-size: 12.5px; }
+}
