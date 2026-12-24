@@ -83,10 +83,12 @@ describe('item master: who adds', () => {
     assert.equal(r.status, 403);
   });
 
-  test('changing an existing item stays with the store', async (t) => {
+  test('Planning and the store change an existing item; a site login does not', async (t) => {
     if (!live) return t.skip('no database');
     const p = await call(`/items/${S.itemId}`, { method: 'PATCH', token: T.planning, body: { hsn: '8536' } });
-    assert.equal(p.status, 403);
+    assert.equal(p.status, 200);
+    const x = await call(`/items/${S.itemId}`, { method: 'PATCH', token: T.site, body: { hsn: '8536' } });
+    assert.equal(x.status, 403);
     const s = await call(`/items/${S.itemId}`, { method: 'PATCH', token: T.store, body: { hsn: '8536' } });
     assert.equal(s.status, 200);
   });
@@ -164,5 +166,24 @@ describe('item master: makes', () => {
     if (!live) return t.skip('no database');
     const r = await call('/items/999999999/makes', { method: 'PUT', token: T.planning, body: { makes: ['GENERAL'] } });
     assert.equal(r.status, 404);
+  });
+});
+
+describe('stores: Planning edits a store', () => {
+  const T = {};
+  test('name, location and store keeper change; other logins cannot', async (t) => {
+    if (!live) return t.skip('no database');
+    T.planning = await login('planning@ajpower.test');
+    T.store = await login('store@ajpower.test');
+    const list = (await call('/sites/stores/list', { token: T.planning })).body;
+    const st = list[0];
+    const was = st.location || '';
+    const r = await call(`/sites/stores/${st.id}`, { method: 'PATCH', token: T.planning, body: { location: 'Test yard, gate 2' } });
+    assert.equal(r.status, 200);
+    const after = (await call('/sites/stores/list', { token: T.planning })).body.find((x) => x.id === st.id);
+    assert.equal(after.location, 'Test yard, gate 2');
+    const no = await call(`/sites/stores/${st.id}`, { method: 'PATCH', token: T.store, body: { location: 'x' } });
+    assert.equal(no.status, 403);
+    await call(`/sites/stores/${st.id}`, { method: 'PATCH', token: T.planning, body: { location: was } });
   });
 });

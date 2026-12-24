@@ -110,6 +110,8 @@ const WRITES = [
   // its makes, which Planning keeps too.
   [/^\/items\/?$/, [ROLES.STORE, ROLES.PLANNING]],
   [/^\/items\/\d+\/makes$/, [ROLES.STORE, ROLES.PLANNING]],
+  // an item's name, category, unit, type, GST, HSN and rate: Planning keeps the master with the store
+  [/^\/items\/\d+$/, [ROLES.STORE, ROLES.PLANNING]],
   [/^\/(grns|store|items)(\/|$)/, [ROLES.STORE]],
   // damage and missing: Procurement checks, Management approves; the rest of the warehouse is the store's
   [/^\/storeops\/losses\/\d+\/check$/, [ROLES.PROCUREMENT]],

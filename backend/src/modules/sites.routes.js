@@ -359,4 +359,45 @@ router.post('/stores',
   })
 );
 
+/* Editing a store: its name, branch, store keeper and where it is (Planning keeps the store list).
+   The branch of a store that already holds stock stays as it is. */
+router.patch('/stores/:id',
+  validate(z.object({
+    name: z.string().trim().min(3).max(180).optional(),
+    branchId: z.coerce.number().int().positive().optional(),
+    keeperUserId: z.coerce.number().int().positive().nullable().optional(),
+    location: z.string().trim().max(300).optional().or(z.literal('')),
+  })),
+  wrap(async (req, res) => {
+    const b = req.body;
+    const st = await one(`SELECT * FROM sites WHERE id = ? AND site_type = 'STORE'`, [req.params.id]);
+    if (!st) throw notFound('No such store');
+    if (b.name) {
+      const clash = await one(`SELECT id, code, name FROM sites WHERE norm_key = ? AND id <> ?`, [normKey(b.name), st.id]);
+      if (clash) throw conflict(`Already on the list as ${clash.code} — ${clash.name}`);
+    }
+    if (b.branchId && b.branchId !== st.branch_id) {
+      const held = await one(`SELECT COUNT(*) AS n FROM stock_movements WHERE site_id = ?`, [st.id]);
+      if (Number(held.n) > 0) throw conflict(`${st.name} already has stock movements, so its branch cannot be changed.`);
+      const br = await one(`SELECT id FROM branches WHERE id = ?`, [b.branchId]);
+      if (!br) throw badRequest('No such branch');
+    }
+    if (b.keeperUserId) {
+      const u = await one(`SELECT id FROM users WHERE id = ?`, [b.keeperUserId]);
+      if (!u) throw badRequest('No such person');
+    }
+    await tx(async (conn) => {
+      await run(
+        `UPDATE sites SET name = COALESCE(?, name), norm_key = COALESCE(?, norm_key), sort_key = COALESCE(?, sort_key),
+                branch_id = COALESCE(?, branch_id), keeper_user_id = ?, location = ?
+          WHERE id = ?`,
+        [b.name ?? null, b.name ? normKey(b.name) : null, b.name ? sortKey(b.name) : null, b.branchId ?? null,
+         b.keeperUserId === undefined ? st.keeper_user_id : b.keeperUserId,
+         b.location === undefined ? st.location : (b.location || null), st.id], conn);
+      await log(conn, { entity: 'STORE', entityId: st.id, docNo: st.code, action: 'Edited', detail: b.name || st.name, user: req.user });
+    });
+    res.json({ ok: true, id: st.id });
+  })
+);
+
 module.exports = router;

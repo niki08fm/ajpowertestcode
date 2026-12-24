@@ -3,57 +3,156 @@ import { useApp, PageHead } from '../../App';
 import { api, canWrite } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
-import DataTable from '../../components/DataTable';
+import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
 import Icon from '../../components/icons';
 
 const SEES_RATE = ['Management', 'General Manager', 'Store', 'Procurement'];
 const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
 
 /**
- * The item master (design/prototype: SCR.Items): every item we stock and
- * buy, one code each. The whole master is one table that searches,
- * filters, sorts, groups and copies. Planning and the Store add items;
- * the store rate is shown only to the logins that see stock or purchase
- * values.
+ * The item master (Planning prototype, 25 Dec 2026): one list with a search
+ * in the head and one Filter-and-sort (category, type, make, unit, GST). A
+ * row opens the item in the middle of the screen: its details, edited in
+ * place by Planning and the Store, and its makes, added or taken off there.
+ * The store rate shows only to the logins that see stock or purchase values.
  */
 export default function Items() {
   const { user } = useApp();
   const r = useApi('/items/all', []);
   const cats = useApi('/masters/categories', []);
   const [f, setF] = useState(null);
-  const [mk, setMk] = useState(null);
+  const [open, setOpen] = useState(null);
+  const [q, setQ] = useState('');
   const money = SEES_RATE.includes(user.department);
   const can = canWrite('/items');
-  const canMakes = canWrite('/items/1/makes');
-  const byId = new Map((r.data || []).map((i) => [i.id, i]));
-  const cols = [
-    { k: 'c', label: 'Code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'cat', label: 'Category' },
-    { k: 'u', label: 'Unit' }, { k: 'ty', label: 'Type' }, { k: 'g', label: 'GST', al: 'r' }, { k: 'h', label: 'HSN' },
-  ].concat(money ? [{ k: 'r', label: 'Store rate', al: 'r' }] : [])
-    .concat(canMakes ? [{ k: 'ed', label: '', render: (x) => (
-      <button type="button" className="mk-edit" title="Edit makes" aria-label={`Edit makes of ${x.c}`}
-        onClick={(e) => { e.stopPropagation(); setMk(byId.get(x._key)); }}><Icon name="edit" size={15} />Makes</button>) }] : []);
-  const rows = (r.data || []).map((i) => ({
-    c: i.code, n: i.name, mk: i.makes.join(', '), cat: i.category?.name || '—', u: i.uom,
-    ty: i.type === 'CONSUMABLE' ? 'Consumable' : 'Billable', g: `${Number(i.gstRate ?? 18)}%`, h: i.hsn || '—',
-    r: inr(i.stdRate), _key: i.id,
-  }));
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const { list, bar } = useListFilter(r.data, [
+    { id: 'cat', label: 'Category', get: (i) => i.category?.name },
+    { id: 'type', label: 'Type', get: (i) => (i.type === 'CONSUMABLE' ? 'Consumable' : 'Billable') },
+    { id: 'make', label: 'Make', get: (i) => (i.makes.length ? i.makes : ['GENERAL']) },
+    { id: 'uom', label: 'Unit', get: (i) => i.uom },
+    { id: 'gst', label: 'GST', get: (i) => Number(i.gstRate ?? 18), fmt: (v) => `${v}%` },
+  ], [
+    ['code', 'Code', (a, b) => a.code.localeCompare(b.code, undefined, { numeric: true })],
+    ['name', 'Name A to Z', (a, b) => a.name.localeCompare(b.name)],
+    ...(money ? [['rhi', 'Store rate, high to low', (a, b) => Number(b.stdRate) - Number(a.stdRate)],
+      ['rlo', 'Store rate, low to high', (a, b) => Number(a.stdRate) - Number(b.stdRate)]] : []),
+    ['mk', 'Most makes first', (a, b) => b.makes.length - a.makes.length],
+  ], words.length ? (i) => { const h = `${i.code} ${i.name} ${i.makes.join(' ')} ${i.hsn || ''}`.toLowerCase(); return words.every((w) => h.includes(w)); } : null);
+  const item = open ? (r.data || []).find((i) => i.id === open) : null;
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Item master" sub="Every item we stock and buy." />
+      <PageHead title="Item master" sub={r.data ? `${r.data.length.toLocaleString('en-IN')} items` : ''}
+        actions={<>
+          <HeadSearch value={q} onChange={setQ} placeholder="Search code, name, make or HSN…" />
+          {can ? <Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn> : null}
+        </>} />
       <div className="page-body">
-        {can
-          ? <div><Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn></div>
-          : <Banner tone="info">Planning and the Store keep the item master. Ask them to add an item you need.</Banner>}
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the item master" /> : (
-          <Card flush foot="One item, one code — the duplicate check lives here.">
-            <DataTable cols={cols} rows={rows} minw={760} />
-          </Card>
+          <ListCard bar={bar} list={list} head={[{ label: 'Code' }, { label: 'Item' }, { label: 'Unit' }, { label: 'Category' }, { label: 'GST', r: 1 }].concat(money ? [{ label: 'Store rate', r: 1 }] : [])}
+            row={(i) => (
+              <tr key={i.id} className="go" tabIndex={0} onClick={() => setOpen(i.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(i.id)}>
+                <td><span className="code">{i.code}</span></td>
+                <td><span className="nm">{i.name}</span><span className="sub">{i.makes.length ? i.makes.join(', ') : 'GENERAL'}</span></td>
+                <td>{i.uom}</td><td>{i.category?.name || '—'}</td><td className="r">{`${Number(i.gstRate ?? 18)}%`}</td>
+                {money ? <td className="r">{inr(i.stdRate)}</td> : null}
+              </tr>)} />
         )}
       </div>
-      {mk ? <EditMakes item={mk} onClose={() => setMk(null)} onSaved={() => { setMk(null); r.reload(); }} /> : null}
+      {item ? <ItemView item={item} categories={cats.data || []} money={money} onClose={() => setOpen(null)} onSaved={() => r.reload()} /> : null}
       {f && cats.data ? <NewItem categories={cats.data} onClose={() => setF(null)} onSaved={() => { setF(null); r.reload(); }} /> : null}
     </>
+  );
+}
+
+/** One item, in the middle of the screen: its details (edited in place) and its makes. */
+function ItemView({ item, categories, money, onClose, onSaved }) {
+  const toast = useToast();
+  const { data: uoms } = useApi('/masters/uoms', []);
+  const all = useApi('/masters/makes', []);
+  const canEdit = canWrite(`/items/${item.id}`);
+  const canMakes = canWrite(`/items/${item.id}/makes`);
+  const [ed, setEd] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [mq, setMq] = useState('');
+  const [at, setAt] = useState(0);
+  const set = (o) => setEd((x) => ({ ...x, ...o }));
+  const key = (m) => m.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const makes = item.makes.length ? item.makes : ['GENERAL'];
+  const sug = useMemo(() => {
+    const k = key(mq);
+    if (!k) return [];
+    const found = (all.data || []).filter((m) => key(m.name).includes(k) && !makes.some((x) => key(x) === key(m.name))).slice(0, 6).map((m) => m.name);
+    return (all.data || []).some((m) => key(m.name) === k) || makes.some((x) => key(x) === k) ? found : [...found, mq.trim()];
+  }, [mq, all.data, item.makes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const putMakes = async (next) => {
+    setBusy(true);
+    try { const out = await api.put(`/items/${item.id}/makes`, { makes: next }); toast(`${item.code}: ${out.makes.join(', ')}`, 'ok'); setMq(''); onSaved(); }
+    catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+  };
+  const addMake = (n) => { const m = n.replace(/\s+/g, ' ').trim(); if (!/[A-Za-z0-9]/.test(m)) return; putMakes([...makes.filter((x) => x !== 'GENERAL'), m]); };
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api.patch(`/items/${item.id}`, {
+        name: ed.name.trim(), categoryId: Number(ed.cat), uomId: Number(ed.unit), type: ed.type,
+        gstRate: Number(ed.gst || 18), hsn: ed.hsn.trim() || undefined, ...(money && ed.rate !== '' ? { stdRate: Number(ed.rate) } : {}),
+      });
+      toast(`${item.code} saved.`, 'ok'); setEd(null); onSaved();
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+  };
+  const startEdit = () => setEd({ name: item.name, cat: String(item.category?.id || ''), unit: String(item.uomId || ''), type: item.type, gst: String(Number(item.gstRate ?? 18)), hsn: item.hsn || '', rate: item.stdRate == null ? '' : String(Number(item.stdRate)) });
+  return (
+    <Modal title={ed ? `Edit ${item.code}` : item.name} sub={ed ? item.name : `${item.code} · ${item.category?.name || ''}`} onClose={onClose}
+      footer={ed ? <><span className="sp" /><Btn onClick={() => setEd(null)}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || ed.name.trim().length < 3} onClick={save}>Save changes</Btn></>
+        : canEdit ? <><span className="sp" /><Btn kind="sec" icon="edit" onClick={startEdit}>Edit details</Btn></> : null}>
+      {ed ? (
+        <div className="rv-form">
+          <div className="full"><Field label="Item name"><Inp value={ed.name} onChange={(v) => set({ name: v })} /></Field></div>
+          <Field label="Category"><Sel value={ed.cat} onChange={(v) => set({ cat: v })} options={categories.map((c) => [String(c.id), c.name])} /></Field>
+          <Field label="Unit"><Sel value={ed.unit} onChange={(v) => set({ unit: v })} options={(uoms || []).map((u) => [String(u.id), u.code])} /></Field>
+          <Field label="Type"><Sel value={ed.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Billable'], ['CONSUMABLE', 'Consumable']]} /></Field>
+          <Field label="GST %"><Inp num value={ed.gst} onChange={(v) => set({ gst: v.replace(/[^\d.]/g, '') })} /></Field>
+          <Field label="HSN"><Inp value={ed.hsn} onChange={(v) => set({ hsn: v })} /></Field>
+          {money ? <Field label="Store rate (₹)"><Inp num value={ed.rate} onChange={(v) => set({ rate: v.replace(/[^\d.]/g, '') })} /></Field> : null}
+        </div>
+      ) : (
+        <div className="rv">
+          <div className="rv-grid">
+            <div><small>Code</small><b className="code">{item.code}</b></div>
+            <div><small>Category</small><b>{item.category?.name || '—'}</b></div>
+            <div><small>Unit</small><b>{item.uom}</b></div>
+            <div><small>Type</small><b>{item.type === 'CONSUMABLE' ? 'Consumable' : 'Billable'}</b></div>
+            <div><small>GST</small><b>{`${Number(item.gstRate ?? 18)}%`}</b></div>
+            <div><small>HSN</small><b>{item.hsn || '—'}</b></div>
+            {money ? <div><small>Store rate</small><b>{inr(item.stdRate)}</b></div> : null}
+          </div>
+          <div className="rv-sec"><b>{`Makes (${makes.length})`}</b>
+            <div className="rv-mk">{makes.map((m, n) => (
+              <div key={m}><span className="n">{n + 1}</span><span>{m}</span><span className="sp" />
+                {canMakes && m !== 'GENERAL' ? <button type="button" aria-label={`Take ${m} off`} disabled={busy} onClick={() => putMakes(makes.filter((x) => x !== m))}><Icon name="trash" size={15} /></button> : null}
+              </div>))}</div>
+            {canMakes ? (
+              <div className="rv-add">
+                <input className="inp" value={mq} placeholder="Add a make: type its name" aria-label="Add a make" onChange={(e) => { setMq(e.target.value); setAt(0); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, sug.length - 1)); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)); }
+                    else if (e.key === 'Enter' && sug[at]) { e.preventDefault(); addMake(sug[at]); }
+                    else if (e.key === 'Escape') setMq('');
+                  }} />
+                <Btn kind="sec" icon="plus" disabled={busy || !mq.trim()} onClick={() => addMake(sug[at] || mq)}>Add</Btn>
+                {sug.length ? <div className="rv-sug" role="listbox">{sug.map((m, n) => (
+                  <button key={m} type="button" role="option" aria-selected={n === at} className={n === at ? 'on' : ''} onMouseEnter={() => setAt(n)} onClick={() => addMake(m)}>
+                    {(all.data || []).some((x) => key(x.name) === key(m)) ? m : `Add “${m}” as a new make`}</button>))}</div> : null}
+              </div>) : null}
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }
 
