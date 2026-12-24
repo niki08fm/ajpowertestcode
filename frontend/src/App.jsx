@@ -119,6 +119,7 @@ const SitePrn = lazy(() => import('./pages/site/Prn'));
 const PrnForm = lazy(() => import('./pages/site/PrnForm'));
 const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
+const PlanReports = lazy(() => import('./pages/planning/PlanReports'));
 const ReportPage = lazy(() => import('./pages/reports/Report'));
 const Trends = lazy(() => import('./pages/reports/Trends'));
 const ChallanDetail = lazy(() => import('./pages/Challans').then((m) => ({ default: m.ChallanDetail })));
@@ -771,7 +772,7 @@ export const PageHead = ({ title, sub, actions, back, pre, badge }) => {
   return (
     <div className="page-head">
       <div style={{ minWidth: 0, flex: '1 1 420px' }}>
-        {back && <button type="button" className="back" onClick={() => nav(back.to)}>{`← ${back.label || 'Back'}`}</button>}
+        {back && <button type="button" className="back" onClick={() => (back.onClick ? back.onClick() : nav(back.to))}>{`← ${back.label || 'Back'}`}</button>}
         {pre && <div className="pre">{pre}</div>}
         <h1>{title}{badge ? <> {badge}</> : null}</h1>{sub && <p>{sub}</p>}
       </div>
@@ -1075,7 +1076,7 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/billing/bills" element={<RaBills />} />
                 <Route path="/billing/bills/:id" element={<ToRa to={(p) => `/rabills/${p.id}`} />} />
                 <Route path="/billing/site/:siteId" element={<Navigate to="/billing" replace />} />
-                <Route path="/report-center" element={<ReportCenter />} />
+                <Route path="/report-center" element={user.department === 'Planning' ? <PlanReports /> : <ReportCenter />} />
                 <Route path="/report-center/trends" element={<Trends />} />
                 <Route path="/report-center/:id" element={<ReportPage />} />
                 {/* the old Expense report and Profit & loss: Financials and the Report center replace them */}

@@ -290,7 +290,7 @@ export function Modal({ title, sub, wide, full, onClose, footer, actions, childr
           <div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>
           <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             {actions}
-            <button type="button" className="btn sm" onClick={onClose}>Close</button>
+            <button type="button" className="sh-x" aria-label="Close" title="Close" onClick={onClose}><Icon name="x" size={18} /></button>
           </span>
         </header>
         <div className="sh-b">{children}</div>

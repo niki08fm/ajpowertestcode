@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api, money, qtyRa, canWrite, plural } from '../../api';
 import {
@@ -46,6 +46,10 @@ export default function SiteDetail() {
   const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet | prn | amend | boqlog | log
   const [team, setTeam] = useState(false);
   const [tab, setTab] = useState('overview');
+  const [qs, setQs] = useSearchParams();
+  const boqPage = qs.get('boq') === '1';
+  const setBoqPage = (on) => { const n = new URLSearchParams(qs); if (on) n.set('boq', '1'); else n.delete('boq'); setQs(n); window.scrollTo(0, 0); };
+  useEffect(() => { if (qs.get('amend') === '1') { const n = new URLSearchParams(qs); n.delete('amend'); setQs(n, { replace: true }); setSheet('amendSheet'); } }, [qs]);
   const plan = user.department === 'Planning';
   const refresh = () => { reload(); ov.reload(); wol.reload(); };
 
@@ -54,9 +58,9 @@ export default function SiteDetail() {
   const o = ov.data; const x = site; const b = o.boq; const wo = x.workOrder;
   const canTeam = plan || (user.department === 'General Manager' && x.gm?.id === user.id);
   const status = b?.status;
-  const open = (k) => setSheet(k);
+  const open = (k) => (k === 'boq' ? setBoqPage(true) : setSheet(k));
   const prepare = async () => { try { await prepareBoq(x, nav); } catch (e) { toast(e.message, 'bad'); } };
-  const finish = () => (b ? nav(`/boq?open=${b.id}`) : prepare());
+  const finish = () => (b ? setBoqPage(true) : prepare());
   const m = (v) => (o.seesMoney ? M(v) : '');
   const total = x.targetCompletion && x.startDate ? Math.max(1, days(x.startDate, x.targetCompletion)) : 0;
   const today = todayIso();
@@ -125,6 +129,16 @@ export default function SiteDetail() {
   ];
   const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History', (o.counts.prns || 0) + (o.counts.amendments || 0) + (o.counts.boqChanges || 0) || null]];
 
+  if (boqPage && b) {
+    return (
+      <>
+        <BoqSheet page backLabel={x.name} gmName={x.gm?.name} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
+          onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
+        {sheet === 'amendSheet' && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
+        {sheet === 'boqlog' && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
+      </>
+    );
+  }
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
@@ -162,10 +176,6 @@ export default function SiteDetail() {
           footer={<><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} /><span className="sp" /><Btn onClick={() => setSheet(null)}>Close</Btn></>}>
           <WorkOrderLines siteId={x.id} onChanged={refresh} />
         </Modal>
-      )}
-      {sheet === 'boq' && b && (
-        <BoqSheet boqId={b.id} onClose={() => { setSheet(null); refresh(); }}
-          onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
       )}
       {sheet === 'amendSheet' && b && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
       {sheet === 'boqlog' && b && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}

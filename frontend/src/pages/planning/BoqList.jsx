@@ -4,7 +4,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { AmendSheet, BoqHistory } from './BoqAmend';
 import { NewItem } from './Items';
-import { api, qty, qtyRa, canWrite, plural } from '../../api';
+import { api, qty, qtyRa, canWrite, plural, dmy } from '../../api';
+import { Ring, CH, CH_MUTED } from '../../components/Charts';
+import { Btn } from '../../components/proto';
 import {
   useApi, Card, Loading, ErrorNote, Modal, Field, ItemPicker, useToast, Banner, Code,
   Status, useDialog, Clamp,
@@ -169,9 +171,14 @@ export function BoqList() {
    calculated and never typed. Est Qty is typed once on the parent and
    the children follow it until one is overridden.
    =================================================================== */
+/** The BOQ as a page inside the app, or as a full pop-up where a page has no room for it. */
+const Frame = ({ page, title, sub, onClose, actions, children }) => (page
+  ? <div className="page-body bq-page">{children}</div>
+  : <Modal full title={title} sub={sub} onClose={onClose} actions={actions}><div style={{ padding: '4px 24px 24px' }}>{children}</div></Modal>);
+
 const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
-export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
+export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, gmName }) {
   const id = boqId;
   const toast = useToast();
   const ask = useDialog();
@@ -192,6 +199,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   // 'none' for no ceiling. Asked when the BOQ is sent, where it cannot
   // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
+  const [sendNote, setSendNote] = useState('');
 
   const blank = () => ({ item: null, makes: [], itemQty: '1', est: '', estManual: false });
 
@@ -332,13 +340,17 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sheetOpen]);
 
-  if (loading && !data) return <Modal full title="BOQ" onClose={onClose}><Loading what="the BOQ" /></Modal>;
+  if (loading && !data) {
+    return page ? <><PageHead back={{ onClick: onClose, label: backLabel || 'Back' }} title="BOQ" /><div className="page-body"><Loading what="the BOQ" /></div></>
+      : <Modal full title="BOQ" onClose={onClose}><Loading what="the BOQ" /></Modal>;
+  }
   if (error) {
-    return (
-      <Modal full title="BOQ" onClose={onClose}>
-        <div className="pad"><ErrorNote error={error} onRetry={reload} /></div>
-      </Modal>
-    );
+    return page ? <><PageHead back={{ onClick: onClose, label: backLabel || 'Back' }} title="BOQ" /><div className="page-body"><ErrorNote error={error} onRetry={reload} /></div></>
+      : (
+        <Modal full title="BOQ" onClose={onClose}>
+          <div className="pad"><ErrorNote error={error} onRetry={reload} /></div>
+        </Modal>
+      );
   }
 
   // with its approvers it is as closed as locked: changing a line under
@@ -412,10 +424,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     if (sending) return;
     setSending(true);
     try {
-      if (!(await saveAll({ quiet: false }))) return;
+      if (!(await saveAll({ quiet: true }))) { toast(save.message || 'A line did not save. Check the sheet and try again.', 'bad'); return; }
       const allow = policy !== 'stop';
       const r = await api.post(`/boq/${id}/submit`, {
         overAllow: allow, overPct: typeof policy === 'number' ? policy : 0,
+        ...(sendNote.trim() ? { note: sendNote.trim() } : {}),
       });
       setSubmitOpen(false);
       reload();
@@ -441,13 +454,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     [25, 'Up to 25%'], [50, 'Up to 50%'], ['none', 'No ceiling']];
   const policyPicker = (
     <>
-      <div className="fchips">
+      <div className="bq-pol">
         {POLICIES.map(([v, label]) => (
-          <button key={label} type="button" className="fchip sm" aria-pressed={policy === v}
+          <button key={label} type="button" className={`bq-polc${policy === v ? ' on' : ''}`} aria-pressed={policy === v}
             disabled={!editable} onClick={() => setPolicy(v)}>{label}</button>
         ))}
       </div>
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 10 }}>
+      <div style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
         {policy === 'stop' ? 'The site cannot put a single unit past the estimate on a PRN. RA lines take nothing.'
           : policy === 'none' ? 'Any quantity is allowed. Anything past the estimate is flagged, and the BOQ reads Amendment due until a variation is recorded.'
             : `A PRN can go up to ${policy}% past the estimate, with a warning. Anything past it flags the BOQ as Amendment due until a variation is recorded.`}
@@ -455,74 +468,51 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
     </>
   );
 
+  const dirtyNow = editable ? dirtyLines().length > 0 : false;
+  const busyNow = save.status === 'saving' || Object.values(saving).some(Boolean);
+  const saveState = !editable ? null : busyNow ? ['saving', 'Saving…']
+    : save.status === 'failed' ? ['bad', 'Not saved']
+      : dirtyNow ? ['attn', save.status === 'waiting' ? 'Not saved yet' : 'Unsaved changes'] : ['ok', 'Saved'];
+  const saveTip = save.status === 'failed' ? `${save.message}. Retrying; click Save to try now` : save.status === 'waiting' ? save.message : save.at ? `All changes saved ${save.at}` : 'Saved as you type';
+  const polLabel = !policy || policy === 'none' ? 'No ceiling' : policy === 'stop' ? 'Hard stop' : `Up to ${policy}%`;
+  const gm = data.approval?.steps?.[0]?.who?.[0] || gmName || '—';
+  const pct = data.ofLines ? Math.round((data.prepared / data.ofLines) * 100) : 0;
+  const amendBtn = k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`)
+    ? <Btn kind="sec" icon="edit" onClick={onAmend}>{data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}</Btn> : null;
+  const headActs = (
+    <>
+      {saveState ? (
+        <span className={`bq-save ${saveState[0]}`} role="status" aria-live="polite" title={saveTip}>
+          <Icon name={saveState[0] === 'ok' ? 'check' : saveState[0] === 'bad' ? 'alert' : 'clock'} size={14} />{saveState[1]}
+        </span>
+      ) : null}
+      {editable && (save.status === 'failed' || (dirtyNow && save.status !== 'waiting')) ? <Btn kind="sec" disabled={busyNow} onClick={() => saveAll({ quiet: false })}>Save</Btn> : null}
+      {onHistory ? <Btn kind="sec" icon="history" onClick={onHistory}>History</Btn> : null}
+      {amendBtn}
+      <span className="ib-more"><DocMenu kind="" label="" icon="down" items={boqDocs(data, toast)} /></span>
+    </>
+  );
+  const titleTxt = locked ? data.docNo : `Prepare ${data.docNo}`;
+  const subTxt = `${data.site.name} · ${data.client || ''} · ${data.workOrder.clientWoNo || data.workOrder.docNo}`;
+  const badge = <Status tone={words.tone} label={words.label} hint={words.hint} />;
+
   return (
     <>
-      <Modal
-        full
-        title={locked ? data.docNo : `Prepare ${data.docNo}`}
-        sub={`${data.site.name} · ${data.client || ''} · against work order ${data.workOrder.clientWoNo || data.workOrder.docNo}`}
-        onClose={close}
-        footer={!editable ? <><DocMenu kind="" label="Download the BOQ" items={boqDocs(data, toast)} /><span className="sp" /><button type="button" className="btn" onClick={close}>Close</button></> : undefined}
-        actions={(
-          <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {editable && (() => {
-              const dirty = dirtyLines().length > 0;
-              const busy = save.status === 'saving' || Object.values(saving).some(Boolean);
-              const [dot, text] = busy ? ['var(--muted)', 'Saving…']
-                : save.status === 'failed' ? ['var(--bad)', `Not saved — ${save.message}. Retrying; or click Save`]
-                  : dirty && save.status === 'waiting' ? ['var(--st-attn)', `${save.message} — not saved yet`]
-                    : dirty ? ['var(--st-attn)', 'Unsaved changes']
-                      : save.at ? ['var(--g)', `All changes saved ${save.at}`] : ['var(--g)', 'Autosave on'];
-              return (
-                <>
-                  <span className="code" role="status" aria-live="polite"
-                    style={{ fontSize: 11, color: save.status === 'failed' ? 'var(--bad)' : 'var(--muted)', display: 'inline-flex', gap: 6, alignItems: 'center', maxWidth: 380 }}>
-                    <i style={{ width: 6, height: 6, borderRadius: '50%', background: dot, flex: 'none' }} />{text}
-                  </span>
-                  <button className={`btn${save.status === 'failed' || dirty ? ' pri' : ''}`} disabled={busy}
-                    title="Save every change on the sheet now" onClick={() => saveAll({ quiet: false })}>
-                    {busy ? 'Saving…' : 'Save'}
-                  </button>
-                </>
-              );
-            })()}
-            <Status tone={words.tone} label={words.label} hint={words.hint} lg />
-            {onHistory && <button className="btn" onClick={onHistory}>History</button>}
-            {k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`) && (
-              <button className="btn" style={{ borderColor: 'var(--ink)' }} onClick={onAmend}>
-                {data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}
-              </button>
-            )}
-          </span>
-        )}
-      >
-        <div className="vstack" style={{ padding: '4px 24px 24px' }}>
-          <p className="sumline">
-            <span><b>{data.prepared}</b> of {data.ofLines} work order lines prepared{data.remaining ? <>, <b className="warn">{data.remaining}</b> still to prepare</> : null}</span>
-            <span className="muted">{itemLines} item {itemLines === 1 ? 'line' : 'lines'}</span>
-          </p>
-
-          {returned && (
-            <Banner kind="bad">
-              <b>Sent back by {returned.by || 'the approver'}.</b> Change it and send it again; approval
-              starts again at level 1.
-              {returned.note && <div style={{ marginTop: 4 }}>“{returned.note}”</div>}
-            </Banner>
-          )}
-
-          {policy !== null && !editable && (
-            <Card className="pad" >
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', marginBottom: 10 }}>
-                <h3 style={{ fontSize: 17 }}>Can the site ask for more than the estimate on a PRN?</h3>
-                <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Agreed when it was sent for approval</span>
-              </div>
-              {policyPicker}
-            </Card>
-          )}
-
-          <Card title="BOQ (bill of quantities)"
-            sub="Item qty is how many go into one unit of the work-order line — BOQ qty follows from it. The estimate is yours to type; the items follow it unless you type one of theirs. Pick the makes in order of preference: the first is Preference 1." flush>
-            <div className="tw">
+      {page ? <PageHead back={{ onClick: close, label: backLabel || data.site.name }} title={titleTxt} badge={badge} sub={subTxt} actions={headActs} /> : null}
+      <Frame page={page} title={titleTxt} sub={subTxt} onClose={close} actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{badge}{headActs}</span>}>
+        <section className="bq-card">
+          <div className="bq-sum">
+            <Ring parts={[{ v: data.prepared, color: CH[0], name: 'Prepared' }, { v: Math.max(0, data.ofLines - data.prepared), color: CH_MUTED, name: 'To prepare' }]} big={`${pct}%`} small="" size={52} w={5} />
+            <div><small>Lines prepared</small><b>{`${data.prepared} of ${data.ofLines}`}</b></div>
+            <div><small>Item lines</small><b>{itemLines}</b></div>
+            <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you send'}</b></div>
+            <div><small>Approves first</small><b>{gm}</b></div>
+            <span className="bq-info" title="Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference."><Icon name="info" size={17} /></span>
+          </div>
+          {returned ? (
+            <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and send it again; approval starts again at level 1.'}</span></div>
+          ) : null}
+          <div className="bq-scroll">
               <table className="bq">
                 <thead>
                   <tr>
@@ -670,21 +660,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
                         ))}
 
                         <tr>
-                          <td colSpan={9} style={{ paddingLeft: 26 }}>
-                            <button className="btn sm" onClick={() => patch(lid, (x) => ({
+                          <td colSpan={2} />
+                          <td colSpan={7} className="bq-addrow">
+                            <button type="button" className="bq-add" onClick={() => patch(lid, (x) => ({
                               ...x, items: [...x.items, blank()],
                             }))}>
-                              <Icon name="plus" size={14} />Add item to line {w.sno}
+                              <Icon name="plus" size={14} />{`Add an item to line ${w.sno}`}
                             </button>{' '}
-                            {canWrite('/items') ? (
-                              <button className="btn sm ghost" onClick={() => setAddItem(w)}>
-                                Item not in the master? Add it
-                              </button>
-                            ) : (
-                              <button className="btn sm ghost" onClick={() => setAskStore(w)}>
-                                Item not in the master? Ask Store
-                              </button>
-                            )}
                           </td>
                         </tr>
                       </Fragment>
@@ -694,29 +676,17 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
               </table>
             </div>
 
-            {editable && (
-              <div className="pad" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap', borderTop: '1px solid var(--line-2)' }}>
-                {pending.length ? (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    <button className="btn pri" onClick={addNext}>+ Add the next work order line</button>
-                    <span style={{ color: 'var(--muted)', fontSize: 13 }}>
-                      Next: <Clamp bold className="clamp-in" text={pending[0].description} /> · {plural(pending.length, 'line')} left to add
-                    </span>
-                  </div>
-                ) : <Status tone="done" label="Every work order line is on the BOQ" />}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={{ fontSize: 13, color: allDone ? 'var(--g)' : 'var(--muted)' }}>
-                    {allDone ? 'Ready to send for approval' : 'Prepare every work order line first'}
-                  </span>
-                  <button className="btn dark" disabled={!allDone} onClick={() => setSubmitOpen(true)}>
-                    {returned ? 'Send again' : 'Send for approval'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </Card>
-        </div>
-      </Modal>
+          <footer className="bq-foot">
+            {editable ? (canWrite('/items')
+              ? <button type="button" className="bq-link" onClick={() => setAddItem(data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]) || data.woLines[0])}><Icon name="plus" size={14} />New item in the master</button>
+              : <button type="button" className="bq-link" onClick={() => setAskStore(data.woLines[0])}><Icon name="plus" size={14} />Item not in the master? Ask Store</button>) : null}
+            {editable && pending.length ? <Btn kind="sec" icon="plus" onClick={addNext}>{`Add the next line · ${pending.length} left`}</Btn> : null}
+            <span className="sp" />
+            <Btn kind="sec" onClick={close}>Close</Btn>
+            {editable ? <Btn kind="pri" icon="send" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>{returned ? 'Send again' : 'Send for approval'}</Btn> : null}
+          </footer>
+        </section>
+      </Frame>
 
       {addItem && (
         <AddToMaster
@@ -752,20 +722,24 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend }) {
 
       {submitOpen && (
         <Modal
-          title="Send the BOQ for approval"
-          sub={`${data.site.name} · ${plural(data.ofLines, 'work order line')}`}
+          title="Send for approval"
+          sub={`${data.docNo} · ${data.site.name}`}
           onClose={() => setSubmitOpen(false)}
           footer={<>
-            <button className="btn" onClick={() => setSubmitOpen(false)}>Go back</button>
-            <button className="btn pri" disabled={sending} onClick={submit}>{sending ? 'Sending…' : 'Send for approval'}</button>
+            <span className="sp" />
+            <Btn kind="sec" onClick={() => setSubmitOpen(false)}>Cancel</Btn>
+            <Btn kind="pri" icon="send" disabled={sending} onClick={submit}>{sending ? 'Sending…' : `Send to ${gm === '—' ? 'the GM' : gm.split(' ')[0]}`}</Btn>
           </>}
         >
-          <p className="consequence">
-            It goes to the site's GM, then Management. It locks once both approve. After that, every
-            PRN from this site is measured against the estimate on each BOQ line.
-          </p>
-          <h3 style={{ fontSize: 15, margin: '14px 0 8px' }}>Can the site ask for more than the estimate on a PRN?</h3>
+          <div className="rv-grid" style={{ marginBottom: 16 }}>
+            <div><small>Goes to</small><b>{gm === '—' ? 'The site GM' : `${gm} (GM)`}</b><small>then Management</small></div>
+            <div><small>Lines</small><b>{plural(data.ofLines, 'work order line')}</b><small>{plural(itemLines, 'item line')}</small></div>
+          </div>
+          <span className="fl-l" style={{ fontWeight: 600, color: 'var(--ink)' }}>How far past the estimate a PRN may go</span>
           {policyPicker}
+          <label className="field" style={{ marginTop: 14 }}><span>Note for the approver (optional)</span>
+            <textarea className="inp" rows={3} maxLength={500} value={sendNote} onChange={(e) => setSendNote(e.target.value)} placeholder="e.g. Changed the earthing electrodes to 3 m" />
+          </label>
         </Modal>
       )}
     </>

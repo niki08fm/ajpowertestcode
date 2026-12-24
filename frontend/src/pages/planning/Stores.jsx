@@ -4,6 +4,7 @@ import { api, withBranch, canWrite } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Btn, Field, Inp, Sel } from '../../components/proto';
 import Icon from '../../components/icons';
+import { CH, CH_MUTED } from '../../components/Charts';
 
 /**
  * Stores (Planning prototype, 25 Dec 2026): one card per branch warehouse,
@@ -23,27 +24,53 @@ export default function Stores() {
   const done = () => { loadPlaces?.(); r.reload(); };
   return (
     <>
-      <PageHead title="Stores" sub={r.data ? `${r.data.length} store${r.data.length === 1 ? '' : 's'}` : ''}
+      <PageHead title="Stores" sub={r.data ? `${r.data.length} store${r.data.length === 1 ? '' : 's'} keeping ${r.data.reduce((a, x) => a + (x.stockLines || 0), 0).toLocaleString('en-IN')} items for ${new Set(r.data.flatMap((x) => (x.sites || []).map((y) => y.id))).size} sites` : ''}
         actions={plan ? <Btn kind="pri" icon="plus" onClick={() => setF({ name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' })}>New store</Btn> : null} />
       <div className="page-body">
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the stores" /> : !r.data.length
           ? <p style={{ color: 'var(--muted)' }}>No stores in this branch yet.</p> : (
-            <div className="stc-grid">{r.data.map((s) => (
-              <button key={s.id} type="button" className="stc" onClick={() => setOpen(s.id)}>
-                <div className="stc-h"><span className="stc-i"><Icon name="warehouse" size={20} /></span>
-                  <div><b>{s.name}</b><small>{[s.code, s.location].filter(Boolean).join(' · ')}</small></div></div>
-                <div className="stc-f">
-                  <div><small>Branch</small><b>{s.branch?.name || '—'}</b></div>
-                  <div><small>Store keeper</small><b>{s.keeper ? s.keeper.name : 'Not set'}</b></div>
-                  <div><small>Items held</small><b>{s.stockLines ? s.stockLines.toLocaleString('en-IN') : 'Empty'}</b></div>
-                  <div><small>Status</small><b>{s.status === 'ACTIVE' ? 'Open' : s.status}</b></div>
-                </div>
-              </button>))}</div>
+            <div className="stc-grid">{r.data.map((s) => <StoreCard key={s.id} s={s} onOpen={() => setOpen(s.id)} />)}</div>
           )}
       </div>
       {store ? <StoreView s={store} branches={branches} keepers={keepers} canEdit={plan} onClose={() => setOpen(null)} onSaved={done} /> : null}
       {f ? <NewStore f={f} setF={setF} branches={branches} keepers={keepers} onSaved={done} /> : null}
     </>
+  );
+}
+
+const initials = (n) => (n || '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+
+/** A store's card: what it keeps, by category, the sites it serves and its keeper. */
+function StoreCard({ s, onOpen }) {
+  const cats = s.byCategory || [];
+  const tot = cats.reduce((a, c) => a + c.n, 0) || 1;
+  const top = cats.slice(0, 5);
+  const rest = cats.slice(5).reduce((a, c) => a + c.n, 0);
+  const parts = top.map((c, i) => ({ ...c, color: CH[i] })).concat(rest ? [{ name: 'Other', n: rest, color: CH_MUTED }] : []);
+  const live = (s.sites || []).filter((x) => x.live).length;
+  return (
+    <div className="stc" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>
+      <div className="stc-h"><span className="stc-i"><Icon name="warehouse" size={20} /></span>
+        <div><b>{s.name}</b><small>{s.location || s.branch?.name || ''}</small></div>
+        <span className="stc-ed" aria-hidden="true"><Icon name="edit" size={15} /></span></div>
+      <div className="stc-st">
+        <div><b>{(s.stockLines || 0).toLocaleString('en-IN')}</b><small>items kept</small></div>
+        <div><b>{live}</b><small>live sites served</small></div>
+        <div><b>{s.prnsToSend || 0}</b><small>PRNs to send</small></div>
+      </div>
+      <div className="stc-sec"><span>Stock by category</span>
+        {cats.length ? <>
+          <div className="stc-bar">{parts.map((p) => <i key={p.name} style={{ flex: p.n, background: p.color }} title={`${p.name}: ${Math.round((p.n / tot) * 100)}%`} />)}</div>
+          <div className="stc-leg">{parts.map((p) => <span key={p.name}><i style={{ background: p.color }} />{`${p.name} ${Math.round((p.n / tot) * 100)}%`}</span>)}</div>
+        </> : <small className="muted">Nothing in stock yet.</small>}
+      </div>
+      <div className="stc-sec"><span>Sites it serves</span>
+        {(s.sites || []).length ? <div className="stc-chips">{s.sites.map((x) => <span key={x.id} className={x.live ? 'live' : ''}><i />{x.name}</span>)}</div>
+          : <small className="muted">No site yet.</small>}
+      </div>
+      <div className="stc-kp"><span className="stc-av">{s.keeper ? initials(s.keeper.name) : '—'}</span>
+        <div><b>{s.keeper ? s.keeper.name : 'No store keeper yet'}</b><small>Storekeeper</small></div></div>
+    </div>
   );
 }
 

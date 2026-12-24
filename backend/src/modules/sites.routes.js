@@ -328,7 +328,32 @@ router.get('/stores/list',
           WHERE site_id IN (?) GROUP BY site_id, item_id HAVING q > 0.0005) x
         GROUP BY site_id`, [rows.length ? rows.map((r) => r.id) : [0]]);
     const H = new Map(held.map((h) => [Number(h.site_id), Number(h.n)]));
-    res.json(rows.map((r) => ({ ...shape(r), stockLines: H.get(Number(r.id)) || 0 })));
+    const ids = rows.length ? rows.map((r) => r.id) : [0];
+    // what it holds, by category; the sites it has sent to or is told to
+    // send to; and the PRNs it still has material to send for
+    const [cats, served, toSend] = await Promise.all([
+      many(`SELECT x.site_id, COALESCE(c.name, 'Other') AS cat, COUNT(*) AS n FROM (
+              SELECT site_id, item_id, SUM(qty) AS q FROM stock_movements
+               WHERE site_id IN (?) GROUP BY site_id, item_id HAVING q > 0.0005) x
+              JOIN items i ON i.id = x.item_id LEFT JOIN item_categories c ON c.id = i.category_id
+             GROUP BY x.site_id, c.name ORDER BY n DESC`, [ids]),
+      many(`SELECT DISTINCT y.store_id, s.id, s.name, (b.status = 'LOCKED') AS live FROM (
+              SELECT from_site_id AS store_id, to_site_id AS site_id FROM delivery_challans WHERE from_site_id IN (?)
+              UNION SELECT store_id, site_id FROM dispatch_instructions WHERE store_id IN (?)) y
+              JOIN sites s ON s.id = y.site_id AND s.site_type = 'SITE'
+              LEFT JOIN work_orders w ON w.site_id = s.id LEFT JOIN boqs b ON b.work_order_id = w.id
+             ORDER BY s.name`, [ids, ids]),
+      many(`SELECT store_id, COUNT(DISTINCT indent_id) AS n FROM v_instruction_status
+             WHERE store_id IN (?) AND qty - COALESCE(dispatched_qty, 0) > 0.0005 GROUP BY store_id`, [ids]),
+    ]);
+    const by = (list, id) => list.filter((x) => Number(x.site_id ?? x.store_id) === Number(id));
+    const T = new Map(toSend.map((t) => [Number(t.store_id), Number(t.n)]));
+    res.json(rows.map((r) => ({
+      ...shape(r), stockLines: H.get(Number(r.id)) || 0,
+      byCategory: by(cats, r.id).map((c) => ({ name: c.cat, n: Number(c.n) })),
+      sites: served.filter((x) => Number(x.store_id) === Number(r.id)).map((x) => ({ id: x.id, name: x.name, live: !!Number(x.live) })),
+      prnsToSend: T.get(Number(r.id)) || 0,
+    })));
   })
 );
 

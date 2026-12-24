@@ -58,6 +58,11 @@ router.get('/',
             GREATEST(b.created_at, COALESCE(b.amended_on, b.created_at), COALESCE(ac.waiting_since, b.created_at)) AS last_change,
             v.state, v.prepared_count, v.wo_line_count, v.over_line_count, v.worst_over_pct,
             (SELECT COUNT(*) FROM boq_lines bl WHERE bl.boq_id = b.id) AS line_count,
+            -- for the BOQ time report: when the work order came, when the
+            -- BOQ last went for approval, and how often it was sent back
+            wo.created_at AS wo_at, b.submitted_at,
+            (SELECT COUNT(*) FROM approval_chain_events e
+              WHERE e.chain_id = ac.id AND e.action = 'RETURNED') AS returns,
             -- where it is with its approvers, and why it came back if it
             -- did, so the list can say "with the GM" or "sent back"
             -- without opening every BOQ
@@ -327,6 +332,7 @@ router.post('/:id/submit',
     // 0 with overAllow true means no ceiling at all
     overAllow: z.boolean().default(true),
     overPct: z.coerce.number().min(0).max(500).default(0),
+    note: z.string().trim().max(500).optional(),
   })),
   wrap(async (req, res) => {
     const boq = await loadBoq(req.params.id);
@@ -356,7 +362,7 @@ router.post('/:id/submit',
         branchId: boq.branch_id, siteId: boq.site_id, userId: req.user?.id });
       await log(conn, {
         entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: 'Sent for approval',
-        detail: `beyond estimate: ${overAllow ? (overPct ? `${overPct}% allowed` : 'allowed, no ceiling') : 'not allowed'}`,
+        detail: `beyond estimate: ${overAllow ? (overPct ? `${overPct}% allowed` : 'allowed, no ceiling') : 'not allowed'}${req.body.note ? ` · note: ${req.body.note}` : ''}`,
         user: req.user,
       });
     });

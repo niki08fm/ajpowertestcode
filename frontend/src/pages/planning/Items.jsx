@@ -45,6 +45,7 @@ export default function Items() {
       <PageHead title="Item master" sub={r.data ? `${r.data.length.toLocaleString('en-IN')} items` : ''}
         actions={<>
           <HeadSearch value={q} onChange={setQ} placeholder="Search code, name, make or HSN…" />
+          {r.data ? <Btn kind="sec" icon="download" onClick={() => exportItems(list, money)}>Export</Btn> : null}
           {can ? <Btn kind="pri" icon="plus" onClick={() => setF(true)}>Add an item</Btn> : null}
         </>} />
       <div className="page-body">
@@ -53,7 +54,7 @@ export default function Items() {
             row={(i) => (
               <tr key={i.id} className="go" tabIndex={0} onClick={() => setOpen(i.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(i.id)}>
                 <td><span className="code">{i.code}</span></td>
-                <td><span className="nm">{i.name}</span><span className="sub">{i.makes.length ? i.makes.join(', ') : 'GENERAL'}</span></td>
+                <td><span className="nm">{i.name}</span><span className="sub">{i.makes.length ? i.makes.join(', ') : 'Any make'}</span></td>
                 <td>{i.uom}</td><td>{i.category?.name || '—'}</td><td className="r">{`${Number(i.gstRate ?? 18)}%`}</td>
                 {money ? <td className="r">{inr(i.stdRate)}</td> : null}
               </tr>)} />
@@ -63,6 +64,16 @@ export default function Items() {
       {f && cats.data ? <NewItem categories={cats.data} onClose={() => setF(null)} onSaved={() => { setF(null); r.reload(); }} /> : null}
     </>
   );
+}
+
+/** The items on screen, filtered and sorted as shown, as a file the spreadsheet opens. */
+function exportItems(list, money) {
+  const cell = (v) => { const t = String(v ?? ''); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ['Code', 'Item', 'Makes', 'Unit', 'Category', 'HSN', 'GST %'].concat(money ? ['Store rate'] : []);
+  const rows = list.map((i) => [i.code, i.name, i.makes.join(' / '), i.uom, i.category?.name || '', i.hsn || '', Number(i.gstRate ?? 18)].concat(money ? [i.stdRate || 0] : []));
+  const blob = new Blob([[head, ...rows].map((r) => r.map(cell).join(',')).join('\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Item master.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 /** One item, in the middle of the screen: its details (edited in place) and its makes. */

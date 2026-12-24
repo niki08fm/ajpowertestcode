@@ -32,7 +32,7 @@ export function useListFilter(rows, groups, sorts, search, start) {
   };
   const bar = (
     <div className="fb">
-      <button type="button" className={`btn sm${chosen.length ? ' sec' : ''}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="btn sm sec" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon name="filter" size={15} />Filter{chosen.length ? <em className="fb-ct">{chosen.length}</em> : null}
       </button>
       {chosen.map(([g, v]) => (

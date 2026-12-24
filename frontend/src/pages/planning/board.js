@@ -87,15 +87,15 @@ export const ACT = {
 export function routeFor(site, k) {
   if (k === 'NOWO') return `/sites/new?site=${site.id}`;
   if (k === 'LOCKED') return `/sites/${site.id}`;
-  if (k === 'AMEND') return `/boq?amend=${site.boq.id}`;
+  if (k === 'AMEND') return `/sites/${site.id}?amend=1`;
   if (k === 'NOBOQ') return null;          // needs a POST first
-  return `/boq?open=${site.boq.id}`;
+  return `/sites/${site.id}?boq=1`;
 }
 
 /** Start (or reopen) a BOQ for a site's work order, then open it. */
 export async function prepareBoq(site, nav) {
   const r = await api.post('/boq/prepare', { workOrderId: site.workOrder.id });
-  nav(`/boq?open=${r.boqId}`);
+  nav(`/sites/${site.id}?boq=1`);
 }
 
 /**
