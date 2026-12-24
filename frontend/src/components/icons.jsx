@@ -62,6 +62,7 @@ const P = {
   logout: <><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="m10 17-5-5 5-5" /><path d="M5 12h11" /></>,
   key: <><circle cx="7.5" cy="15.5" r="3.5" /><path d="m10 13 9-9" /><path d="m16 7 3 3" /><path d="m14 9 2 2" /></>,
   sort: <><path d="M7 4v16" /><path d="m3 8 4-4 4 4" /><path d="M17 20V4" /><path d="m13 16 4 4 4-4" /></>,
+  dots: <><circle cx="5" cy="12" r="1.4" /><circle cx="12" cy="12" r="1.4" /><circle cx="19" cy="12" r="1.4" /></>,
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
   arrowUp: <><path d="M12 19V5" /><path d="m6 11 6-6 6 6" /></>,
   arrowDown: <><path d="M12 5v14" /><path d="m6 13 6 6 6-6" /></>,

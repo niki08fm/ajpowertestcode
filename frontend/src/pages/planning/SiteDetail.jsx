@@ -78,7 +78,7 @@ export default function SiteDetail() {
   ];
   const next = !wo ? (o.draft ? 'Finish the work order. The draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
     : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
-      : o.stage === 'DRAFT' ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.`
+      : o.stage === 'DRAFT' ? (n - ready > 0 ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.` : 'Every line is prepared. Send the BOQ for approval.')
         : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
           : `Nothing for Planning to do. It is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
 
@@ -122,19 +122,19 @@ export default function SiteDetail() {
     ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges, 'Who changed the BOQ, and when'],
     ['log', 'clock', 'Activity log', null, 'Everything that happened on this site'],
   ];
-  const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History']];
+  const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History', (o.counts.prns || 0) + (o.counts.amendments || 0) + (o.counts.boqChanges || 0) || null]];
 
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
+        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0).toFixed(1)}% over` : STAGE[o.stage][0]}</span>}
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
-          <span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])}`}>{STAGE[o.stage][0]}</span>
           {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
           {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
-          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : 'Finish the BOQ'}</Btn> : null}
+          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : n - ready > 0 ? 'Finish the BOQ' : 'Send for approval'}</Btn> : null}
           {plan && o.stage === 'AMEND' ? <Btn kind="pri" onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
-          {more.length ? <DocMenu kind="" label="More" icon="chevronDown" items={more} /> : null}
+          {more.length ? <span className="ib-more"><DocMenu kind="" label="" icon="dots" items={more} /></span> : null}
         </>} />
       <div className="page-body">
         <div className="ph-tabrow"><div className="sh2-tabs" role="tablist" aria-label="This site">

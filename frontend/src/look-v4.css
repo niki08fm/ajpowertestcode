@@ -199,3 +199,12 @@ table.lt .empty { text-align: center; color: var(--muted); padding: 40px 14px; }
 .so-people small { color: var(--muted); font-size: 12.5px; }
 .wo-local { max-height: calc(100vh - 300px); overflow: auto; }
 @media (max-width: 1100px) { .so-dring { grid-template-columns: 1fr; } .so-drow { grid-template-columns: 12px 1fr 56px; } .so-drow .df { grid-column: 2 / 4; } .so-step { grid-template-columns: 1fr 1fr; row-gap: 14px; } .so-step li::after { display: none; } }
+
+/* page head sits higher; the stage sits beside the title; the more menu is a ⋯ button */
+:root[data-look] .page-head { padding-top: 14px; padding-bottom: 6px; }
+:root[data-look] .page-head h1 { font-size: 22px; }
+:root[data-look] .page-head .back { margin-bottom: 2px; }
+.h1-tag { vertical-align: middle; font-size: 13px; font-weight: 500; margin-left: 6px; letter-spacing: 0; }
+.ib-more .btn { width: 40px; padding: 0; justify-content: center; gap: 0; }
+.ib-more .dl-menu { right: 0; left: auto; }
+@media (min-width: 900px) { :root[data-look] .page-body { padding-left: 28px; padding-right: 28px; } }

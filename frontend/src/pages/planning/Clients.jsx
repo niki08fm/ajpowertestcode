@@ -15,7 +15,7 @@ import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
 export default function Clients() {
   const { branches, branchId, board } = useApp();
   const r = useApi('/masters/clients', []);
-  const [f, setF] = useState(null);
+  const [f, setF] = useState(() => (new URLSearchParams(window.location.search).has('new') ? { name: '', branch: String(branchId || branches[0]?.id || ''), gstin: '', contact: '', phone: '', address: '' } : null));
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
   const plan = canWrite('/masters/clients');

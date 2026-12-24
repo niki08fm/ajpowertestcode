@@ -48,6 +48,7 @@ export function groupsOf(section, many) {
 
 /** Quick create: the department's most common new pieces of work, one tap from anywhere. */
 const QUICK = {
+  plan: [['/sites/new', 'New site'], ['/clients?new=1', 'Add a client'], ['/items?new=1', 'Add an item'], ['/stores?new=1', 'New store']],
   store: [['/store/dispatch', 'Pack & dispatch to a site'], ['/grns', 'Receive a delivery'], ['/store/requests', 'Request material'], ['/store/losses', 'Report damage or missing']],
 };
 function QuickCreate({ list, onPick }) {

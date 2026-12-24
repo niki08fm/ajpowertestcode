@@ -15,7 +15,7 @@ import Icon from '../../components/icons';
 export default function Stores() {
   const { branchId, branches, users, loadPlaces } = useApp();
   const r = useApi(withBranch('/sites/stores/list', branchId), [branchId]);
-  const [f, setF] = useState(null);
+  const [f, setF] = useState(() => (new URLSearchParams(window.location.search).has('new') ? { name: '', branch: String(branchId || branches[0]?.id || ''), location: '', keeper: '' } : null));
   const [open, setOpen] = useState(null);
   const plan = canWrite('/sites/stores');
   const keepers = users.filter((u) => u.department === 'Store');

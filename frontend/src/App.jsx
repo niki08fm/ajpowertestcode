@@ -763,7 +763,7 @@ function Scope({
  * A page's title row. `title` defaults to the screen's menu label, so a
  * screen is called the same thing in the menu and on the page.
  */
-export const PageHead = ({ title, sub, actions, back, pre }) => {
+export const PageHead = ({ title, sub, actions, back, pre, badge }) => {
   const nav = useNavigate();
   const setCrumb = useContext(AppCtx)?.setCrumb;
   const { pathname } = useLocation();
@@ -773,7 +773,7 @@ export const PageHead = ({ title, sub, actions, back, pre }) => {
       <div style={{ minWidth: 0, flex: '1 1 420px' }}>
         {back && <button type="button" className="back" onClick={() => nav(back.to)}>{`← ${back.label || 'Back'}`}</button>}
         {pre && <div className="pre">{pre}</div>}
-        <h1>{title}</h1>{sub && <p>{sub}</p>}
+        <h1>{title}{badge ? <> {badge}</> : null}</h1>{sub && <p>{sub}</p>}
       </div>
       {actions && <div className="acts">{actions}</div>}
     </div>

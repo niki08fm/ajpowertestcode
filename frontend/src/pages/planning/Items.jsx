@@ -20,7 +20,7 @@ export default function Items() {
   const { user } = useApp();
   const r = useApi('/items/all', []);
   const cats = useApi('/masters/categories', []);
-  const [f, setF] = useState(null);
+  const [f, setF] = useState(() => new URLSearchParams(window.location.search).has('new') || null);
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
   const money = SEES_RATE.includes(user.department);
