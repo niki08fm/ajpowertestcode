@@ -355,3 +355,101 @@ export function AmendDialog({ amId, n, woNo, siteName, money = true, onClose, on
     </Modal>
   );
 }
+
+/**
+ * The work order while its BOQ is not yet with approvers (no BOQ, a draft,
+ * or sent back): the same screen as an amendment, but saving changes the
+ * work order straight away. New lines then need their items in the BOQ.
+ */
+export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
+  const toast = useToast();
+  const lines = w.lines || [];
+  const [to, setTo] = useState({});
+  const [adds, setAdds] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(null);
+  const rate = (l) => (Number(l.supply_rate) || 0) + (Number(l.inst_rate) || 0);
+  const qOf = (l) => (to[l.id] === undefined ? Number(l.qty) : Number(to[l.id]) || 0);
+  const changed = lines.filter((l) => to[l.id] !== undefined && to[l.id] !== '' && n3(to[l.id]) !== n3(l.qty));
+  const added = adds.filter((l) => l.description.trim());
+  const old = lines.reduce((a, l) => a + Number(l.qty) * rate(l), 0);
+  const tot = lines.reduce((a, l) => a + qOf(l) * rate(l), 0) + adds.reduce((a, l) => a + (Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0)), 0);
+  const delta = tot - old;
+  const firstSno = Math.max(0, ...lines.map((l) => Number(l.sno) || 0)) + 1;
+  const patchAdd = (n, o) => setAdds((xs) => xs.map((x, k) => (k === n ? { ...x, ...o } : x)));
+  const save = async () => {
+    if (!changed.length && !added.length) return toast('Nothing has changed yet. Change a quantity or add a line.', 'bad');
+    const bad = adds.findIndex((l) => l.description.trim().length < 2 || l.qty === '' || !(Number(l.supplyRate) > 0 || Number(l.instRate) > 0));
+    if (bad >= 0) return toast(`Line ${firstSno + bad}: type what the client added, its quantity (0 for RA) and a rate.`, 'bad');
+    setBusy(true);
+    try {
+      for (const l of changed) {
+        await api.put(`/work-orders/lines/${l.id}`, { description: l.description, uom: l.uom, qty: Number(to[l.id]), supplyRate: Number(l.supply_rate) || 0, instRate: Number(l.inst_rate) || 0 });
+      }
+      for (const l of added) {
+        await api.post(`/work-orders/${w.id}/lines`, { description: l.description.trim(), uom: l.uom, qty: Number(l.qty) || 0, supplyRate: Number(l.supplyRate) || 0, instRate: Number(l.instRate) || 0 });
+      }
+      const said = [added.length ? plural(added.length, 'line') + ' added' : '', changed.length ? plural(changed.length, 'quantity', 'quantities') + ' changed' : ''].filter(Boolean).join(', ');
+      toast(`Work order saved: ${said}.`, 'ok');
+      if (added.length && boqNo) setAsk(added.length); else onSaved();
+    } catch (e) { toast(e.message, 'bad'); }
+    setBusy(false);
+    return undefined;
+  };
+  return (
+    <>
+      <section className="sh2-panel wo-card amending">
+        <header>
+          <div><h3>{`Amend ${w.clientWoNo || w.docNo}`}</h3><small>{boqNo ? `${boqNo} is not sent for approval yet, so the work order changes as soon as you save` : 'No BOQ yet, so the work order changes as soon as you save'}</small></div>
+          <span className="wo-acts"><Btn kind="sec" icon="plus" onClick={() => setAdds((xs) => [...xs, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '' }])}>Add a line</Btn></span>
+        </header>
+        <div className="am-sum">
+          <div><small>Lines added</small><b>{added.length}</b></div>
+          <div><small>Quantities changed</small><b>{changed.length}</b></div>
+          <div><small>Value change</small><b className={delta >= 0 ? 'up' : 'dn'}>{`${delta >= 0 ? '+' : '−'}${M(Math.abs(delta)).replace('−', '')}`}</b></div>
+          <div><small>New contract value</small><b>{M(tot)}</b></div>
+        </div>
+        <div className="wo-sc">
+          <table className="lt am-t">
+            <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th><th /></tr></thead>
+            <tbody>
+              {lines.map((l) => {
+                const ch = changed.includes(l);
+                return (
+                  <tr key={l.id} className={ch ? 'chg' : ''}>
+                    <td>{l.sno}</td><td className="wrap">{l.description}</td><td>{l.uom}</td>
+                    <td className="r"><input className="inp sm r qin" inputMode="decimal" aria-label={`Quantity of line ${l.sno}`} value={to[l.id] ?? String(n3(l.qty))}
+                      onChange={(e) => setTo((x) => ({ ...x, [l.id]: e.target.value.replace(/[^\d.]/g, '') }))} />
+                      {ch ? <small className="was">{`was ${num(l.qty)}`}</small> : null}</td>
+                    <td className="r">{inr(l.supply_rate)}</td><td className="r">{inr(l.inst_rate)}</td><td className="r">{inr(qOf(l) * rate(l))}</td><td />
+                  </tr>
+                );
+              })}
+              {adds.map((l, n) => (
+                <tr key={`n${n}`} className="nw">
+                  <td>{firstSno + n}</td>
+                  <td><span className="am-desc"><input className="inp sm" value={l.description} placeholder="What the client added" aria-label="New line description" autoFocus={!l.description && n === adds.length - 1}
+                    onChange={(e) => patchAdd(n, { description: e.target.value })} /><span className="newtag">New</span></span></td>
+                  <td><select className="inp sm" value={l.uom} aria-label="Unit" onChange={(e) => patchAdd(n, { uom: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select></td>
+                  <td className="r"><input className="inp sm r qin" inputMode="decimal" value={l.qty} placeholder="RA" aria-label="Quantity" onChange={(e) => patchAdd(n, { qty: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+                  <td className="r"><input className="inp sm r" inputMode="decimal" value={l.supplyRate} aria-label="Supply rate" onChange={(e) => patchAdd(n, { supplyRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+                  <td className="r"><input className="inp sm r" inputMode="decimal" value={l.instRate} aria-label="Install rate" onChange={(e) => patchAdd(n, { instRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+                  <td className="r">{inr((Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0)))}</td>
+                  <td><button type="button" className="dv-ib" aria-label="Remove new line" onClick={() => setAdds((xs) => xs.filter((_, k) => k !== n))}><Icon name="x" size={15} /></button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {boqNo ? <div className="am-warn" style={{ marginTop: 16 }}><Icon name="info" size={16} /><span>{`${boqNo} is a draft. Saving puts the new lines on it, to fill with their items before it goes for approval.`}</span></div> : <div style={{ height: 16 }} />}
+      </section>
+      <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={onCancel}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>Save changes</Btn></div>
+      {ask ? (
+        <Modal title="Add the new lines to the BOQ" sub={`${w.clientWoNo || w.docNo} · ${boqNo}`} onClose={() => { setAsk(null); onSaved(); }}
+          footer={<><span className="sp" /><Btn kind="sec" onClick={() => { setAsk(null); onSaved(); }}>Not yet</Btn><Btn kind="pri" icon="list" onClick={() => { setAsk(null); onToBoq(); }}>Update the BOQ</Btn></>}>
+          <p style={{ margin: 0 }}>{`The work order has ${plural(ask, 'new line')}. Each one needs the items it takes in ${boqNo} before the BOQ can go for approval.`}</p>
+        </Modal>
+      ) : null}
+    </>
+  );
+}

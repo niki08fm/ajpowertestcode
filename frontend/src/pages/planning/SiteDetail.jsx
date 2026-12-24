@@ -126,7 +126,7 @@ export default function SiteDetail() {
 
   const more = [
     canTeam ? ['Change the team', () => setTeam(true)] : null,
-    plan && live ? ['Amend the work order', startAmend] : null,
+    plan && wo && (live || wol.data?.editable) ? ['Amend the work order', startAmend] : null,
     ...(wo ? woDocsFor(x.id, seesContract(user.department), toast).map(([l, f]) => [`Download ${l.replace(' · ', ' ')}`, f]) : []),
   ].filter(Boolean);
 
@@ -173,8 +173,9 @@ export default function SiteDetail() {
         {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} />}
 
         {tab === 'wo' && wo && (
-          <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && (!b || ['DRAFT', 'RETURNED'].includes(o.stage))}
-            onAmend={startAmend} onEdit={() => open('wo')} amending={amending} boqId={b?.id} amendments={ams.data || []}
+          <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && !!wol.data?.editable}
+            onAmend={startAmend} amending={amending} boqId={b?.id} boqNo={x.boq?.docNo || b?.docNo || b?.doc_no} amendments={ams.data || []} lockedWhy={wol.data?.lockedBecause}
+            onToBoq={() => { setAmending(false); refresh(); setBoqPage(true); }}
             onAmendStop={() => setAmending(false)} onItems={toItems} onSent={() => { setAmending(false); refresh(); }} onAmView={(aid, k) => setAmView({ id: aid, n: k })}
             docs={<DocMenu kind="sec" label="PDF" icon="download" items={woDocsFor(x.id, seesContract(user.department), toast)} />} />
         )}

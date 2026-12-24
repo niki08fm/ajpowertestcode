@@ -7,7 +7,7 @@ import { Btn, Field, Inp } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { M, D, days, todayIso } from '../../lib/fmt';
 import { CH } from '../../components/Charts';
-import { WoAmendEdit } from './WoAmend';
+import { WoAmendEdit, WoEditInline } from './WoAmend';
 
 /* The site page's Work order, Team and History tabs (Planning prototype, 25 Dec 2026). */
 
@@ -15,12 +15,13 @@ const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const num = (n) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
 
 /** The work order: number and date, a summary strip, every line in a table that scrolls inside the card. */
-export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, docs, amending, boqId, amendments = [], onAmendStop, onItems, onSent, onAmView }) {
+export function WoTab({ site, w, money, canAmend, canEdit, onAmend, docs, amending, boqId, boqNo, amendments = [], onAmendStop, onItems, onSent, onAmView, onToBoq, lockedWhy }) {
   const wo = site.workOrder;
   if (!w) return <section className="sh2-panel"><Loading what="the work order" /></section>;
   const ams = [...amendments].sort((a, b) => a.id - b.id);
   const waiting = ams.find((a) => a.status === 'SUBMITTED');
   const nextNo = ams.filter((a) => a.status !== 'RETURNED').length + 1;
+  if (amending && canEdit) return <WoEditInline w={w} boqNo={boqId ? boqNo : null} onCancel={onAmendStop} onSaved={onSent} onToBoq={onToBoq} />;
   if (amending && boqId && !waiting) {
     return <WoAmendEdit boqId={boqId} woNo={w.clientWoNo || wo?.docNo} nextNo={nextNo} onCancel={onAmendStop} onItems={onItems} onSent={onSent} />;
   }
@@ -33,7 +34,8 @@ export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, docs
         <div><h3>{w.clientWoNo || wo?.docNo}</h3><small>{`Loaded ${w.woDate ? D(w.woDate) : ''}${w.clientWoNo ? ` · ours ${wo?.docNo}` : ''}`}</small></div>
         <span className="wo-acts">
           {docs}
-          {canEdit ? <Btn kind="sec" icon="edit" onClick={onEdit}>Edit lines</Btn> : null}
+          {canEdit ? <Btn kind="pri" icon="edit" onClick={onAmend}>Amend work order</Btn> : null}
+          {!canEdit && !canAmend && lockedWhy ? <span className="tag info" title={lockedWhy}>BOQ with approval · work order locked</span> : null}
           {canAmend && waiting ? <Btn kind="sec" icon="clock" onClick={() => onAmView(waiting.id, ams.indexOf(waiting) + 1)}>{`Amendment ${ams.indexOf(waiting) + 1} with approval`}</Btn> : null}
           {canAmend && !waiting ? <Btn kind="pri" icon="edit" onClick={onAmend}>{ams.some((a) => a.status === 'RETURNED') ? 'Change the amendment' : 'Amend work order'}</Btn> : null}
         </span>
