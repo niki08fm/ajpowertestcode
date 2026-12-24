@@ -236,8 +236,8 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
               <thead>
                 <tr>
                   <th style={{ width: 52 }}>Sl</th><th style={{ width: 100 }}>Item code</th><th style={{ minWidth: 300 }}>Description</th><th style={{ width: 80 }}>Unit</th>
-                  <th className="c" style={{ width: 120 }}>Item qty</th><th className="r" style={{ width: 96 }}>BOQ qty</th>
-                  <th style={{ width: 190 }}>Makes</th><th style={{ width: 44 }} />
+                  <th className="c" style={{ width: 120 }}>Item qty</th><th className="r" style={{ width: 96 }}>BOQ qty</th><th className="r" style={{ width: 110 }}>Estimate</th>
+                  <th style={{ width: 180 }}>Makes</th><th style={{ width: 44 }} />
                 </tr>
               </thead>
               <tbody>
@@ -253,9 +253,10 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
                         <td className="clamp-td"><Clamp bold text={l.description} /><small><span className="newtag" style={{ marginLeft: 0, marginRight: 6 }}>New</span>
                           {gaps[n] ? <span style={{ color: 'var(--st-attn)', fontWeight: 600 }}>{`Needs: ${gaps[n]}`}</span> : plural(l.items.filter((x) => x.item).length, 'item')}</small></td>
                         <td>{l.uom}</td>
-                        <td colSpan={3} className="r bq-estc"><span>Estimate</span><input className="inp rt" inputMode="decimal" value={est} placeholder={ra ? 'RA' : undefined} aria-label={`Estimate for line ${sno}`}
+                        <td /><td className="r mono"><b>{ra ? 'RA' : num(l.qty)}</b></td>
+                        <td><input className="inp rt" inputMode="decimal" value={est} placeholder={ra ? 'RA' : undefined} aria-label={`Estimate for line ${sno}`}
                           onChange={(e) => patch(n, (x) => ({ ...x, estQty: e.target.value.replace(/[^\d.]/g, '') }))} /></td>
-                        <td />
+                        <td /><td />
                       </tr>
                       {l.items.map((x, j) => (
                         <tr key={j} className="kid">
@@ -265,12 +266,14 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
                             onPick={(it) => patchItem(n, j, { item: it, makes: [] })} /></td>
                           <td>{x.item?.uom || <span style={{ color: 'var(--faint)' }}>—</span>}</td>
                           <td className="c"><Stepper value={x.itemQty} label="Item qty per unit of the line" onChange={(v) => patchItem(n, j, { itemQty: v })} /></td>
-                          <td className="r mono calc" title={`Estimate ${childEst(x) === '' ? '—' : childEst(x)}`}>{ra ? 'RA' : num(n3((Number(x.itemQty) || 0) * (Number(l.qty) || 0)))}</td>
+                          <td className="r mono calc">{ra ? 'RA' : num(n3((Number(x.itemQty) || 0) * (Number(l.qty) || 0)))}</td>
+                          <td><input className="inp rt" inputMode="decimal" value={childEst(x)} placeholder={ra ? 'RA' : undefined} aria-label="Estimate for this item"
+                            onChange={(e) => patchItem(n, j, { est: e.target.value.replace(/[^\d.]/g, ''), estManual: true })} /></td>
                           <td><MakePrefs options={x.item?.makeList || []} value={x.makes || []} onChange={(v) => patchItem(n, j, { makes: v })} /></td>
                           <td className="r"><button className="btn sm ghost" aria-label="Remove this item" onClick={() => patch(n, (y) => ({ ...y, items: y.items.length > 1 ? y.items.filter((_, k) => k !== j) : [blankItem()] }))}><Icon name="x" size={14} /></button></td>
                         </tr>
                       ))}
-                      <tr><td colSpan={2} /><td colSpan={7} className="bq-addrow">
+                      <tr><td colSpan={2} /><td colSpan={8} className="bq-addrow">
                         <button type="button" className="bq-add" onClick={() => patch(n, (y) => ({ ...y, items: [...y.items, blankItem()] }))}><Icon name="plus" size={14} />Add an item: type its code or name</button>
                       </td></tr>
                     </Fragment>

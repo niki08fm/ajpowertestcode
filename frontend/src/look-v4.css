@@ -632,3 +632,4 @@ table.bq td.calc small, table.bq td.r small { display: block; color: var(--muted
 /* ---- the name and login sit at the foot of the menu ---- */
 :root[data-look] .nav .me-wrap { margin: auto 0 4px; padding-top: 12px; }
 :root[data-look] .nav.mini .me-wrap { margin: auto 0 4px; }
+table.bq td > input.inp.rt { width: 96px; margin-left: auto; display: block; }
