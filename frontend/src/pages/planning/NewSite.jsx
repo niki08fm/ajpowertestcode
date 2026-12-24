@@ -21,13 +21,15 @@ import { downloadWoTemplate } from './woTemplate';
  */
 /** The two steps, as the prototype heads them. */
 const StepHead = ({ at }) => (
-  <div className="steps" style={{ maxWidth: '640px' }}>
-    {[['Site details', 'Who runs it, client, dates'], ['Work order', 'The client’s lines — now or later']].map(([t, sub], i) => {
+  <div className="ns-steps">
+    {[['Site details', 'Who runs it, client, dates'], ['Work order', 'The client’s lines, now or later']].map(([t, sub], i) => {
       const n = i + 1;
-      return <div key={n} className={`step ${n < at ? 'done' : n === at ? 'now' : ''}`}><b>{`Step ${n} · ${t}`}</b><small>{sub}</small></div>;
+      return <div key={n} className={`ns-step ${n < at ? 'done' : n === at ? 'now' : ''}`}><span className="n">{n < at ? '✓' : n}</span><div><b>{t}</b><small>{sub}</small></div></div>;
     })}
   </div>
 );
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const D = (v, yr) => { const [y, m, d] = String(v).split('-'); return y && m ? `${+d} ${MON[+m - 1]}${yr ? ` ${y.slice(2)}` : ''}` : ''; };
 const UNITS = ['m', 'nos', 'set', 'kg', 'lot', 'sqm', 'cum', 'ls'];
 
 const blankLine = (uom) => ({ description: '', uom, qty: '', supplyRate: '', instRate: '' });
@@ -128,8 +130,8 @@ function NewSite() {
   const savedNote = !mayDraft ? null
     : draft.state === 'saving' ? 'Saving the draft…'
       : draft.state === 'error' ? 'Draft not saved — check the connection; it retries on your next change'
-        : draft.savedAt ? `Draft saved ${dmy(draft.savedAt)} ${new Date(draft.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-          : 'Your typing is kept as a draft as you go';
+        : draft.savedAt ? `Draft saved ${new Date(draft.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+          : 'Draft kept as you type';
   const offerBanner = offer && (
     <div className="banner" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
       <span><b style={{ fontWeight: 600 }}>You have a draft</b> · {offer.project?.name || 'a new site'} · {plural((offer.lines || []).filter((l) => (l.description || '').trim()).length, 'line')} · saved {dmy(offer.savedAt)}</span>
@@ -263,15 +265,14 @@ function NewSite() {
     const keepers = siteUsers.filter((u) => String(u.id) !== p.headUserId || String(u.id) === p.keeperUserId);
     return (
       <>
-        <PageHead back={{ to: '/sites', label: 'Sites' }} title="New site"
-          sub="Name the team that runs it. The client’s work order can come now or later." />
+        <PageHead back={{ to: '/sites', label: 'Sites' }} title="New site" />
         <div className="page-body">
           <StepHead at={1} />
           {offerBanner}
-          <div className="half" style={{ gridTemplateColumns: 'minmax(0, 2fr) minmax(260px, 1fr)' }}>
-            <Card title="The site">
-              <div className="form">
-                <Field label="Branch" hint="The commercial and tax entity">
+          <div className="ns-grid">
+            <section className="sh2-panel"><header><div><h3>Site details</h3></div></header>
+              <div className="rv-form">
+                <Field label="Branch">
                   <Sel value={pickedBranch} blank={pickedBranch ? undefined : 'Choose the branch'} onChange={(v) => { setPickedBranch(v); setP((x) => ({ ...x, clientId: '' })); }}
                     options={(branches || []).map((b) => [String(b.id), b.name])} />
                 </Field>
@@ -281,57 +282,59 @@ function NewSite() {
                 <label className="field"><span>Client</span>
                   <span className="gap" style={{ flexWrap: 'nowrap' }}>
                     <SearchSelect ariaLabel="Client" width="100%" empty="No client by that name"
-                      placeholder={(clients || []).length ? 'Choose the client — type to search' : branchId ? 'No client in this branch yet' : 'Choose the branch first'}
+                      placeholder={(clients || []).length ? 'Pick a client' : branchId ? 'No client in this branch yet' : 'Choose the branch first'}
                       value={p.clientId} onChange={(v) => setP((x) => ({ ...x, clientId: String(v) }))}
                       options={(clients || []).map((c) => ({ value: String(c.id), label: c.name, sub: c.gstin || undefined }))} />
-                    <Btn kind="sm" icon="plus" title="Add a client" disabled={!branchId}
+                    <Btn kind="sec" icon="plus" title="Add a client" disabled={!branchId}
                       onClick={() => setNewClient({ name: '', branch: String(branchId), gstin: '', contact: '', phone: '', address: '' })}>New</Btn>
                   </span>
-                  <small>One client belongs to one branch</small>
                 </label>
-                <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} placeholder="their number" /></Field>
-                <Field label="Project engineer" hint="Runs the site day to day. Site logins only.">
-                  <Sel blank="Not yet" value={p.headUserId} onChange={(v) => setP((x) => ({ ...x, headUserId: v }))} options={opts(siteUsers)} />
-                </Field>
-                <Field label="Project manager" hint="Approves PRNs raised by the site team, alone">
-                  <Sel blank="No PM" value={p.pmUserId} onChange={(v) => setP((x) => ({ ...x, pmUserId: v }))} options={opts(pms)} />
-                </Field>
-                <Field label="Site store keeper" hint="A store keeper login: receives at the site, issues to workers and takes back">
-                  <Sel blank="Not yet" value={p.keeperUserId} onChange={(v) => setP((x) => ({ ...x, keeperUserId: v }))} options={opts(keepers)} />
-                </Field>
-                <Field label="General manager" hint="Signs level 1 on this site's BOQ, orders and bills">
-                  <Sel blank="Choose the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms)} />
-                </Field>
-                <Field label="Site location"><Inp value={p.location} onChange={(v) => setP((x) => ({ ...x, location: v }))} /></Field>
-                <Field label="Billing address"><Inp value={p.billingAddress} onChange={(v) => setP((x) => ({ ...x, billingAddress: v }))} /></Field>
+                <Field label="Site location"><Inp value={p.location} onChange={(v) => setP((x) => ({ ...x, location: v }))} placeholder="Area and city" /></Field>
                 <Field label="Project start"><Inp type="date" value={p.startDate} onChange={(v) => setP((x) => ({ ...x, startDate: v }))} /></Field>
                 <Field label="Target completion" hint={endBad ? 'Completion cannot be before the start date' : ''}>
                   <Inp type="date" value={p.targetCompletion} onChange={(v) => setP((x) => ({ ...x, targetCompletion: v }))} />
                 </Field>
+                <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} placeholder="their number" /></Field>
+                <Field label="Billing address"><Inp value={p.billingAddress} onChange={(v) => setP((x) => ({ ...x, billingAddress: v }))} /></Field>
+                <div className="full ns-sub">Site team</div>
+                <Field label="General manager">
+                  <Sel blank="Pick the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms)} />
+                </Field>
+                <Field label="Project manager">
+                  <Sel blank="Pick the PM" value={p.pmUserId} onChange={(v) => setP((x) => ({ ...x, pmUserId: v }))} options={opts(pms)} />
+                </Field>
+                <Field label="Project engineer">
+                  <Sel blank="Pick the engineer" value={p.headUserId} onChange={(v) => setP((x) => ({ ...x, headUserId: v }))} options={opts(siteUsers)} />
+                </Field>
+                <Field label="Site store keeper">
+                  <Sel blank="Pick the keeper" value={p.keeperUserId} onChange={(v) => setP((x) => ({ ...x, keeperUserId: v }))} options={opts(keepers)} />
+                </Field>
+                <div className="full"><span className="fl-l">Also on the site</span>
+                  <TeamPick people={siteUsers} value={p.team} onChange={(t) => setP((x) => ({ ...x, team: t }))} /></div>
               </div>
-              <div style={{ marginTop: '14px' }}>
-                <span className="lbl">Site team</span>
-                <small className="muted" style={{ display: 'block', margin: '4px 0 8px' }}>They can raise PRNs and expense claims for this site. They cannot issue material.</small>
-                <TeamPick people={siteUsers} value={p.team} onChange={(t) => setP((x) => ({ ...x, team: t }))} />
+            </section>
+            <aside className="sh2-panel ns-aside">
+              <small className="ns-cap">The new site</small>
+              <div className="ns-id"><span className="stc-i"><Icon name="building" size={18} /></span>
+                <div><b>{p.name.trim() || 'Site name'}</b><small>{`${(clients || []).find((c) => String(c.id) === p.clientId)?.name || 'Client'} · ${(branches || []).find((b) => String(b.id) === String(pickedBranch))?.name || 'Branch'}`}</small></div></div>
+              <div className="rv-grid">
+                <div><small>Dates</small><b>{p.startDate ? `${D(p.startDate)}${p.targetCompletion ? ` to ${D(p.targetCompletion, true)}` : ''}` : '—'}</b></div>
+                <div><small>GM</small><b>{gms.find((u) => String(u.id) === p.gmUserId)?.name || '—'}</b></div>
+                <div><small>Work order</small><b>{p.clientWoNo || 'none yet'}</b></div>
+                <div><small>Engineer</small><b>{siteUsers.find((u) => String(u.id) === p.headUserId)?.name || '—'}</b></div>
               </div>
-              {savedNote && <small className="muted" role="status" aria-live="polite" style={{ display: 'block', marginTop: 12 }}>{savedNote}</small>}
-            </Card>
-            <Card title="What happens next">
-              <div className="journey">
-                {[['2. Work order', 'Next, or later: type it, or fill the Excel template and upload it. You can stop half way and finish later — it is kept as a draft.', 'now'],
-                  ['3. BOQ', 'Build each line from items, type the estimate, choose the overrun rule.'],
-                  ['4. Approval', 'The GM signs, then Management.'],
-                  ['5. PRNs', 'The site can ask for material against the BOQ.']].map(([l, sub, cls]) => (
-                  <div key={l} className={`jstep ${cls || ''}`}><b>{l}</b><small>{sub}</small></div>
-                ))}
-              </div>
-            </Card>
+              <small className="ns-cap">Ready to create</small>
+              <ul className="ns-check">{[['Site name', p.name.trim().length >= 3 && !dup], ['Client', !!p.clientId], ['General manager', !!p.gmUserId], ['Project engineer', !!p.headUserId], ['Site store keeper', !!p.keeperUserId]].map(([l, ok]) => (
+                <li key={l} className={ok ? 'ok' : ''}><span>{ok ? <Icon name="check" size={12} /> : null}</span>{l}</li>))}</ul>
+            </aside>
           </div>
-          <div className="gap" style={{ justifyContent: 'flex-end' }}>
-            <Btn onClick={() => nav('/sites')}>Cancel</Btn>
-            <Btn disabled={busy} onClick={() => create(false)}>Create the site · work order later</Btn>
-            <Btn kind="pri" disabled={busy} onClick={() => create(true)}>Create and go to step 2</Btn>
-          </div>
+        </div>
+        <div className="ns-foot">
+          <span className="ns-saved">{savedNote ? <><Icon name="check" size={14} />{savedNote}</> : null}</span>
+          <span className="sp" />
+          <Btn kind="sec" onClick={() => nav('/sites')}>Cancel</Btn>
+          <Btn kind="sec" disabled={busy} onClick={() => create(false)}>Create without work order</Btn>
+          <Btn kind="pri" disabled={busy} onClick={() => create(true)}>Next: work order</Btn>
         </div>
         {newClient ? <ClientModal f={newClient} set={setNewClient} branches={branches} onDone={(c) => { reloadClients(); if (c?.id) setP((x) => ({ ...x, clientId: String(c.id) })); }} /> : null}
       </>
@@ -345,8 +348,7 @@ function NewSite() {
   const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
   return (
     <>
-      <PageHead back={{ to: `/sites/${existing.id}`, label: existing.name }} title="Enter the work order"
-        sub={`${existing.name} · the client’s agreement, line by line`} />
+      <PageHead back={{ to: `/sites/${existing.id}`, label: existing.name }} title="Enter the work order" />
       <div className="page-body">
         <StepHead at={2} />
         {offerBanner}
@@ -410,12 +412,13 @@ function NewSite() {
             </table>
           </div>
         </Card>
-        {savedNote && <small className="muted" role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--st-stop)' : undefined }}>{savedNote}</small>}
-        <div className="gap" style={{ justifyContent: 'flex-end' }}>
-          <Btn onClick={() => nav(`/sites/${existing.id}`)}>Cancel</Btn>
-          <Btn onClick={() => { toast('Kept as a draft. Finish it from the site page.', 'ok'); nav(`/sites/${existing.id}`); }}>Keep as draft, finish later</Btn>
-          <Btn kind="pri" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save and lock the work order'}</Btn>
-        </div>
+      </div>
+      <div className="ns-foot">
+        <span className="ns-saved" role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--st-stop)' : undefined }}>{savedNote ? <><Icon name="check" size={14} />{savedNote}</> : null}</span>
+        <span className="sp" />
+        <Btn kind="sec" onClick={() => nav(`/sites/${existing.id}`)}>Cancel</Btn>
+        <Btn kind="sec" onClick={() => { toast('Kept as a draft. Finish it from the site page.', 'ok'); nav(`/sites/${existing.id}`); }}>Keep as draft</Btn>
+        <Btn kind="pri" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save and lock the work order'}</Btn>
       </div>
       {imported ? (
         <Modal title="Replace or add to the lines here?" sub={imported.sheet} onClose={() => setImported(null)}

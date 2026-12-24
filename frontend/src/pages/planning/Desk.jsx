@@ -56,7 +56,9 @@ export default function PlanningDesk() {
       const a = list.indexOf(weekOf(b.created_at)); if (a >= 0) started[a] += 1;
       if (b.status === 'LOCKED' && b.approval_since) { const c = list.indexOf(weekOf(b.approval_since)); if (c >= 0) approved[c] += 1; }
     });
-    return { labels: list.map((t) => short(new Date(t + 12 * 36e5).toISOString().slice(0, 10))), started, approved };
+    // running totals, so the chart reads as growth rather than single weeks
+    const run = (a) => { let t = 0; const before = (k) => board.boqs.filter((b) => (k === 's' ? Date.parse(b.created_at) : (b.status === 'LOCKED' && b.approval_since ? Date.parse(b.approval_since) : Infinity)) < list[0]).length; t = before(a === started ? 's' : 'a'); return a.map((v) => (t += v)); };
+    return { labels: list.map((t) => short(new Date(t + 12 * 36e5).toISOString().slice(0, 10))), started: run(started), approved: run(approved) };
   }, [board.boqs, range]);
 
   const hour = new Date().getHours();
@@ -110,11 +112,11 @@ export default function PlanningDesk() {
             onClick={() => nav('/sites?stage=DRAFT')} line={`${count('NOWO', 'NOBOQ')} not started yet`} sub={`${count('DRAFT')} ${count('DRAFT') === 1 ? 'draft' : 'drafts'} in progress`} />
           <Card4 label="With approval" v={withAppr.length} badge={null} up onClick={() => nav('/sites?stage=SUBMITTED')}
             line={withAppr.length ? `${gmN} with the GM` : 'Nothing waiting'} sub={`${withAppr.length - gmN} with Management`} />
-          <Card4 label="Amendments due" v={amend.length} badge={amend.length ? `+${worst.toFixed(1)}%` : null} up={!amend.length} onClick={() => nav('/sites?stage=AMEND')}
+          <Card4 label="Amendments due" v={amend.length} badge={amend.length ? (worst > 999 ? `${overLines} ${overLines === 1 ? 'line' : 'lines'}` : `+${worst.toFixed(1)}%`) : null} up={!amend.length} onClick={() => nav('/sites?stage=AMEND')}
             line={amend.length ? 'Past the estimate' : 'Nothing past the estimate'} sub={amend.length ? `${overLines} ${overLines === 1 ? 'line' : 'lines'} held at site` : 'All within limits'} />
         </div>
         <section className="sh2-panel">
-          <header><div><h3>BOQs started and approved</h3></div>
+          <header><div><h3>BOQs started and approved, to date</h3></div>
             <div className="sd-seg">{[[24, '6 months'], [12, '3 months'], [4, '4 weeks']].map(([n, l]) => (
               <button key={n} type="button" className={range === n ? 'on' : ''} onClick={() => setRange(n)}>{l}</button>))}</div></header>
           <div className="ch-legend"><span><i style={{ background: CH[0] }} />BOQs started</span><span><i style={{ background: CH[1] }} />BOQs approved</span></div>

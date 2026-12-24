@@ -14,6 +14,7 @@ import { DocMenu } from '../store/common';
 import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 import { statusTone } from '../../vocab';
+import { WoTab, TeamTab, HistoryTab } from './SiteTabs';
 import { Ring, Rings, Legend, CH, CH_MUTED } from '../../components/Charts';
 import '../../storeDash.css';
 
@@ -38,7 +39,7 @@ export default function SiteDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
-  const { user } = useApp();
+  const { user, board } = useApp();
   const { data: site, error, reload } = useApi(`/sites/${id}`, [id]);
   const ov = useApi(`/sites/${id}/overview`, [id]);
   const wol = useApi(`/work-orders/site/${id}`, [id]);
@@ -146,53 +147,14 @@ export default function SiteDetail() {
         {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} />}
 
         {tab === 'wo' && wo && (
-          <section className="sh2-panel"><header><div><h3>Work order lines</h3></div>
-            <span style={{ display: 'flex', gap: 8 }}><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} />
-              {plan && live ? <Btn kind="pri" icon="plus" onClick={() => open('amendSheet')}>Amend work order</Btn> : null}</span></header>
-            <div className="wo-local"><WorkOrderLines siteId={x.id} onChanged={refresh} /></div>
-          </section>
+          <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && (!b || ['DRAFT', 'RETURNED'].includes(o.stage))}
+            onAmend={() => open('amendSheet')} onEdit={() => open('wo')} onAmendments={() => open('amend')}
+            docs={<DocMenu kind="sec" label="PDF" icon="download" items={woDocsFor(x.id, seesContract(user.department), toast)} />} />
         )}
 
-        {tab === 'details' && (
-          <Card title="Site details" act={canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}>
-            <dl className="dl two">
-              <dt>Client</dt><dd><b>{x.client?.name || '—'}</b><small>{`their WO ${wo?.clientWoNo || '—'} · ours ${wo?.docNo || '—'}`}</small></dd>
-              <dt>Branch</dt><dd>{x.branch.name}<small>{x.location || ''}</small></dd>
-              {x.billingAddress ? <><dt>Billing address</dt><dd>{x.billingAddress}</dd></> : null}
-              <dt>Dates</dt>
-              <dd>{`${D(x.startDate)} → ${x.targetCompletion ? D(x.targetCompletion, true) : '—'}`}
-                {total ? <>
-                  <span className="bar" style={{ margin: '6px 0 2px' }}><i style={{ width: `${pct(gone, total)}%` }} /></span>
-                  <small>{startsIn ? `starts in ${startsIn} days` : `day ${gone} of ${total} · ${pct(gone, total)}% of the time gone`}</small>
-                </> : null}
-              </dd>
-              {o.seesMoney && wo ? <><dt>Contract value</dt><dd><b>{M(o.money.contract)}</b><small>{plural(n, 'work-order line')}</small></dd></> : null}
-              <dt>General manager</dt><dd>{x.gm?.name || '—'}<small>signs level 1</small></dd>
-              <dt>Project manager</dt><dd>{x.pm ? x.pm.name : 'None'}<small>{x.pm ? 'approves site PRNs alone' : 'PRNs go GM then Management'}</small></dd>
-              <dt>Project engineer</dt><dd>{x.head ? x.head.name : 'Not named'}</dd>
-              <dt>Store keeper</dt><dd>{x.keeper ? x.keeper.name : 'Not named'}</dd>
-              <dt>Site team</dt>
-              <dd><div className="gap" style={{ gap: '6px' }}>
-                {x.team.length ? x.team.map((u) => <span key={u.id} className="tag info">{u.name}</span>) : <span className="muted">Nobody yet</span>}
-              </div></dd>
-            </dl>
-          </Card>
-        )}
+        {tab === 'details' && <TeamTab site={x} o={o} board={board} canTeam={canTeam} canEdit={plan} onTeam={() => setTeam(true)} onSaved={refresh} />}
 
-        {tab === 'history' && (
-          <Card flush>
-            <div className="hist">
-              {history.map(([k, ic, l, c, d]) => (
-                <button key={k} type="button" className="hist-r" onClick={() => open(k)}>
-                  <span className="hist-i"><Icon name={ic} size={16} /></span>
-                  <span className="hist-t"><b>{l}</b><small>{d}</small></span>
-                  {c != null ? <span className="hist-n">{c}</span> : <span />}
-                  <Icon name="chevronRight" size={16} />
-                </button>
-              ))}
-            </div>
-          </Card>
-        )}
+        {tab === 'history' && <HistoryTab site={x} counts={o.counts} onOpen={open} />}
       </div>
 
       {sheet === 'wo' && (
