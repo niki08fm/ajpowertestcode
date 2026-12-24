@@ -1,3 +1,4 @@
+import { personName } from '../../components/ListCard';
 import { lineNeedsSaving, linePayload } from './boqSubmission';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -466,7 +467,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
       : dirtyNow ? ['attn', save.status === 'waiting' ? 'Not saved yet' : 'Unsaved changes'] : ['ok', 'Saved'];
   const saveTip = save.status === 'failed' ? `${save.message}. Retrying; click Save to try now` : save.status === 'waiting' ? save.message : save.at ? `All changes saved ${save.at}` : 'Saved as you type';
   const polLabel = !policy || policy === 'none' ? 'No ceiling' : policy === 'stop' ? 'Hard stop' : `Up to ${policy}%`;
-  const gm = data.approval?.steps?.[0]?.who?.[0] || gmName || '—';
+  const gm = personName(data.approval?.steps?.[0]?.who?.[0] || gmName) || '—';
   const pct = data.ofLines ? Math.round((data.prepared / data.ofLines) * 100) : 0;
   const amendBtn = k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`)
     ? <Btn kind="sec" icon="edit" onClick={onAmend}>{data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}</Btn> : null;
