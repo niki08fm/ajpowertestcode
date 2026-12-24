@@ -1,3 +1,4 @@
+import { personName } from '../../components/ListCard';
 import { useState } from 'react';
 import { useApp } from '../../App';
 import { api, plural } from '../../api';
@@ -85,14 +86,14 @@ export function TeamTab({ site, o, board, canTeam, canEdit, onTeam, onSaved }) {
         const u = site[k];
         return (
           <div key={k} className="tm-card">
-            <div className="tm-h"><span className={`tm-av ${TONE[i]}`}>{u ? u.name.split(/[\s@.]+/).filter(Boolean).map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span>
-              <div><b>{u ? u.name : 'Not named'}</b><small>{r}</small></div></div>
+            <div className="tm-h"><span className={`tm-av ${TONE[i]}`}>{u ? personName(u).split(/\s+/).filter(Boolean).map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span>
+              <div title={u?.name || ''}><b>{u ? personName(u) : 'Not named'}</b><small>{r}</small></div></div>
             <div className="tm-s">{stat[k].map(([v, l]) => <div key={l}><b>{v}</b><small>{l}</small></div>)}</div>
             <div className="tm-f"><span><Icon name="person" size={14} />{u?.email || r}</span>{u?.email ? <a href={`mailto:${u.email}`}>Contact</a> : null}</div>
           </div>
         );
       })}</div>
-      {site.team?.length ? <div className="tm-more"><small>Also on the site</small>{site.team.map((u) => <span key={u.id} className="tag info">{u.name}</span>)}</div> : null}
+      {site.team?.length ? <div className="tm-more"><small>Also on the site</small>{site.team.map((u) => <span key={u.id} className="tag info" title={u.name}>{personName(u)}</span>)}</div> : null}
     </section>
     <section className="sh2-panel"><header><div><h3>Site details</h3></div>{canEdit ? <Btn kind="sec" icon="edit" onClick={() => setEd(true)}>Edit</Btn> : null}</header>
       <div className="sdt-grid">{tiles.map(([ic, l, v, sub]) => (

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
 import { Loading } from '../../components/ui';
-import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
+import { useListFilter, ListCard, HeadSearch, personName } from '../../components/ListCard';
 import { dmy, canWrite } from '../../api';
 import { Icon } from '../../components/icons';
 import { describe } from './board';
@@ -23,7 +23,7 @@ export const STAGE = {
   AMEND: ['Amendment due', 'warn'],
 };
 const ORDER = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'SUBMITTED', 'LOCKED', 'AMEND'];
-const short = (d) => (d ? dmy(d).replace(/ \d{4}$/, '') : '—');
+const short = (d) => (d ? dmy(d).replace(/ \d{2}(\d{2})$/, ' $1') : '—');
 
 export default function Sites() {
   const { board } = useApp();
@@ -61,19 +61,19 @@ export default function Sites() {
         {client ? <div><Link className="fb-link" to="/sites">One client only · show every site</Link></div> : null}
         {!board.loaded ? <Loading what="sites" /> : (
           <ListCard bar={bar} list={list} empty={all.length ? 'No site matches. Reset the filters or clear the search.' : 'No sites yet. Create the first one with New site.'}
-            head={[{ label: 'Site' }, { label: 'Stage' }, { label: 'BOQ lines ready' }, { label: 'GM' }, { label: 'Engineer' }, { label: 'Start' }]}
+            head={[{ label: 'Site', w: '24%' }, { label: 'Stage', w: '19%' }, { label: 'BOQ lines ready', w: '16%' }, { label: 'GM', w: '14%' }, { label: 'Engineer', w: '15%' }, { label: 'Start', w: '12%' }]}
             row={({ s, k }) => {
               const lines = s.workOrder?.lineCount || 0;
               const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
               const st = STAGE[k] || [k, 'kind'];
               return (
                 <tr key={s.id} className="go" tabIndex={0} onClick={() => nav(`/sites/${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/sites/${s.id}`)}>
-                  <td><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
-                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : k === 'SUBMITTED' ? (Number(s.boq?.approval?.level) === 2 ? 'With Management' : `With ${(s.gm?.name || 'the GM').split(' ')[0]} (GM)`) : st[0]}</span></td>
+                  <td title={`${s.name}\n${s.client?.name || ''}`}><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
+                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : k === 'SUBMITTED' ? (Number(s.boq?.approval?.level) === 2 ? 'With Management' : `With ${(personName(s.gm) || 'the GM').split(' ')[0]} (GM)`) : st[0]}</span></td>
                   <td>{lines ? <span className="lt-prog"><span className="bar"><i style={{ width: `${Math.round((ready / lines) * 100)}%` }} /></span>{`${ready} of ${lines}`}</span> : <span className="sub">no work order</span>}</td>
-                  <td>{s.gm?.name || '—'}<span className="sub">{s.pm ? `PM ${s.pm.name}` : 'no PM'}</span></td>
-                  <td>{s.head?.name || 'no engineer'}<span className="sub">{s.keeper ? `keeper ${s.keeper.name}` : 'no keeper'}</span></td>
-                  <td>{short(s.startDate)}<span className="sub">{`to ${short(s.targetCompletion)}`}</span></td>
+                  <td title={[s.gm?.name, s.pm?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.gm) || '—'}</span><span className="sub">{s.pm ? `PM ${personName(s.pm)}` : 'no PM'}</span></td>
+                  <td title={[s.head?.name, s.keeper?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.head) || 'no engineer'}</span><span className="sub">{s.keeper ? `keeper ${personName(s.keeper)}` : 'no keeper'}</span></td>
+                  <td className="nw">{short(s.startDate)}<span className="sub">{`to ${short(s.targetCompletion)}`}</span></td>
                 </tr>
               );
             }} />

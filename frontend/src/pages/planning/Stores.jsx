@@ -5,6 +5,7 @@ import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui
 import { Btn, Field, Inp, Sel } from '../../components/proto';
 import Icon from '../../components/icons';
 import { CH, CH_MUTED } from '../../components/Charts';
+import { personName } from '../../components/ListCard';
 
 /**
  * Stores (Planning prototype, 25 Dec 2026): one card per branch warehouse,
@@ -68,8 +69,8 @@ function StoreCard({ s, onOpen }) {
         {(s.sites || []).length ? <div className="stc-chips">{s.sites.map((x) => <span key={x.id} className={x.live ? 'live' : ''}><i />{x.name}</span>)}</div>
           : <small className="muted">No site yet.</small>}
       </div>
-      <div className="stc-kp"><span className="stc-av">{s.keeper ? initials(s.keeper.name) : '—'}</span>
-        <div><b>{s.keeper ? s.keeper.name : 'No store keeper yet'}</b><small>Storekeeper</small></div></div>
+      <div className="stc-kp"><span className="stc-av">{s.keeper ? initials(personName(s.keeper)) : '—'}</span>
+        <div title={s.keeper?.name || ''}><b>{s.keeper ? personName(s.keeper) : 'No store keeper yet'}</b><small>Storekeeper</small></div></div>
     </div>
   );
 }

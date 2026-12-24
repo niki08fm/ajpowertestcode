@@ -8,6 +8,7 @@ import { Btn, Card, Banner, Chips, Empty, Stats } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
+import { personName } from '../../components/ListCard';
 import { BoqHistory, AmendSheet } from './BoqAmend';
 import { prepareBoq } from './board';
 import { DocMenu } from '../store/common';
@@ -132,7 +133,7 @@ export default function SiteDetail() {
   if (boqPage && b) {
     return (
       <>
-        <BoqSheet page backLabel={x.name} gmName={x.gm?.name} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
+        <BoqSheet page backLabel={x.name} gmName={personName(x.gm)} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
           onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
         {sheet === 'amendSheet' && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
         {sheet === 'boqlog' && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
@@ -142,7 +143,7 @@ export default function SiteDetail() {
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
-        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0) > 999 ? `${b?.overLines || 0} lines` : `${Number(b?.worstOverPct || 0).toFixed(1)}% over`}` : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 'With Management' : `With ${(x.gm?.name || 'the GM').split(' ')[0]} (GM)`) : STAGE[o.stage][0]}</span>}
+        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0) > 999 ? `${b?.overLines || 0} lines` : `${Number(b?.worstOverPct || 0).toFixed(1)}% over`}` : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 'With Management' : `With ${(personName(x.gm) || 'the GM').split(' ')[0]} (GM)`) : STAGE[o.stage][0]}</span>}
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
           {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
@@ -205,7 +206,7 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn }) 
   const steps = [
     ['Work order', wo ? `${n} lines` : o.draft ? 'Draft kept' : 'Not loaded'],
     ['BOQ', wo ? `${ready} of ${n} lines` : 'Not started'],
-    ['GM approval', stepIdx > 2 || live ? 'Approved' : o.stage === 'RETURNED' ? 'Sent back' : (x.gm?.name || '')],
+    ['GM approval', stepIdx > 2 || live ? 'Approved' : o.stage === 'RETURNED' ? 'Sent back' : personName(x.gm)],
     ['Management', live ? 'Approved' : ''],
     ['Ready', done ? 'Live' : o.stage === 'AMEND' ? 'Amendment due' : ''],
   ];
@@ -271,7 +272,7 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn }) 
         </section>) : null}
       <section className="sh2-panel"><header><div><h3>Site team</h3></div></header>
         <div className="so-people">{[['General manager', x.gm], ['Project manager', x.pm], ['Project engineer', x.head], ['Site store keeper', x.keeper]].map(([r, u]) => (
-          <div key={r}><span className="av">{u ? u.name.split(' ').map((y) => y[0]).slice(0, 2).join('') : '—'}</span><div><b>{u ? u.name : 'Not named'}</b><small>{r}</small></div></div>))}</div>
+          <div key={r}><span className="av">{u ? personName(u).split(' ').map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span><div title={u?.name || ''}><b>{u ? personName(u) : 'Not named'}</b><small>{r}</small></div></div>))}</div>
       </section>
     </div>
     {!wo && x ? <div><button type="button" className="btn pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</button></div> : null}

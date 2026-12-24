@@ -6,7 +6,7 @@ import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
 import Icon from '../../components/icons';
 
-const SEES_RATE = ['Management', 'General Manager', 'Store', 'Procurement'];
+const SEES_RATE = ['Management', 'General Manager', 'Store', 'Procurement', 'Planning'];
 const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
 
 /**
@@ -50,7 +50,7 @@ export default function Items() {
         </>} />
       <div className="page-body">
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the item master" /> : (
-          <ListCard bar={bar} list={list} head={[{ label: 'Code' }, { label: 'Item' }, { label: 'Unit' }, { label: 'Category' }, { label: 'GST', r: 1 }].concat(money ? [{ label: 'Store rate', r: 1 }] : [])}
+          <ListCard bar={bar} list={list} head={[{ label: 'Code', w: '12%' }, { label: 'Item', w: money ? '40%' : '48%' }, { label: 'Unit', w: '10%' }, { label: 'Category', w: '18%' }, { label: 'GST', r: 1, w: '10%' }].concat(money ? [{ label: 'Store rate', r: 1, w: '10%' }] : [])}
             row={(i) => (
               <tr key={i.id} className="go" tabIndex={0} onClick={() => setOpen(i.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(i.id)}>
                 <td><span className="code">{i.code}</span></td>

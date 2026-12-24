@@ -90,7 +90,8 @@ export function ListCard({ bar, head, list, row, per = 25, empty = 'Nothing matc
     <div className="lc">
       {bar}
       <div className="lc-sc">
-        <table className="lt">
+        <table className={`lt${head.some((h) => h.w) ? ' fixed' : ''}`}>
+          {head.some((h) => h.w) ? <colgroup>{head.map((h, i) => <col key={i} style={h.w ? { width: h.w } : undefined} />)}</colgroup> : null}
           <thead><tr>{head.map((h, i) => <th key={i} className={h.r ? 'r' : ''}>{h.label}</th>)}</tr></thead>
           <tbody>{shown.length ? shown.map(row) : <tr><td colSpan={head.length} className="empty">{empty}</td></tr>}</tbody>
         </table>
@@ -108,4 +109,15 @@ export function ListCard({ bar, head, list, row, per = 25, empty = 'Nothing matc
       </div>
     </div>
   );
+}
+
+/**
+ * A person's name for a list. Some logins were made with the e-mail as
+ * the name; a list shows the part before the @, and the whole on hover.
+ */
+export function personName(u) {
+  const n = (u && (u.name || u)) || '';
+  if (typeof n !== 'string' || !n.includes('@')) return n;
+  const local = n.split('@')[0].replace(/[._-]+/g, ' ').trim();
+  return local.replace(/\b\w/g, (c) => c.toUpperCase());
 }

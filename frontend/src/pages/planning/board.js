@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, withBranch, daysFrom, dmy } from '../../api';
+import { personName } from '../../components/ListCard';
 
 /**
  * Where every site stands, for Planning.
@@ -48,7 +49,7 @@ export function describe(site, boq) {
   if (k === 'SUBMITTED') {
     hint = Number(b.approval?.level) === 2
       ? 'With Management · level 2 of 2'
-      : `With ${site.gm?.name || 'the GM'} (GM) · level 1 of 2`;
+      : `With ${personName(site.gm) || 'the GM'} (GM) · level 1 of 2`;
   }
   if (k === 'AMEND') label = `Amendment due · ${Number(b.worstOverPct).toFixed(1)}% over`;
   if (k === 'DRAFT' || k === 'RETURNED') {
@@ -70,7 +71,7 @@ export function position(site, boq) {
     };
     case 'SUBMITTED': return Number(b.approval?.level) === 2
       ? { idx: 3, text: 'with Management', kind: 'cur' }
-      : { idx: 2, text: (site.gm?.name || 'the GM').split(' ')[0], kind: 'cur' };
+      : { idx: 2, text: (personName(site.gm) || 'the GM').split(' ')[0], kind: 'cur' };
     case 'RETURNED': return { idx: Number(b.approval?.level) === 2 ? 3 : 2, text: 'sent back', kind: 'bad' };
     case 'AMEND': return { idx: 4, text: 'amendment due', kind: 'bad' };
     default: return { idx: 4, text: 'ready', kind: 'done' };

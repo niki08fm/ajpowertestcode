@@ -42,7 +42,7 @@ export default function Clients() {
         </>} />
       <div className="page-body">
         {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the clients" /> : (
-          <ListCard bar={bar} list={list} head={[{ label: 'Client' }, { label: 'GSTIN' }, { label: 'Who to speak to' }, { label: 'Branch' }, { label: 'Sites', r: 1 }]}
+          <ListCard bar={bar} list={list} head={[{ label: 'Client', w: '34%' }, { label: 'GSTIN', w: '18%' }, { label: 'Who to speak to', w: '20%' }, { label: 'Branch', w: '16%' }, { label: 'Sites', r: 1, w: '12%' }]}
             row={(c) => (
               <tr key={c.id} className="go" tabIndex={0} onClick={() => setOpen(c.id)} onKeyDown={(e) => e.key === 'Enter' && setOpen(c.id)}>
                 <td><span className="nm">{c.name}</span>{c.address ? <span className="sub">{c.address}</span> : null}</td>

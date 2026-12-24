@@ -475,3 +475,12 @@ table.lt .empty { text-align: center; color: var(--muted); padding: 40px 14px; }
 @media not (prefers-color-scheme: dark) { :root[data-look]:not([data-theme="dark"]) { --line: oklch(0.90 0.02 240); --card: #fff; } }
 :root[data-look][data-theme="light"] { --line: oklch(0.90 0.02 240); --card: #fff; }
 :root[data-look] .page-head { padding-bottom: 30px; }
+/* list tables keep their columns with real data: long names wrap to two lines, then stop */
+table.lt.fixed { table-layout: fixed; }
+table.lt.fixed td { overflow: hidden; }
+table.lt.fixed td .nm { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+table.lt.fixed td .nm1, table.lt.fixed td .sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.lt.fixed th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.lt td.nw { white-space: nowrap; }
+table.lt .lt-prog { white-space: nowrap; }
+table.lt .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
