@@ -669,13 +669,19 @@ function Shell({ children }) {
       <a className="skip" href="#main">Skip to the page</a>
       <Sidebar sections={sections} section={section} screen={screen} counts={counts}
         mini={mini} onToggleMini={toggleMini} open={navOpen} onClose={() => setNavOpen(false)}
-        user={user} roleLabel={roleLabel} scopeLabel={scopeLabel} />
+        user={user} roleLabel={roleLabel} scopeLabel={scopeLabel}
+        profile={<Profile side user={user} roleLabel={roleLabel} scopeLabel={scopeLabel} theme={theme} setTheme={setTheme}
+          onPassword={() => setPwOpen(true)} onSignOut={signOut} />} />
 
       <div className="main">
         <header className="top">
           <button type="button" className="topbtn hamb" aria-label="Open the menu" onClick={() => setNavOpen(true)}>
             <Icon name="menu" size={17} />
           </button>
+          <button type="button" className="top-tgl" onClick={toggleMini} aria-label={mini ? 'Show the menu' : 'Hide the menu'} title={mini ? 'Show the menu' : 'Hide the menu'}>
+            <Icon name={mini ? 'panelShut' : 'panelOpen'} size={17} />
+          </button>
+          <span className="top-vsep" aria-hidden="true" />
           <div className="crumb">
             <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
             <span className="sep">/</span><b>{topTitle}</b>
@@ -693,8 +699,6 @@ function Shell({ children }) {
             allSites={allSites} allStores={allStores} setSite={setSite} setStore={setStore} keeper={!!access?.keeperOnly}
             branchSel={branchSel} setBranch={setBranch} overseer={access.overseer} />
           <Bell userId={user.id} alertsLink={alerted} alertCount={alertCount} notes={notes} />
-          <Profile user={user} roleLabel={roleLabel} theme={theme} setTheme={setTheme}
-            onPassword={() => setPwOpen(true)} onSignOut={signOut} />
         </header>
         {pwOpen && <PasswordForm onClose={() => setPwOpen(false)} />}
         {cmdOpen && (

@@ -14,13 +14,13 @@ import { describe } from './board';
  * copies. A row opens the site.
  */
 export const STAGE = {
-  NOWO: ['Site created · no work order', 'kind'],
-  NOBOQ: ['Work order in · no BOQ', 'warn'],
-  DRAFT: ['BOQ being prepared', 'warn'],
-  RETURNED: ['BOQ sent back', 'bad'],
-  SUBMITTED: ['BOQ with approval', 'info'],
-  LOCKED: ['Material moving', 'ok'],
-  AMEND: ['BOQ amendment due', 'bad'],
+  NOWO: ['No work order', 'warn'],
+  NOBOQ: ['BOQ not started', 'warn'],
+  DRAFT: ['Draft', 'kind'],
+  RETURNED: ['Sent back', 'bad'],
+  SUBMITTED: ['With approval', 'info'],
+  LOCKED: ['Approved · live', 'ok'],
+  AMEND: ['Amendment due', 'warn'],
 };
 const ORDER = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'SUBMITTED', 'LOCKED', 'AMEND'];
 const short = (d) => (d ? dmy(d).replace(/ \d{4}$/, '') : '—');
@@ -69,7 +69,7 @@ export default function Sites() {
               return (
                 <tr key={s.id} className="go" tabIndex={0} onClick={() => nav(`/sites/${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/sites/${s.id}`)}>
                   <td><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
-                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over` : st[0]}</span></td>
+                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : k === 'SUBMITTED' ? (Number(s.boq?.approval?.level) === 2 ? 'With Management' : `With ${(s.gm?.name || 'the GM').split(' ')[0]} (GM)`) : st[0]}</span></td>
                   <td>{lines ? <span className="lt-prog"><span className="bar"><i style={{ width: `${Math.round((ready / lines) * 100)}%` }} /></span>{`${ready} of ${lines}`}</span> : <span className="sub">no work order</span>}</td>
                   <td>{s.gm?.name || '—'}<span className="sub">{s.pm ? `PM ${s.pm.name}` : 'no PM'}</span></td>
                   <td>{s.head?.name || 'no engineer'}<span className="sub">{s.keeper ? `keeper ${s.keeper.name}` : 'no keeper'}</span></td>

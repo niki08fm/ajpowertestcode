@@ -79,7 +79,7 @@ function QuickCreate({ list, onPick }) {
 }
 
 export default function Sidebar({
-  sections, section, screen, counts, mini, onToggleMini, open, onClose, user, roleLabel, scopeLabel,
+  sections, section, screen, counts, mini, onToggleMini, open, onClose, user, roleLabel, scopeLabel, profile,
 }) {
   const work = sections.filter((s) => s.id !== 'help');
   const many = work.length > 1;
@@ -105,7 +105,7 @@ export default function Sidebar({
             ))}
           </div>
         )))}
-        <div className="nav-foot"><b>{user?.name}</b>{scopeLabel}</div>
+        {profile || <div className="nav-foot"><b>{user?.name}</b>{scopeLabel}</div>}
       </nav>
     </>
   );

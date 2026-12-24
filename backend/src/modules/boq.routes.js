@@ -86,7 +86,7 @@ router.get('/',
   );
   // work orders with no BOQ yet: nothing can be indented against these
   const waitingPromise = many(
-    `SELECT wo.id AS work_order_id, wo.doc_no, wo.client_wo_no,
+    `SELECT wo.id AS work_order_id, wo.doc_no, wo.client_wo_no, wo.created_at AS wo_at,
             s.id AS site_id, s.name AS site_name, v.line_count, v.wo_value, c.name AS client_name
        FROM work_orders wo
        JOIN sites s ON s.id = wo.site_id

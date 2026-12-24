@@ -35,7 +35,7 @@ export function Bell({ notes, alertsLink, alertCount }) {
   const go = (to) => { setOpen(false); nav(to); };
   return (
     <div style={{ position: 'relative' }} ref={box}>
-      <button type="button" className="topbtn" aria-label={`${n} issues need attention`}
+      <button type="button" className="topbtn top-bell" aria-label={`${n} issues need attention`}
         aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
         <Icon name="bell" size={17} />{n ? <span className="cnt">{n}</span> : null}
       </button>
@@ -63,17 +63,24 @@ const THEME_NAME = { system: 'Follow the device', light: 'Light', dark: 'Dark' }
 const initialsOf = (name) => (name || '?').split(' ').map((w) => w[0]).slice(0, 2).join('');
 
 /** The profile button: initials and first name; the menu as in the prototype. */
-export function Profile({ user, roleLabel, theme, setTheme, onPassword, onSignOut }) {
+export function Profile({ user, roleLabel, theme, setTheme, onPassword, onSignOut, side, scopeLabel }) {
   const nav = useNavigate();
   const [open, setOpen] = useState(false);
   const box = useDismiss(open, setOpen);
   const go = (to) => { setOpen(false); nav(to); };
   return (
-    <div style={{ position: 'relative' }} ref={box}>
-      <button type="button" className="topbtn" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
-        <span style={{ width: '26px', height: '26px', borderRadius: '50%', background: 'var(--navy)', color: 'var(--navy-ink)', display: 'grid', placeItems: 'center', fontSize: '11.5px', fontWeight: 700 }}>{initialsOf(user.name)}</span>
-        <span className="who-n">{(user.name || '').split(' ')[0]}</span>
-      </button>
+    <div style={{ position: 'relative' }} ref={box} className={side ? 'me-wrap' : undefined}>
+      {side ? (
+        <button type="button" className="me" aria-expanded={open ? 'true' : 'false'} title={user.name} onClick={() => setOpen((v) => !v)}>
+          <span className="av3">{initialsOf(user.name).toUpperCase()}</span>
+          <span className="mt2"><b>{user.name}</b><small>{scopeLabel || roleLabel}</small></span>
+        </button>
+      ) : (
+        <button type="button" className="topbtn" aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen((v) => !v)}>
+          <span style={{ width: '26px', height: '26px', borderRadius: '50%', background: 'var(--navy)', color: 'var(--navy-ink)', display: 'grid', placeItems: 'center', fontSize: '11.5px', fontWeight: 700 }}>{initialsOf(user.name)}</span>
+          <span className="who-n">{(user.name || '').split(' ')[0]}</span>
+        </button>
+      )}
       {open && (
         <div className="menu">
           <div className="who"><b>{user.name}</b>{`${roleLabel} · ${user.email}`}</div>

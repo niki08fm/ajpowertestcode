@@ -19,9 +19,9 @@ import { Ring, Rings, Legend, CH, CH_MUTED } from '../../components/Charts';
 import '../../storeDash.css';
 
 const STAGE = {
-  NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
-  DRAFT: ['BOQ being prepared', 'attention'], RETURNED: ['BOQ sent back', 'stopped'],
-  SUBMITTED: ['BOQ with approval', 'info'], LOCKED: ['Material moving', 'done'], AMEND: ['BOQ amendment due', 'stopped'],
+  NOWO: ['No work order', 'attention'], NOBOQ: ['BOQ not started', 'attention'],
+  DRAFT: ['Draft', 'neutral'], RETURNED: ['Sent back', 'stopped'],
+  SUBMITTED: ['With approval', 'info'], LOCKED: ['Approved · live', 'done'], AMEND: ['Amendment due', 'attention'],
 };
 const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
@@ -142,7 +142,7 @@ export default function SiteDetail() {
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
-        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0).toFixed(1)}% over` : STAGE[o.stage][0]}</span>}
+        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0) > 999 ? `${b?.overLines || 0} lines` : `${Number(b?.worstOverPct || 0).toFixed(1)}% over`}` : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 'With Management' : `With ${(x.gm?.name || 'the GM').split(' ')[0]} (GM)`) : STAGE[o.stage][0]}</span>}
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
           {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
