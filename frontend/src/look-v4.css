@@ -467,3 +467,11 @@ table.lt .empty { text-align: center; color: var(--muted); padding: 40px 14px; }
   :root[data-look] body, :root[data-look] .app { background: var(--canvas) !important; }
   :root[data-look] .main { background: var(--canvas); margin: 0; }
 }
+/* behind the cards the page is a faint blue-grey, the cards and the top bar stay white (as the prototype) */
+@media (min-width: 761px) {
+  :root[data-look] .main { background: var(--canvas); }
+}
+:root[data-look] .top { background: #fff; }
+@media not (prefers-color-scheme: dark) { :root[data-look]:not([data-theme="dark"]) { --line: oklch(0.90 0.02 240); --card: #fff; } }
+:root[data-look][data-theme="light"] { --line: oklch(0.90 0.02 240); --card: #fff; }
+:root[data-look] .page-head { padding-bottom: 30px; }
