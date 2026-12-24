@@ -115,53 +115,56 @@ function ItemView({ item, categories, money, onClose, onSaved }) {
     setBusy(false);
   };
   const startEdit = () => setEd({ name: item.name, cat: String(item.category?.id || ''), unit: String(item.uomId || ''), type: item.type, gst: String(Number(item.gstRate ?? 18)), hsn: item.hsn || '', rate: item.stdRate == null ? '' : String(Number(item.stdRate)) });
+  const used = useApi(`/items/${item.id}/usage`, [item.id]);
   return (
-    <Modal title={ed ? `Edit ${item.code}` : item.name} sub={ed ? item.name : `${item.code} · ${item.category?.name || ''}`} onClose={onClose}
-      footer={ed ? <><span className="sp" /><Btn onClick={() => setEd(null)}>Cancel</Btn>
-        <Btn kind="pri" disabled={busy || ed.name.trim().length < 3} onClick={save}>Save changes</Btn></>
-        : canEdit ? <><span className="sp" /><Btn kind="sec" icon="edit" onClick={startEdit}>Edit details</Btn></> : null}>
+    <Modal title={ed ? 'Edit item' : item.name} sub={ed ? `${item.code} · ${item.name}` : <><span className="code">{item.code}</span>{` · ${item.category?.name || ''}`}</>} onClose={onClose}
+      footer={ed ? <><span className="sp" /><Btn kind="sec" onClick={() => setEd(null)}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || ed.name.trim().length < 3} onClick={save}>Save</Btn></>
+        : <>{canEdit ? <Btn kind="sec" icon="edit" onClick={startEdit}>Edit item</Btn> : null}<span className="sp" /><Btn kind="sec" onClick={onClose}>Close</Btn></>}>
       {ed ? (
         <div className="rv-form">
           <div className="full"><Field label="Item name"><Inp value={ed.name} onChange={(v) => set({ name: v })} /></Field></div>
           <Field label="Category"><Sel value={ed.cat} onChange={(v) => set({ cat: v })} options={categories.map((c) => [String(c.id), c.name])} /></Field>
           <Field label="Unit"><Sel value={ed.unit} onChange={(v) => set({ unit: v })} options={(uoms || []).map((u) => [String(u.id), u.code])} /></Field>
-          <Field label="Type"><Sel value={ed.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Billable'], ['CONSUMABLE', 'Consumable']]} /></Field>
+          <Field label="Type"><Sel value={ed.type} onChange={(v) => set({ type: v })} options={[['BILLABLE', 'Supply'], ['CONSUMABLE', 'Consumable']]} /></Field>
           <Field label="GST %"><Inp num value={ed.gst} onChange={(v) => set({ gst: v.replace(/[^\d.]/g, '') })} /></Field>
           <Field label="HSN"><Inp value={ed.hsn} onChange={(v) => set({ hsn: v })} /></Field>
           {money ? <Field label="Store rate (₹)"><Inp num value={ed.rate} onChange={(v) => set({ rate: v.replace(/[^\d.]/g, '') })} /></Field> : null}
         </div>
       ) : (
-        <div className="rv">
-          <div className="rv-grid">
-            <div><small>Code</small><b className="code">{item.code}</b></div>
-            <div><small>Category</small><b>{item.category?.name || '—'}</b></div>
+        <>
+          <div className="dv-grid three">
             <div><small>Unit</small><b>{item.uom}</b></div>
-            <div><small>Type</small><b>{item.type === 'CONSUMABLE' ? 'Consumable' : 'Billable'}</b></div>
-            <div><small>GST</small><b>{`${Number(item.gstRate ?? 18)}%`}</b></div>
+            <div><small>Type</small><b>{item.type === 'CONSUMABLE' ? 'Consumable' : 'Supply'}</b></div>
+            {money ? <div><small>Store rate</small><b>{inr(item.stdRate)}</b></div> : <div><small>Category</small><b>{item.category?.name || '—'}</b></div>}
             <div><small>HSN</small><b>{item.hsn || '—'}</b></div>
-            {money ? <div><small>Store rate</small><b>{inr(item.stdRate)}</b></div> : null}
+            <div><small>GST</small><b>{`${Number(item.gstRate ?? 18)}%`}</b></div>
+            <div><small>In BOQs</small><b>{used.data ? used.data.length : '…'}</b></div>
           </div>
-          <div className="rv-sec"><b>{`Makes (${makes.length})`}</b>
-            <div className="rv-mk">{makes.map((m, n) => (
-              <div key={m}><span className="n">{n + 1}</span><span>{m}</span><span className="sp" />
-                {canMakes && m !== 'GENERAL' ? <button type="button" aria-label={`Take ${m} off`} disabled={busy} onClick={() => putMakes(makes.filter((x) => x !== m))}><Icon name="trash" size={15} /></button> : null}
+          <div className="dv-mkbox"><div className="dv-sect">Makes</div>
+            <div className="dv-mkrows">{makes.map((m, n) => (
+              <div key={m} className="dv-mkr"><span className="no">{n + 1}</span><b>{m}</b><span className="sp" />
+                {canMakes && n > 0 && m !== 'GENERAL' ? <button type="button" className="dv-ib" aria-label={`Move ${m} up`} title="Move up" disabled={busy} onClick={() => { const x = [...makes]; [x[n - 1], x[n]] = [x[n], x[n - 1]]; putMakes(x.filter((y) => y !== 'GENERAL')); }}><Icon name="arrowUp" size={14} /></button> : null}
+                {canMakes && m !== 'GENERAL' ? <button type="button" className="dv-ib" aria-label={`Remove ${m}`} title="Remove" disabled={busy} onClick={() => putMakes(makes.filter((x) => x !== m))}><Icon name="trash" size={14} /></button> : null}
               </div>))}</div>
             {canMakes ? (
-              <div className="rv-add">
-                <input className="inp" value={mq} placeholder="Add a make: type its name" aria-label="Add a make" onChange={(e) => { setMq(e.target.value); setAt(0); }}
+              <div className="dv-inrow">
+                <input className="inp" value={mq} placeholder="New make" aria-label="New make" onChange={(e) => { setMq(e.target.value); setAt(0); }}
                   onKeyDown={(e) => {
-                    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((a) => Math.min(a + 1, sug.length - 1)); }
-                    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((a) => Math.max(a - 1, 0)); }
+                    if (e.key === 'ArrowDown') { e.preventDefault(); setAt((x) => Math.min(x + 1, sug.length - 1)); }
+                    else if (e.key === 'ArrowUp') { e.preventDefault(); setAt((x) => Math.max(x - 1, 0)); }
                     else if (e.key === 'Enter' && sug[at]) { e.preventDefault(); addMake(sug[at]); }
                     else if (e.key === 'Escape') setMq('');
                   }} />
-                <Btn kind="sec" icon="plus" disabled={busy || !mq.trim()} onClick={() => addMake(sug[at] || mq)}>Add</Btn>
+                <Btn kind="pri" icon="plus" disabled={busy || !mq.trim()} onClick={() => addMake(sug[at] || mq)}>Add make</Btn>
                 {sug.length ? <div className="rv-sug" role="listbox">{sug.map((m, n) => (
                   <button key={m} type="button" role="option" aria-selected={n === at} className={n === at ? 'on' : ''} onMouseEnter={() => setAt(n)} onClick={() => addMake(m)}>
                     {(all.data || []).some((x) => key(x.name) === key(m)) ? m : `Add “${m}” as a new make`}</button>))}</div> : null}
               </div>) : null}
           </div>
-        </div>
+          {used.data?.length ? <div><div className="dv-sect">Used in</div><div className="dv-chips">{used.data.map((u) => (
+            <a key={u.siteId} className="dv-chip" href={`/sites/${u.siteId}`}>{u.siteName}</a>))}</div></div> : null}
+        </>
       )}
     </Modal>
   );

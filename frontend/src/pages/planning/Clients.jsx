@@ -5,6 +5,7 @@ import { api, canWrite } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast } from '../../components/ui';
 import { Btn, Field, Inp, Sel } from '../../components/proto';
 import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
+import { stateOf } from './board';
 
 /**
  * Clients (Planning prototype, 25 Dec 2026): one list with a search in the
@@ -79,39 +80,54 @@ function ClientView({ c, sites, branches, canEdit, onClose, onSaved }) {
     } catch (e) { toast(e.message, 'bad'); }
     setBusy(false);
   };
+  const live = sites.filter((s) => ['LOCKED', 'AMEND'].includes(stateOf(s))).length;
+  const woValue = sites.reduce((a, s) => a + (Number(s.workOrder?.value) || 0), 0);
+  const lakh = (v) => (v >= 1e7 ? `₹${(v / 1e7).toFixed(2)} Cr` : v >= 1e5 ? `₹${(v / 1e5).toFixed(1)} L` : `₹${Math.round(v).toLocaleString('en-IN')}`);
   return (
-    <Modal title={ed ? `Edit ${c.name}` : c.name} sub={ed ? (used ? 'The branch stays, because the client has sites.' : '') : `${c.branch_name} · ${c.gstin || 'no GSTIN yet'}`} onClose={onClose}
-      footer={ed ? <><span className="sp" /><Btn onClick={() => setEd(null)}>Cancel</Btn>
-        <Btn kind="pri" disabled={busy || ed.name.trim().length < 2 || !gstOk} onClick={save}>Save changes</Btn></>
-        : canEdit ? <><span className="sp" /><Btn kind="sec" icon="edit" onClick={() => setEd({ name: c.name, branch: String(c.branch_id), gstin: c.gstin || '', contact: c.contact_name || '', phone: c.contact_phone || '', address: c.address || '' })}>Edit details</Btn></> : null}>
+    <Modal title={ed ? 'Edit client' : c.name} sub={ed ? c.name : c.branch_name} onClose={onClose}
+      footer={ed ? <><span className="sp" /><Btn kind="sec" onClick={() => setEd(null)}>Cancel</Btn>
+        <Btn kind="pri" disabled={busy || ed.name.trim().length < 2 || !gstOk} onClick={save}>Save</Btn></>
+        : <>{canEdit ? <Btn kind="sec" icon="edit" onClick={() => setEd({ name: c.name, branch: String(c.branch_id), gstin: c.gstin || '', contact: c.contact_name || '', phone: c.contact_phone || '', address: c.address || '' })}>Edit</Btn> : null}
+          <span className="sp" /><Btn kind="sec" onClick={onClose}>Close</Btn>
+          {canWrite('/sites') ? <Btn kind="pri" icon="plus" onClick={() => { onClose(); nav(`/sites/new?client=${c.id}&branch=${c.branch_id}`); }}>New site</Btn> : null}</>}>
       {ed ? (
-        <div className="rv-form">
-          <div className="full"><Field label="Client name"><Inp value={ed.name} onChange={(v) => set({ name: v })} /></Field></div>
-          <Field label="Branch">{used ? <Inp value={c.branch_name} onChange={() => {}} /> : <Sel value={ed.branch} onChange={(v) => set({ branch: v })} options={branches.map((b) => [String(b.id), b.name])} />}</Field>
-          <Field label="GSTIN" hint={gstOk ? '' : '15 characters, like 36AABCA1234M1Z5'}><Inp value={ed.gstin} onChange={(v) => set({ gstin: v.toUpperCase().replace(/\s/g, '').slice(0, 15) })} /></Field>
-          <Field label="Who to speak to"><Inp value={ed.contact} onChange={(v) => set({ contact: v })} /></Field>
-          <Field label="Their number"><Inp value={ed.phone} onChange={(v) => set({ phone: v })} /></Field>
-          <div className="full"><Field label="Address"><Inp value={ed.address} onChange={(v) => set({ address: v })} /></Field></div>
+        <div className="dv-form">
+          <Field label="Client name" hint="As on their GST certificate"><Inp value={ed.name} onChange={(v) => set({ name: v })} /></Field>
+          <Field label="GSTIN" hint={gstOk ? '' : '15 characters, e.g. 36AABCA4521K1Z8'}><Inp value={ed.gstin} onChange={(v) => set({ gstin: v.toUpperCase().replace(/\s/g, '').slice(0, 15) })} /></Field>
+          <div className="dv-two">
+            <Field label="Who to speak to"><Inp value={ed.contact} onChange={(v) => set({ contact: v })} /></Field>
+            <Field label="Their number"><Inp value={ed.phone} onChange={(v) => set({ phone: v })} /></Field>
+          </div>
+          <label className="field"><span>Billing address</span><textarea className="inp" rows={3} value={ed.address} placeholder="Goes on invoices" onChange={(e) => set({ address: e.target.value })} /></label>
+          <Field label="Branch" hint={used ? 'The branch stays, because the client has sites.' : ''}>{used ? <Inp value={c.branch_name} onChange={() => {}} /> : <Sel value={ed.branch} onChange={(v) => set({ branch: v })} options={branches.map((b) => [String(b.id), b.name])} />}</Field>
         </div>
       ) : (
-        <div className="rv">
-          <div className="rv-grid">
-            <div><small>Branch</small><b>{c.branch_name}</b></div>
+        <>
+          <div className="dv-grid">
             <div><small>GSTIN</small><b className="code">{c.gstin || '—'}</b></div>
-            <div><small>Who to speak to</small><b>{c.contact_name || '—'}</b></div>
-            <div><small>Their number</small><b>{c.contact_phone || '—'}</b></div>
-            <div style={{ gridColumn: '1 / -1' }}><small>Address</small><b>{c.address || '—'}</b></div>
+            <div><small>Who to speak to</small><b>{c.contact_name || '—'}</b>{c.contact_phone ? <span>{c.contact_phone}</span> : null}</div>
+            <div style={{ gridColumn: '1 / -1' }}><small>Billing address</small><b className="w5">{c.address || '—'}</b></div>
           </div>
-          <div className="rv-sec"><b>{`Sites (${sites.length || Number(c.site_count)})`}</b>
-            {sites.length ? <div className="rv-mk">{sites.map((s) => (
-              <div key={s.id} style={{ cursor: 'pointer' }} onClick={() => { onClose(); nav(`/sites/${s.id}`); }}>
-                <span>{s.name}</span><span className="sp" /><span className="sub" style={{ color: 'var(--muted)', fontSize: 13 }}>{s.workOrder?.clientWoNo || s.workOrder?.docNo || ''}</span></div>))}</div>
-              : <p style={{ color: 'var(--muted)', margin: 0 }}>No site yet.</p>}
+          <div className="dv-stats"><div><small>Sites</small><b>{sites.length || Number(c.site_count) || 0}</b></div><div><small>Work orders</small><b>{lakh(woValue)}</b></div><span className="sp" /><div><small>Live</small><b>{live}</b></div></div>
+          <div><div className="dv-sect">Sites</div>
+            {sites.length ? <div className="dv-rows">{sites.map((s) => (
+              <button key={s.id} type="button" className="dv-rw" onClick={() => { onClose(); nav(`/sites/${s.id}`); }}>
+                <span className="t"><b>{s.name}</b><small>{s.workOrder ? `${s.workOrder.clientWoNo || s.workOrder.docNo} · ${lakh(Number(s.workOrder.value) || 0)}` : 'no work order yet'}</small></span>
+                <SiteTag s={s} /></button>))}</div>
+              : <p className="muted" style={{ margin: 0 }}>No site yet.</p>}
           </div>
-        </div>
+        </>
       )}
     </Modal>
   );
+}
+
+/** A site's stage, as the pill on the Sites list. */
+const STAGE_TAG = { NOWO: ['warn', 'No work order'], NOBOQ: ['warn', 'BOQ not started'], DRAFT: ['kind', 'Draft'], RETURNED: ['bad', 'Sent back'],
+  SUBMITTED: ['info', 'With approval'], LOCKED: ['ok', 'Live'], AMEND: ['warn', 'Amendment due'] };
+function SiteTag({ s }) {
+  const [tone, label] = STAGE_TAG[stateOf(s)] || ['kind', ''];
+  return <span className={`tag ${tone}`}>{label}</span>;
 }
 
 /** Add a client: one branch; a duplicate name is refused by the server. */

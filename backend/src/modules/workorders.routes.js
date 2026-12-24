@@ -168,7 +168,7 @@ router.get('/site/:siteId', wrap(async (req, res) => {
   const lockedBecause = await woLock(wo.id);
   const lines = await many(
     `SELECT wol.id, wol.sno, wol.description, u.code AS uom, wol.qty,
-            wol.supply_rate, wol.inst_rate, wol.supply_amount, wol.inst_amount, wol.line_total
+            wol.supply_rate, wol.inst_rate, wol.supply_amount, wol.inst_amount, wol.line_total, wol.amendment_id
        FROM work_order_lines wol JOIN uoms u ON u.id = wol.uom_id
       WHERE wol.work_order_id = ? ORDER BY wol.sno`, [wo.id]
   );

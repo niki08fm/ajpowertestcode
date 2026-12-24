@@ -217,8 +217,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
 
   useEffect(() => {
     if (!data || shown !== null) return;
-    const done = data.woLines.filter((w) => w.items.length).map((w) => w.wo_line_id);
-    const start = done.length ? done : (data.woLines[0] ? [data.woLines[0].wo_line_id] : []);
+    // every work order line is on the sheet, the prepared ones with their items (prototype #boq)
+    const start = data.woLines.map((w) => w.wo_line_id);
     setShown(start);
     const seed = {};
     for (const w of data.woLines) {
@@ -232,7 +232,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
             makes: (i.makes || []).map((m) => m.id), itemQty: String(i.item_qty),
             est: String(i.est_qty), estManual: !!i.est_manual,
           }))
-          : [blank()],
+          : [],
       };
     }
     setEdit(seed);
@@ -380,27 +380,18 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
     onClose();
   };
 
-  /** Bring the next work order line down, saving the current one first. */
-  const addNext = async () => {
-    const next = pending[0];
-    if (!next) return;
-    await saveAll({ quiet: true });
-    setShown((x) => [...x, next.wo_line_id]);
-    setEdit((d) => ({ ...d, [next.wo_line_id]: { estQty: Number(next.qty) > 0 ? String(next.qty) : '', items: [blank()] } }));
-  };
-
   const dropLine = async (w) => {
     if (edit[w.wo_line_id]?.items.some((r) => r.item)) {
       const ok = await ask({
-        title: `Take line ${w.sno} off the BOQ?`,
-        consequence: 'The items typed against it are removed. You can add the line back later.',
-        confirm: 'Take it off', tone: 'bad',
+        title: `Clear line ${w.sno}?`,
+        consequence: 'The items typed against it are removed. The line stays, to prepare again.',
+        confirm: 'Clear it', tone: 'bad',
       });
       if (ok === null) return;
     }
     delete sentRef.current[w.wo_line_id];   // the server no longer has it
-    setShown((x) => x.filter((v) => v !== w.wo_line_id));
-    setEdit((d) => { const n = { ...d }; delete n[w.wo_line_id]; return n; });
+    // the line stays on the sheet, empty, to prepare again
+    setEdit((d) => ({ ...d, [w.wo_line_id]: { estQty: Number(w.qty) > 0 ? String(w.qty) : '', items: [blank()] } }));
     if (w.items.length) api.del(`/boq/${id}/wo-line/${w.wo_line_id}`).then(reload).catch(() => {});
   };
 
@@ -494,7 +485,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
   );
   const titleTxt = locked ? data.docNo : `Prepare ${data.docNo}`;
   const subTxt = `${data.site.name} · ${data.client || ''} · ${data.workOrder.clientWoNo || data.workOrder.docNo}`;
-  const badge = <Status tone={words.tone} label={words.label} hint={words.hint} />;
+  const badge = k === 'DRAFT' ? <span className="tag kind h1-tag">{`Draft · ${data.prepared} of ${data.ofLines}`}</span> : <Status tone={words.tone} label={words.label} hint={words.hint} />;
 
   return (
     <>
@@ -504,7 +495,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
           <div className="bq-sum">
             <Ring parts={[{ v: data.prepared, color: CH[0], name: 'Prepared' }, { v: Math.max(0, data.ofLines - data.prepared), color: CH_MUTED, name: 'To prepare' }]} big={`${pct}%`} small="" size={52} w={5} />
             <div><small>Lines prepared</small><b>{`${data.prepared} of ${data.ofLines}`}</b></div>
-            <div><small>Item lines</small><b>{itemLines}</b></div>
+            <div><small>Item lines</small><b>{itemLines}</b>{editable && data.ofLines - data.prepared > 0 ? <em className="bq-need">{`${plural(data.ofLines - data.prepared, 'line')} need${data.ofLines - data.prepared === 1 ? 's' : ''} an item`}</em> : null}</div>
             <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you send'}</b></div>
             <div><small>Approves first</small><b>{gm}</b></div>
             <span className="bq-info" title="Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference."><Icon name="info" size={17} /></span>
@@ -516,14 +507,13 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
               <table className="bq">
                 <thead>
                   <tr>
-                    <th style={{ width: 62 }}>Sl no</th>
-                    <th style={{ width: 110 }}>Item code</th>
+                    <th style={{ width: 52 }}>Sl</th>
+                    <th style={{ width: 100 }}>Item code</th>
                     <th style={{ minWidth: 300 }}>Description</th>
-                    <th style={{ width: 84 }}>Unit</th>
-                    <th className="r" style={{ width: 88 }}>Item qty</th>
-                    <th className="r" style={{ width: 92 }}>BOQ qty</th>
-                    <th className="r" style={{ width: 96 }}>Estimate</th>
-                    <th style={{ width: 140 }}>Make</th>
+                    <th style={{ width: 80 }}>Unit</th>
+                    <th className={locked ? 'r' : 'c'} style={{ width: 120 }}>Item qty</th>
+                    <th className="r" style={{ width: 96 }}>BOQ qty</th>
+                    <th style={{ width: 190 }}>Makes</th>
                     <th style={{ width: 44 }} />
                   </tr>
                 </thead>
@@ -537,11 +527,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                         <Fragment key={lid}>
                           <tr className="wo-row">
                             <td className="sn"><b>{w.sno}</b></td><td />
-                            <td className="clamp-td"><Clamp bold text={w.description} /><small>{w.added_by ? `Work order line · added by ${w.added_by}` : 'Work order line'}</small></td>
-                            <td>{w.uom}</td><td />
-                            <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
-                            <td className="r mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</td>
-                            <td /><td />
+                            <td className="clamp-td"><Clamp bold text={w.description} /><small>{`Work order: ${qtyRa(w.qty)} ${w.uom} · ${plural(w.items.length, 'item')}`}</small></td>
+                            <td>{w.uom}</td>
+                            <td colSpan={3} className="r bq-estc"><span>Estimate</span><b className="mono">{qtyRa(w.est_qty, Number(w.qty) === 0)}</b></td>
+                            <td />
                           </tr>
                           {w.items.map((i) => (
                             <tr key={i.boq_line_id} className="kid">
@@ -549,12 +538,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                               <td><Code>{i.item_code}</Code></td>
                               <td>{i.item_name}</td><td>{i.uom}</td>
                               <td className="r mono">{qty(i.item_qty)}</td>
-                              <td className="r mono">{qtyRa(i.boq_qty)}</td>
-                              <td className="r mono">
-                                {qtyRa(i.est_qty, Number(i.boq_qty) === 0)}
-                                {Number(i.var_qty) > 0 && (
-                                  <small>+{qty(i.var_qty)} variation</small>
-                                )}
+                              <td className="r mono">{qtyRa(i.boq_qty)}
+                                <small>{`est ${qtyRa(i.est_qty, Number(i.boq_qty) === 0)}${Number(i.var_qty) > 0 ? ` · +${qty(i.var_qty)} amended` : ''}`}</small>
                               </td>
                               <td><MakeList makes={i.makes} /></td>
                               <td className="r" style={{ whiteSpace: 'nowrap' }}>
@@ -581,7 +566,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                           <td className="clamp-td">
                             <Clamp bold text={w.description} />
                             <small>
-                              Work order line ·{' '}
+                              {`Work order: ${qtyRa(w.qty)} ${w.uom} · `}
                               {ready
                                 ? <span>{plural(ed.items.filter((r) => r.item).length, 'item')}</span>
                                 : <span style={{ color: 'var(--st-attn)', fontWeight: 600 }}>Needs an item</span>}
@@ -589,9 +574,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                             </small>
                           </td>
                           <td>{w.uom}</td>
-                          <td />
-                          <td className="r mono"><b>{qtyRa(w.qty)}</b></td>
-                          <td>
+                          <td colSpan={3} className="r bq-estc"><span>Estimate</span>
                             <input className="inp rt" type="number" min="0" step="any" value={ed.estQty} inputMode="decimal"
                               aria-label={`Estimate for work order line ${w.sno}`} placeholder={ra ? 'RA' : undefined}
                               title={ra
@@ -600,9 +583,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                               onBlur={flush}
                               onChange={(e) => patch(lid, (x) => ({ ...x, estQty: e.target.value }))} />
                           </td>
-                          <td />
                           <td className="r">
-                            <button className="btn sm ghost" aria-label={`Take line ${w.sno} off the BOQ`} title="Take this line off the BOQ"
+                            <button className="btn sm ghost" aria-label={`Clear line ${w.sno}`} title="Clear this line"
                               onClick={() => dropLine(w)}><Icon name="x" size={14} /></button>
                           </td>
                         </tr>
@@ -616,32 +598,20 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                             <td>
                               <ItemPicker value={row.item}
                                 placeholder="Type any part of the code or name…"
-                                autoFocus={j === ed.items.length - 1 && !row.item}
+                                autoFocus={!!row.fresh && !row.item}
                                 onPick={(it) => patch(lid, (x) => ({
                                   ...x, items: x.items.map((r, n) => (n === j ? { ...r, item: it, makes: [] } : r)),
                                 }))} />
                             </td>
                             <td>{row.item?.uom || <span style={{ color: 'var(--faint)' }}>—</span>}</td>
-                            <td>
-                              <input className="inp rt" type="number" min="0" step="any" value={row.itemQty} inputMode="decimal"
-                                aria-label="Item qty per unit of the work order line"
-                                title="How many go into one unit of the work order line" onBlur={flush}
-                                onChange={(e) => patch(lid, (x) => ({
-                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, itemQty: e.target.value } : r)),
+                            <td className="c">
+                              <Stepper value={row.itemQty} label="Item qty per unit of the work order line" onBlur={flush}
+                                onChange={(v) => patch(lid, (x) => ({
+                                  ...x, items: x.items.map((r, n) => (n === j ? { ...r, itemQty: v } : r)),
                                 }))} />
                             </td>
-                            <td className="r mono calc">
+                            <td className="r mono calc" title={`Estimate ${childEst(row, ed) === '' ? '—' : childEst(row, ed)}`}>
                               {qtyRa(round3((Number(row.itemQty) || 0) * (Number(w.qty) || 0)), ra)}
-                            </td>
-                            <td>
-                              <input className="inp rt" type="number" min="0" step="any" value={childEst(row, ed)} inputMode="decimal"
-                                aria-label="Estimate for this item" placeholder={ra ? 'RA' : undefined}
-                                onBlur={flush}
-                                onChange={(e) => patch(lid, (x) => ({
-                                  ...x,
-                                  items: x.items.map((r, n) => (n === j
-                                    ? { ...r, est: e.target.value, estManual: true } : r)),
-                                }))} />
                             </td>
                             <td>
                               <MakePrefs options={row.item?.makeList || []} value={row.makes}
@@ -653,7 +623,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                               <button className="btn sm ghost" aria-label="Remove this item" title="Remove this item"
                                 onClick={() => patch(lid, (x) => ({
                                   ...x,
-                                  items: x.items.length > 1 ? x.items.filter((_, n) => n !== j) : [blank()],
+                                  items: x.items.filter((_, n) => n !== j),
                                 }))}><Icon name="x" size={14} /></button>
                             </td>
                           </tr>
@@ -663,9 +633,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
                           <td colSpan={2} />
                           <td colSpan={7} className="bq-addrow">
                             <button type="button" className="bq-add" onClick={() => patch(lid, (x) => ({
-                              ...x, items: [...x.items, blank()],
+                              ...x, items: [...x.items, { ...blank(), fresh: true }],
                             }))}>
-                              <Icon name="plus" size={14} />{`Add an item to line ${w.sno}`}
+                              <Icon name="plus" size={14} />Add an item: type its code or name
                             </button>{' '}
                           </td>
                         </tr>
@@ -680,8 +650,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
             {editable ? (canWrite('/items')
               ? <button type="button" className="bq-link" onClick={() => setAddItem(data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]) || data.woLines[0])}><Icon name="plus" size={14} />New item in the master</button>
               : <button type="button" className="bq-link" onClick={() => setAskStore(data.woLines[0])}><Icon name="plus" size={14} />Item not in the master? Ask Store</button>) : null}
-            {editable && pending.length ? <Btn kind="sec" icon="plus" onClick={addNext}>{`Add the next line · ${pending.length} left`}</Btn> : null}
             <span className="sp" />
+            {editable && data.ofLines - data.prepared > 0 ? <span className="bq-left">{`${plural(data.ofLines - data.prepared, 'line')} left to prepare`}</span> : null}
             <Btn kind="sec" onClick={close}>Close</Btn>
             {editable ? <Btn kind="pri" icon="send" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>{returned ? 'Send again' : 'Send for approval'}</Btn> : null}
           </footer>
@@ -753,6 +723,19 @@ export default BoqList;
  * 3 … Two or more and the PRN asks the site which; one is that make. None
  * picked ("Any make") and the PRN offers the item master's makes.
  */
+/** − 1 + : item qty, a step of one either way, typed when it is not a whole number. */
+export function Stepper({ value, onChange, onBlur, label }) {
+  const n = Number(value) || 0;
+  const step = (d) => onChange(String(Math.max(0, Math.round((n + d) * 1000) / 1000)));
+  return (
+    <span className="bq-step">
+      <button type="button" aria-label="One less" disabled={n <= 0} onClick={() => step(-1)}>−</button>
+      <input inputMode="decimal" value={value} aria-label={label} onBlur={onBlur} onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, ''))} />
+      <button type="button" aria-label="One more" onClick={() => step(1)}>+</button>
+    </span>
+  );
+}
+
 export function MakePrefs({ options, value, onChange }) {
   const name = (id) => options.find((o) => o.id === Number(id))?.name || 'Make';
   const left = options.filter((o) => !value.includes(o.id));
@@ -782,7 +765,7 @@ export function MakeList({ makes }) {
 }
 
 /** The master's add form, opened from the BOQ sheet. */
-function AddToMaster({ onClose, onSaved }) {
+export function AddToMaster({ onClose, onSaved }) {
   const { data: cats } = useApi('/masters/categories');
   if (!cats) return <Modal title="Add an item to the master" onClose={onClose}><Loading what="the categories" /></Modal>;
   return <NewItem categories={cats} onClose={onClose} onSaved={onSaved} />;

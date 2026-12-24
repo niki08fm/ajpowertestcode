@@ -7,6 +7,7 @@ import { Btn, Card, Banner, Field, Inp, Sel } from '../../components/proto';
 import { ClientModal } from './Clients';
 import { Icon } from '../../components/icons';
 import { downloadWoTemplate } from './woTemplate';
+import { personName } from '../../components/ListCard';
 
 /**
  * Creating a site is two steps because that is how it happens: agree
@@ -51,7 +52,7 @@ function NewSite() {
   const existingId = Number(params.get('site')) || null;
   const { data: existing, loading: loadingExisting } = useApi(existingId ? `/sites/${existingId}` : null, [existingId]);
 
-  const [pickedBranch, setPickedBranch] = useState(viewing ? String(viewing) : '');
+  const [pickedBranch, setPickedBranch] = useState(viewing ? String(viewing) : (branches?.length ? String(branches[0].id) : ''));
   const branchId = existing ? existing.branch.id : (pickedBranch ? Number(pickedBranch) : null);
   const nav = useNavigate();
   const toast = useToast();
@@ -294,8 +295,6 @@ function NewSite() {
                 <Field label="Target completion" hint={endBad ? 'Completion cannot be before the start date' : ''}>
                   <Inp type="date" value={p.targetCompletion} onChange={(v) => setP((x) => ({ ...x, targetCompletion: v }))} />
                 </Field>
-                <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} placeholder="their number" /></Field>
-                <Field label="Billing address"><Inp value={p.billingAddress} onChange={(v) => setP((x) => ({ ...x, billingAddress: v }))} /></Field>
                 <div className="full ns-sub">Site team</div>
                 <Field label="General manager">
                   <Sel blank="Pick the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms)} />
@@ -309,8 +308,6 @@ function NewSite() {
                 <Field label="Site store keeper">
                   <Sel blank="Pick the keeper" value={p.keeperUserId} onChange={(v) => setP((x) => ({ ...x, keeperUserId: v }))} options={opts(keepers)} />
                 </Field>
-                <div className="full"><span className="fl-l">Also on the site</span>
-                  <TeamPick people={siteUsers} value={p.team} onChange={(t) => setP((x) => ({ ...x, team: t }))} /></div>
               </div>
             </section>
             <aside className="sh2-panel ns-aside">
@@ -319,12 +316,12 @@ function NewSite() {
                 <div><b>{p.name.trim() || 'Site name'}</b><small>{`${(clients || []).find((c) => String(c.id) === p.clientId)?.name || 'Client'} · ${(branches || []).find((b) => String(b.id) === String(pickedBranch))?.name || 'Branch'}`}</small></div></div>
               <div className="rv-grid">
                 <div><small>Dates</small><b>{p.startDate ? `${D(p.startDate)}${p.targetCompletion ? ` to ${D(p.targetCompletion, true)}` : ''}` : '—'}</b></div>
-                <div><small>GM</small><b>{gms.find((u) => String(u.id) === p.gmUserId)?.name || '—'}</b></div>
+                <div><small>GM</small><b>{personName(gms.find((u) => String(u.id) === p.gmUserId)) || '—'}</b></div>
                 <div><small>Work order</small><b>{p.clientWoNo || 'none yet'}</b></div>
-                <div><small>Engineer</small><b>{siteUsers.find((u) => String(u.id) === p.headUserId)?.name || '—'}</b></div>
+                <div><small>Value</small><b>—</b></div>
               </div>
               <small className="ns-cap">Ready to create</small>
-              <ul className="ns-check">{[['Site name', p.name.trim().length >= 3 && !dup], ['Client', !!p.clientId], ['General manager', !!p.gmUserId], ['Project engineer', !!p.headUserId], ['Site store keeper', !!p.keeperUserId]].map(([l, ok]) => (
+              <ul className="ns-check">{[['Site name', p.name.trim().length >= 3 && !dup], ['Client', !!p.clientId], ['General manager', !!p.gmUserId], ['Project engineer', !!p.headUserId], ['Work order lines', false]].map(([l, ok]) => (
                 <li key={l} className={ok ? 'ok' : ''}><span>{ok ? <Icon name="check" size={12} /> : null}</span>{l}</li>))}</ul>
             </aside>
           </div>
@@ -348,77 +345,75 @@ function NewSite() {
   const inr = (n) => `₹${(Math.round((Number(n) || 0) * 100) / 100).toLocaleString('en-IN')}`;
   return (
     <>
-      <PageHead back={{ to: `/sites/${existing.id}`, label: existing.name }} title="Enter the work order" />
+      <PageHead back={{ to: `/sites/${existing.id}`, label: existing.name }} title="Load the work order" sub={existing.client?.name || ''} />
       <div className="page-body">
         <StepHead at={2} />
         {offerBanner}
         {draft.savedAt && filled ? <Banner tone="info">{`Carrying on from the draft kept on ${dmy(draft.savedAt)} — ${plural(filled, 'line')}.`}</Banner> : null}
-        <Banner tone="warn">Check every line before you save. The work order is the client’s legal agreement: it can be corrected until the BOQ goes for approval, and after that only through an amendment. Not finished? It is kept as a draft — come back to it.</Banner>
-        <div className="form" style={{ maxWidth: '420px' }}>
-          <Field label="Client work order no."><Inp value={p.clientWoNo} onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} /></Field>
-        </div>
-        <Card title="Work order lines" flush
-          sub={filled ? `${plural(filled, 'line')} · ${money(totals.supply + totals.inst)} · type RA in the quantity, or in Excel, for a rate-only line`
-            : 'Type the lines, or download the Excel template, fill it and upload it. Once saved the work order is locked.'}
-          act={(
-            <div className="gap">
-              <Btn kind="sm" icon="down" onClick={downloadWoTemplate}>Download Excel template</Btn>
-              <Btn kind="sm" icon="up" onClick={() => fileRef.current?.click()}>Upload filled Excel</Btn>
+        <div className="ns-grid wide">
+          <section className="sh2-panel ns-wo">
+            <header>
+              <div><h3>Work order</h3><small>The lines the client signed. Type them, or upload the filled sheet. They can be corrected until the BOQ goes for approval.</small></div>
+              <Btn kind="sec" icon="down" onClick={downloadWoTemplate}>Blank sheet</Btn>
+            </header>
+            <div className="ns-wo-top">
+              <Field label="Client work order no."><Inp value={p.clientWoNo} placeholder="As printed on the client’s order" onChange={(v) => setP((x) => ({ ...x, clientWoNo: v }))} /></Field>
+              <button type="button" className="ns-drop" onClick={() => fileRef.current?.click()}>
+                <Icon name="up" size={18} /><span><b>Upload the filled work order</b><small>Excel sheet from the blank template; the lines fill in below</small></span>
+              </button>
               <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" style={{ display: 'none' }} aria-label="Upload the filled work order"
                 onChange={(e) => { readFile(e.target.files?.[0]); e.target.value = ''; }} />
-              <Btn kind="sm" icon="plus" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add a line</Btn>
             </div>
-          )}>
-          <div className="tw">
-            <table className="bq" style={{ minWidth: '1060px', tableLayout: 'fixed' }}>
-              <thead><tr>
-                <th style={{ width: '58px' }}>Sl no</th><th>Description</th><th style={{ width: '92px' }}>Unit</th>
-                <th className="r" style={{ width: '92px' }}>Qty</th>
-                <th className="r" style={{ width: '100px', whiteSpace: 'normal' }}>Supply rate</th>
-                <th className="r" style={{ width: '112px', whiteSpace: 'normal' }}>Supply amount</th>
-                <th className="r" style={{ width: '100px', whiteSpace: 'normal' }}>Installation rate</th>
-                <th className="r" style={{ width: '120px', whiteSpace: 'normal' }}>Installation amount</th>
-                <th className="r" style={{ width: '116px', whiteSpace: 'normal' }}>Line total</th>
-                <th style={{ width: '44px' }} />
-              </tr></thead>
-              <tbody>
-                {lines.length ? lines.map((l, i) => {
-                  const ra = isRa(l); const q = Number(l.qty) || 0;
-                  const sa = q * (Number(l.supplyRate) || 0); const ia = q * (Number(l.instRate) || 0);
-                  return (
-                    <tr key={i}>
-                      <td className="sn"><b>{i + 1}</b></td>
-                      <td><input className="inp" value={l.description} aria-label={`Description, line ${i + 1}`} onChange={(e) => upd(i, 'description', e.target.value)} /></td>
-                      <td><select className="inp" value={l.uom} aria-label={`Unit, line ${i + 1}`} onChange={(e) => upd(i, 'uom', e.target.value)}>
-                        {units(l.uom).map((u) => <option key={u} value={u}>{u}</option>)}
-                      </select></td>
-                      <td><input className="inp num" value={l.qty} placeholder="RA" inputMode="decimal" aria-label={`Quantity, line ${i + 1}`}
-                        onChange={(e) => upd(i, 'qty', e.target.value)} onBlur={(e) => isRaText(e.target.value) && upd(i, 'qty', 'RA')} /></td>
-                      <td><input className="inp num" value={l.supplyRate} inputMode="decimal" aria-label={`Supply rate, line ${i + 1}`} onChange={(e) => upd(i, 'supplyRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
-                      <td className="r mono calc">{ra ? 'RA' : inr(sa)}</td>
-                      <td><input className="inp num" value={l.instRate} inputMode="decimal" aria-label={`Installation rate, line ${i + 1}`} onChange={(e) => upd(i, 'instRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
-                      <td className="r mono calc">{ra ? 'RA' : inr(ia)}</td>
-                      <td className="r mono"><b>{ra ? 'RA' : inr(sa + ia)}</b></td>
-                      <td><button type="button" className="btn sm ghost" aria-label={`Remove line ${i + 1}`} title="Remove line"
-                        onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}><Icon name="x" size={14} /></button></td>
-                    </tr>
-                  );
-                }).concat([
-                  <tr key="tot" className="tot-row"><td /><td><b>Total</b><small>{`${plural(lines.length, 'line')} · RA lines carry no amount`}</small></td><td /><td /><td />
-                    <td className="r mono"><b>{inr(totals.supply)}</b></td><td /><td className="r mono"><b>{inr(totals.inst)}</b></td>
-                    <td className="r mono"><b>{inr(totals.supply + totals.inst)}</b></td><td /></tr>,
-                ]) : <tr><td colSpan="10" className="t-empty">No lines yet. Download the template, fill it in Excel and upload it — or add lines here.</td></tr>}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+            <div className="ns-wol">
+              <table className="lt">
+                <colgroup><col style={{ width: 36 }} /><col /><col style={{ width: 92 }} /><col style={{ width: 74 }} /><col style={{ width: 100 }} /><col style={{ width: 100 }} /><col style={{ width: 92 }} /><col style={{ width: 38 }} /></colgroup>
+                <thead><tr><th style={{ width: 40 }}>Sl</th><th>Description</th><th style={{ width: 86 }}>Unit</th><th className="r" style={{ width: 78 }}>Qty</th>
+                  <th className="r" style={{ width: 104 }}>Supply rate</th><th className="r" style={{ width: 104 }}>Install rate</th><th className="r" style={{ width: 96 }}>Value</th><th style={{ width: 40 }} /></tr></thead>
+                <tbody>
+                  {lines.map((l, i) => {
+                    const ra = isRa(l); const q = Number(l.qty) || 0;
+                    const v = q * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0));
+                    return (
+                      <tr key={i}>
+                        <td className="muted">{i + 1}</td>
+                        <td><input className="inp sm" value={l.description} placeholder="What the client asked for" aria-label={`Description, line ${i + 1}`} onChange={(e) => upd(i, 'description', e.target.value)} /></td>
+                        <td><select className="inp sm" value={l.uom} aria-label={`Unit, line ${i + 1}`} onChange={(e) => upd(i, 'uom', e.target.value)}>
+                          {units(l.uom).map((u) => <option key={u} value={u}>{u}</option>)}</select></td>
+                        <td><input className="inp sm r" value={l.qty} placeholder="RA" inputMode="decimal" aria-label={`Quantity, line ${i + 1}`}
+                          onChange={(e) => upd(i, 'qty', e.target.value)} onBlur={(e) => isRaText(e.target.value) && upd(i, 'qty', 'RA')} /></td>
+                        <td><input className="inp sm r" value={l.supplyRate} inputMode="decimal" aria-label={`Supply rate, line ${i + 1}`} onChange={(e) => upd(i, 'supplyRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
+                        <td><input className="inp sm r" value={l.instRate} inputMode="decimal" aria-label={`Installation rate, line ${i + 1}`} onChange={(e) => upd(i, 'instRate', e.target.value.replace(/[^\d.]/g, ''))} /></td>
+                        <td className="r">{ra ? 'RA' : v ? inr(v) : '—'}</td>
+                        <td>{lines.length > 1 ? <button type="button" className="dv-ib" aria-label={`Remove line ${i + 1}`} onClick={() => setLines((ls) => ls.filter((_, n) => n !== i))}><Icon name="x" size={15} /></button> : null}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="ns-wolf"><Btn kind="sec" icon="plus" onClick={() => setLines((l) => [...l, blankLine(defaultUom)])}>Add a line</Btn><span className="sp" /><b>{`Total ${inr(totals.supply + totals.inst)}`}</b></div>
+          </section>
+          <aside className="sh2-panel ns-aside">
+            <small className="ns-cap">The new site</small>
+            <div className="ns-id"><span className="stc-i"><Icon name="building" size={18} /></span>
+              <div><b>{existing.name}</b><small>{`${existing.client?.name || 'Client'} · ${existing.branch?.name || ''}`}</small></div></div>
+            <div className="rv-grid">
+              <div><small>Dates</small><b>{existing.startDate ? `${D(existing.startDate)}${existing.targetCompletion ? ` to ${D(existing.targetCompletion, true)}` : ''}` : '—'}</b></div>
+              <div><small>GM</small><b>{personName(existing.gm) || '—'}</b></div>
+              <div><small>Work order</small><b>{p.clientWoNo || 'none yet'}</b></div>
+              <div><small>Value</small><b>{totals.supply + totals.inst ? `₹${Math.round(totals.supply + totals.inst).toLocaleString('en-IN')}` : '—'}</b></div>
+            </div>
+            <small className="ns-cap">Ready to create</small>
+            <ul className="ns-check">{[['Site name', true], ['Client', !!existing.client], ['General manager', !!existing.gm], ['Project engineer', !!existing.head], ['Work order lines', filled > 0]].map(([l, ok]) => (
+              <li key={l} className={ok ? 'ok' : ''}><span>{ok ? <Icon name="check" size={12} /> : null}</span>{l}</li>))}</ul>
+          </aside>
+        </div>
       </div>
       <div className="ns-foot">
         <span className="ns-saved" role="status" aria-live="polite" style={{ color: draft.state === 'error' ? 'var(--st-stop)' : undefined }}>{savedNote ? <><Icon name="check" size={14} />{savedNote}</> : null}</span>
         <span className="sp" />
-        <Btn kind="sec" onClick={() => nav(`/sites/${existing.id}`)}>Cancel</Btn>
         <Btn kind="sec" onClick={() => { toast('Kept as a draft. Finish it from the site page.', 'ok'); nav(`/sites/${existing.id}`); }}>Keep as draft</Btn>
-        <Btn kind="pri" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save and lock the work order'}</Btn>
+        <Btn kind="pri" disabled={busy} onClick={submit}>{busy ? 'Saving…' : 'Save work order'}</Btn>
       </div>
       {imported ? (
         <Modal title="Replace or add to the lines here?" sub={imported.sheet} onClose={() => setImported(null)}

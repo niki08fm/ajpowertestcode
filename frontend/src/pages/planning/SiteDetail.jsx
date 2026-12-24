@@ -9,7 +9,8 @@ import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { BoqSheet } from './BoqList';
 import { personName } from '../../components/ListCard';
-import { BoqHistory, AmendSheet } from './BoqAmend';
+import { BoqHistory } from './BoqAmend';
+import { AmendBoqPage, AmendDialog } from './WoAmend';
 import { prepareBoq } from './board';
 import { DocMenu } from '../store/common';
 import { woDocsFor, seesContract } from '../../lib/planDocs';
@@ -49,10 +50,17 @@ export default function SiteDetail() {
   const [tab, setTab] = useState('overview');
   const [qs, setQs] = useSearchParams();
   const boqPage = qs.get('boq') === '1';
-  const setBoqPage = (on) => { const n = new URLSearchParams(qs); if (on) n.set('boq', '1'); else n.delete('boq'); setQs(n); window.scrollTo(0, 0); };
-  useEffect(() => { if (qs.get('amend') === '1') { const n = new URLSearchParams(qs); n.delete('amend'); setQs(n, { replace: true }); setSheet('amendSheet'); } }, [qs]);
+  const amendBoq = qs.get('amendboq') === '1';
+  const [amending, setAmending] = useState(false);
+  const [amView, setAmView] = useState(null);
+  const boqIdNow = ov.data?.boq?.id;
+  const ams = useApi(boqIdNow ? `/boq/${boqIdNow}/amendments` : null, [boqIdNow]);
+  const setBoqPage = (on) => { const n = new URLSearchParams(qs); if (on) n.set('boq', '1'); else n.delete('boq'); n.delete('amendboq'); setQs(n); window.scrollTo(0, 0); };
+  const startAmend = () => { const n = new URLSearchParams(qs); n.delete('boq'); n.delete('amendboq'); setQs(n); setTab('wo'); setAmending(true); window.scrollTo(0, 0); };
+  const toItems = () => { const n = new URLSearchParams(qs); n.set('amendboq', '1'); n.delete('boq'); setQs(n); window.scrollTo(0, 0); };
+  useEffect(() => { if (qs.get('amend') === '1') { const n = new URLSearchParams(qs); n.delete('amend'); setQs(n, { replace: true }); setTab('wo'); setAmending(true); } }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
   const plan = user.department === 'Planning';
-  const refresh = () => { reload(); ov.reload(); wol.reload(); };
+  const refresh = () => { reload(); ov.reload(); wol.reload(); ams.reload?.(); };
 
   if (error || ov.error) return <div className="page-body"><ErrorNote error={error || ov.error} onRetry={refresh} /></div>;
   if (!site || !ov.data) return <div className="page-body"><Loading what="the site" /></div>;
@@ -118,7 +126,7 @@ export default function SiteDetail() {
 
   const more = [
     canTeam ? ['Change the team', () => setTeam(true)] : null,
-    plan && live ? ['Amend the BOQ', () => open('amendSheet')] : null,
+    plan && live ? ['Amend the work order', startAmend] : null,
     ...(wo ? woDocsFor(x.id, seesContract(user.department), toast).map(([l, f]) => [`Download ${l.replace(' · ', ' ')}`, f]) : []),
   ].filter(Boolean);
 
@@ -130,12 +138,15 @@ export default function SiteDetail() {
   ];
   const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History', (o.counts.prns || 0) + (o.counts.amendments || 0) + (o.counts.boqChanges || 0) || null]];
 
+  if (amendBoq && b) {
+    return <AmendBoqPage boqId={b.id} onBack={() => { setAmending(true); setTab('wo'); const n = new URLSearchParams(qs); n.delete('amendboq'); setQs(n); }}
+      onSent={() => { setAmending(false); setTab('wo'); const n = new URLSearchParams(qs); n.delete('amendboq'); setQs(n); refresh(); }} />;
+  }
   if (boqPage && b) {
     return (
       <>
         <BoqSheet page backLabel={x.name} gmName={personName(x.gm)} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
-          onHistory={() => setSheet('boqlog')} onAmend={() => setSheet('amendSheet')} />
-        {sheet === 'amendSheet' && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
+          onHistory={() => setSheet('boqlog')} onAmend={startAmend} />
         {sheet === 'boqlog' && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
       </>
     );
@@ -149,7 +160,7 @@ export default function SiteDetail() {
           {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
           {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
           {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : n - ready > 0 ? 'Finish the BOQ' : 'Send for approval'}</Btn> : null}
-          {plan && o.stage === 'AMEND' ? <Btn kind="pri" onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
+          {plan && o.stage === 'AMEND' && !amending ? <Btn kind="pri" onClick={startAmend}>Amend work order</Btn> : null}
           {more.length ? <span className="ib-more"><DocMenu kind="" label="" icon="dots" items={more} /></span> : null}
         </>} />
       <div className="page-body">
@@ -163,13 +174,14 @@ export default function SiteDetail() {
 
         {tab === 'wo' && wo && (
           <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && (!b || ['DRAFT', 'RETURNED'].includes(o.stage))}
-            onAmend={() => open('amendSheet')} onEdit={() => open('wo')} onAmendments={() => open('amend')}
+            onAmend={startAmend} onEdit={() => open('wo')} amending={amending} boqId={b?.id} amendments={ams.data || []}
+            onAmendStop={() => setAmending(false)} onItems={toItems} onSent={() => { setAmending(false); refresh(); }} onAmView={(aid, k) => setAmView({ id: aid, n: k })}
             docs={<DocMenu kind="sec" label="PDF" icon="download" items={woDocsFor(x.id, seesContract(user.department), toast)} />} />
         )}
 
         {tab === 'details' && <TeamTab site={x} o={o} board={board} canTeam={canTeam} canEdit={plan} onTeam={() => setTeam(true)} onSaved={refresh} />}
 
-        {tab === 'history' && <HistoryTab site={x} counts={o.counts} onOpen={open} />}
+        {tab === 'history' && <HistoryTab site={x} counts={o.counts} onOpen={open} amendments={ams.data || []} onAmView={(aid, k) => setAmView({ id: aid, n: k })} />}
       </div>
 
       {sheet === 'wo' && (
@@ -178,7 +190,7 @@ export default function SiteDetail() {
           <WorkOrderLines siteId={x.id} onChanged={refresh} />
         </Modal>
       )}
-      {sheet === 'amendSheet' && b && <AmendSheet boqId={b.id} onClose={() => setSheet(null)} onDone={refresh} />}
+      {amView ? <AmendDialog amId={amView.id} n={amView.n} woNo={wo?.clientWoNo || wo?.docNo} siteName={x.name} money={o.seesMoney} onClose={() => setAmView(null)} onOpenBoq={b ? () => { setAmView(null); open('boq'); } : null} /> : null}
       {sheet === 'boqlog' && b && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
       {sheet === 'boqlog' && !b && (
         <Modal title={`BOQ change log · ${x.name}`} onClose={() => setSheet(null)}><Empty title="No BOQ yet">The log starts when the BOQ is prepared.</Empty></Modal>

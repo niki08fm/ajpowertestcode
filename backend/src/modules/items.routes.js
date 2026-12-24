@@ -107,6 +107,15 @@ router.get('/search',
   })
 );
 
+/** The sites whose BOQ carries this item, for the item's own card. */
+router.get('/:id/usage', wrap(async (req, res) => {
+  const rows = await many(
+    `SELECT DISTINCT s.id, s.name, b.doc_no AS boq_no
+       FROM boq_lines bl JOIN boqs b ON b.id = bl.boq_id JOIN sites s ON s.id = b.site_id
+      WHERE bl.item_id = ? ORDER BY s.name`, [req.params.id]);
+  res.json(rows.map((r) => ({ siteId: r.id, siteName: r.name, boqNo: r.boq_no })));
+}));
+
 router.get('/:id', wrap(async (req, res) => {
   const r = await one(`${SELECT_ITEM} WHERE i.id = ? GROUP BY i.id`, [req.params.id]);
   if (!r) throw notFound('No such item');

@@ -7,6 +7,7 @@ import { Btn, Field, Inp } from '../../components/proto';
 import { Icon } from '../../components/icons';
 import { M, D, days, todayIso } from '../../lib/fmt';
 import { CH } from '../../components/Charts';
+import { WoAmendEdit } from './WoAmend';
 
 /* The site page's Work order, Team and History tabs (Planning prototype, 25 Dec 2026). */
 
@@ -14,11 +15,18 @@ const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const num = (n) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
 
 /** The work order: number and date, a summary strip, every line in a table that scrolls inside the card. */
-export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, onAmendments, docs }) {
+export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, docs, amending, boqId, amendments = [], onAmendStop, onItems, onSent, onAmView }) {
   const wo = site.workOrder;
   if (!w) return <section className="sh2-panel"><Loading what="the work order" /></section>;
+  const ams = [...amendments].sort((a, b) => a.id - b.id);
+  const waiting = ams.find((a) => a.status === 'SUBMITTED');
+  const nextNo = ams.filter((a) => a.status !== 'RETURNED').length + 1;
+  if (amending && boqId && !waiting) {
+    return <WoAmendEdit boqId={boqId} woNo={w.clientWoNo || wo?.docNo} nextNo={nextNo} onCancel={onAmendStop} onItems={onItems} onSent={onSent} />;
+  }
   const lines = w.lines || [];
-  const sup = Number(w.supplyValue) || 0; const ins = Number(w.instValue) || 0; const tot = sup + ins || Number(w.value) || 0;
+  const eq = (l) => Number(l.qty) + (Number(l.amended) || 0);
+  const sup = lines.reduce((a, l) => a + eq(l) * Number(l.supply_rate || 0), 0); const ins = lines.reduce((a, l) => a + eq(l) * Number(l.inst_rate || 0), 0); const tot = sup + ins || Number(w.value) || 0;
   return (
     <section className="sh2-panel wo-card">
       <header>
@@ -26,7 +34,8 @@ export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, onAm
         <span className="wo-acts">
           {docs}
           {canEdit ? <Btn kind="sec" icon="edit" onClick={onEdit}>Edit lines</Btn> : null}
-          {canAmend ? <Btn kind="pri" icon="edit" onClick={onAmend}>Amend work order</Btn> : null}
+          {canAmend && waiting ? <Btn kind="sec" icon="clock" onClick={() => onAmView(waiting.id, ams.indexOf(waiting) + 1)}>{`Amendment ${ams.indexOf(waiting) + 1} with approval`}</Btn> : null}
+          {canAmend && !waiting ? <Btn kind="pri" icon="edit" onClick={onAmend}>{ams.some((a) => a.status === 'RETURNED') ? 'Change the amendment' : 'Amend work order'}</Btn> : null}
         </span>
       </header>
       <div className="wo-sum">
@@ -39,16 +48,17 @@ export function WoTab({ site, w, money, canAmend, canEdit, onAmend, onEdit, onAm
           </div>) : <div className="wo-split" />}
         <div className="wo-ver"><small>Versions</small>
           <div><span className="wo-chip">{`Original · ${w.woDate ? D(w.woDate) : ''}`}</span>
-            {lines.some((l) => Number(l.amended)) ? <button type="button" className="wo-chip go" onClick={onAmendments}>Amendments</button> : null}</div>
+            {ams.map((a, i) => <button key={a.id} type="button" className={`wo-chip go${a.status === 'APPROVED' ? '' : ' wait'}`} onClick={() => onAmView(a.id, i + 1)}>{`Amendment ${i + 1} · ${D(a.at)}`}</button>)}</div>
         </div>
       </div>
       <div className="wo-sc">
         <table className="lt">
           <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th>{money ? <><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th></> : null}</tr></thead>
           <tbody>{lines.map((l) => (
-            <tr key={l.id}><td>{l.sno}</td><td>{l.description}{Number(l.amended) ? <span className="tag info" style={{ marginLeft: 8 }}>amended</span> : null}</td><td>{l.uom}</td>
-              <td className="r">{num(l.qty)}</td>
-              {money ? <><td className="r">{inr(l.supply_rate)}</td><td className="r">{inr(l.inst_rate)}</td><td className="r"><b>{inr(l.line_total)}</b></td></> : null}</tr>))}</tbody>
+            <tr key={l.id} className={l.amendment_id || Number(l.amended) ? 'amd' : ''}><td>{l.sno}</td>
+              <td>{l.description}{l.amendment_id ? <span className="am-sub">Added in an amendment</span> : Number(l.amended) ? <span className="am-sub">{`Amended: qty ${num(l.qty)} to ${num(eq(l))}`}</span> : null}</td><td>{l.uom}</td>
+              <td className="r">{Number(eq(l)) ? num(eq(l)) : 'RA'}</td>
+              {money ? <><td className="r">{inr(l.supply_rate)}</td><td className="r">{inr(l.inst_rate)}</td><td className="r"><b>{inr(eq(l) * (Number(l.supply_rate || 0) + Number(l.inst_rate || 0)))}</b></td></> : null}</tr>))}</tbody>
           {money ? <tfoot><tr><td /><td><b>Total</b></td><td /><td /><td className="r"><b>{inr(sup)}</b></td><td className="r"><b>{inr(ins)}</b></td><td className="r"><b>{inr(tot)}</b></td></tr></tfoot> : null}
         </table>
       </div>
@@ -136,9 +146,26 @@ function EditSite({ site, onClose, onSaved }) {
 const ICON = { BOQ: ['check', 'gr'], PRN: ['clipboard', 'bl'], Delivery: ['truck', 'gr'], Site: ['edit', ''], Expense: ['wallet', ''], Transfer: ['refresh', 'bl'], Billing: ['receipt', 'tl'] };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Everything that happened on the site, newest first, grouped by month; the registers one click away. */
-export function HistoryTab({ site, counts, onOpen }) {
+const SAY = {
+  PRN: { SUBMITTED: 'PRN sent', GM_APPROVED: 'PRN signed by the GM', PM_APPROVED: 'PRN signed by the project manager', APPROVED: 'PRN approved',
+    RETURNED: 'PRN sent back', REJECTED: 'PRN rejected', CANCELLED: 'PRN cancelled', CLOSED: 'PRN closed' },
+};
+/** A log line in plain words: no CODE_WORDS, no e-mail addresses. */
+function sayOf(l) {
+  const raw = String(l.what || '');
+  const known = SAY[l.area]?.[raw.toUpperCase().replace(/\s+/g, '_')];
+  let t = known || (raw === raw.toUpperCase() ? raw.toLowerCase().replace(/_/g, ' ') : raw);
+  t = t.charAt(0).toUpperCase() + t.slice(1);
+  if (l.area === 'PRN' && !/prn/i.test(t)) t = `PRN ${t.toLowerCase()}`;
+  return t;
+}
+const dYY = (d) => { const x = new Date(d); return `${x.getDate()} ${MON[x.getMonth()]} ${String(x.getFullYear()).slice(2)}`; };
+
+/** Everything that happened on the site, newest first, grouped by month, in a list that scrolls inside the card. */
+export function HistoryTab({ site, counts, onOpen, amendments = [], onAmView }) {
   const r = useApi(`/sites/${site.id}/log`, [site.id]);
+  const ams = [...amendments].sort((a, b) => a.id - b.id);
+  const amOf = (l) => { const no = String(l.note || '').split(' · ')[0]; const k = ams.findIndex((a) => a.docNo === no); return k >= 0 ? [ams[k], k + 1] : null; };
   const groups = [];
   (r.data || []).forEach((l) => {
     const d = new Date(l.at); const k = `${MON[d.getMonth()]} ${d.getFullYear()}`;
@@ -147,12 +174,10 @@ export function HistoryTab({ site, counts, onOpen }) {
   });
   const bad = (l) => /sent back|returned|past the estimate|rejected|amendment due/i.test(`${l.what} ${l.note || ''}`);
   return (
-    <section className="sh2-panel">
-      <header><div><h3>History</h3></div>
+    <section className="sh2-panel hs-card">
+      <header><div><h3>History</h3><small>{r.data ? `${plural(r.data.length, 'entry', 'entries')} on this site` : ''}</small></div>
         <span className="wo-acts">
-          <Btn kind="sec" icon="clipboard" onClick={() => onOpen('prn')}>{`PRNs ${counts.prns ? `(${counts.prns})` : ''}`}</Btn>
-          <Btn kind="sec" icon="list" onClick={() => onOpen('amend')}>{`Amendments ${counts.amendments ? `(${counts.amendments})` : ''}`}</Btn>
-          <Btn kind="sec" icon="history" onClick={() => onOpen('boqlog')}>BOQ change log</Btn>
+          {counts.prns ? <Btn kind="sec" icon="clipboard" onClick={() => onOpen('prn')}>{`PRNs (${counts.prns})`}</Btn> : null}
         </span>
       </header>
       {r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the history" /> : !r.data.length ? <p className="muted">Nothing has happened on this site yet.</p> : (
@@ -160,12 +185,15 @@ export function HistoryTab({ site, counts, onOpen }) {
           <div key={g.k}><div className="hs-m">{g.k}</div>
             {g.rows.map((l) => {
               const [ic, tone] = bad(l) ? ['alert', 'rd'] : ICON[l.area] || ['edit', ''];
-              const amend = l.area === 'BOQ' && /amend/i.test(l.what);
+              const am = l.area === 'BOQ' && /amend/i.test(l.what) ? amOf(l) : null;
+              const note = am ? (am[0].reason || '') : String(l.note || '').replace(/[\w.+-]+@[\w.-]+/g, (e) => personName(e));
               return (
-                <button key={l.id} type="button" className={`hs-r${amend ? ' go' : ''}`} disabled={!amend} onClick={() => amend && onOpen('amend')}>
+                <button key={l.id} type="button" className={`hs-r${am ? ' go' : ''}`} disabled={!am} onClick={() => am && onAmView(am[0].id, am[1])}>
                   <span className={`hs-i ${tone}`}><Icon name={ic} size={15} /></span>
-                  <span className="hs-t"><b>{`${l.what}${l.doc ? ` · ${l.doc}` : ''}`}</b><small>{[l.by || 'System', l.note].filter(Boolean).join(' · ')}</small></span>
-                  <span className="hs-d">{D(l.at)}</span>
+                  <span className="hs-t"><b>{am ? `Work order amendment ${am[1]} ${sayOf(l).toLowerCase().replace(/^amendment /, '').replace(/^amended$/, 'approved, in the BOQ')}` : `${sayOf(l)}${l.doc ? ` · ${l.doc}` : ''}`}</b>
+                    <small>{[personName(l.by) || 'System', note].filter(Boolean).join(' · ')}</small></span>
+                  <span className="hs-d">{dYY(l.at)}</span>
+                  {am ? <Icon name="chevronRight" size={15} /> : null}
                 </button>
               );
             })}

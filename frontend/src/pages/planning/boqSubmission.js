@@ -1,6 +1,8 @@
 /** Compare typed preparation with the saved sheet before submitting. */
 export function lineNeedsSaving(line, edit) {
   if (!edit) return false;
+  // a line not started yet has nothing to save, whatever its estimate box shows
+  if (!line.items.length && !edit.items.some((r) => r.item)) return false;
   if (Number(edit.estQty || 0) !== Number(line.est_qty || 0)) return true;
   const rows = edit.items;
   if (rows.length !== line.items.length) return true;
