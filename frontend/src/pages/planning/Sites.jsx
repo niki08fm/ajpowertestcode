@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { Card, Loading } from '../../components/ui';
-import DataTable from '../../components/DataTable';
+import { Loading } from '../../components/ui';
+import { useListFilter, ListCard, HeadSearch } from '../../components/ListCard';
 import { dmy, canWrite } from '../../api';
 import { Icon } from '../../components/icons';
 import { describe } from './board';
@@ -30,57 +30,53 @@ export default function Sites() {
   const nav = useNavigate();
   const [params] = useSearchParams();
   const client = params.get('client');
-  // a Home tile opens this list already cut to its stage (?stage=RETURNED)
-  const [filter, setFilter] = useState(() => params.get('stage') || 'all');
-
-  const all = (board.loaded ? board.sites : [])
+  // a Home card opens this list already filtered to its stage (?stage=RETURNED)
+  const stage0 = params.get('stage');
+  const [q, setQ] = useState('');
+  const all = useMemo(() => (board.loaded ? board.sites : [])
     .filter((s) => !client || String(s.client?.id) === client)
-    .map((s) => ({ s, k: describe(s).k }));
-  const n = {}; all.forEach((r) => { n[r.k] = (n[r.k] || 0) + 1; });
-  const chips = [['all', 'All', all.length]].concat(ORDER.filter((k) => n[k]).map((k) => [k, STAGE[k][0], n[k]]));
-  const list = all.filter((r) => filter === 'all' || r.k === filter);
-
-  const rows = list.map(({ s, k }) => {
-    const lines = s.workOrder?.lineCount || 0;
-    const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
-    return {
-      _key: s.id,
-      n: s.name, c: `${s.client?.name || 'no client'} · ${s.branch?.name || ''}`,
-      st: STAGE[k] || [k, 'kind'],
-      prep: lines ? [Math.round((ready / lines) * 100), `${ready} of ${lines} lines`] : [0, 'no work order yet'],
-      gm: s.gm?.name || '—', pm: s.pm ? `PM ${s.pm.name}` : 'no PM',
-      eng: s.head?.name || 'no engineer', keep: s.keeper ? `keeper ${s.keeper.name}` : 'no keeper',
-      when: short(s.startDate), until: `to ${short(s.targetCompletion)}`, _s_when: s.startDate,
-      onClick: () => nav(`/sites/${s.id}`),
-    };
-  });
+    .map((s) => ({ s, k: describe(s).k })), [board.loaded, board.sites, client]);
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const { list, bar } = useListFilter(all, [
+    { id: 'stage', label: 'Stage', get: (r) => (STAGE[r.k] || [r.k])[0], opts: ORDER.map((k) => STAGE[k][0]) },
+    { id: 'br', label: 'Branch', get: (r) => r.s.branch?.name },
+    { id: 'gm', label: 'General manager', get: (r) => r.s.gm?.name },
+    { id: 'cl', label: 'Client', get: (r) => r.s.client?.name },
+  ], [
+    ['start', 'Newest start first', (a, b) => String(b.s.startDate || '').localeCompare(String(a.s.startDate || ''))],
+    ['name', 'Name A to Z', (a, b) => a.s.name.localeCompare(b.s.name)],
+    ['end', 'Target date, soonest first', (a, b) => String(a.s.targetCompletion || '9').localeCompare(String(b.s.targetCompletion || '9'))],
+    ['value', 'Biggest work order first', (a, b) => (Number(b.s.workOrder?.value) || 0) - (Number(a.s.workOrder?.value) || 0)],
+  ], words.length ? (r) => { const s = r.s; const h = `${s.name} ${s.code} ${s.client?.name || ''} ${s.gm?.name || ''} ${s.head?.name || ''} ${s.workOrder?.docNo || ''} ${s.workOrder?.clientWoNo || ''}`.toLowerCase(); return words.every((w) => h.includes(w)); } : null,
+  stage0 && STAGE[stage0] ? { stage: [STAGE[stage0][0]] } : null);
 
   return (
     <>
-      <PageHead back={{ to: '/', label: 'Home' }} title="Sites"
-        sub="Every project, with its client, its team and how far its BOQ has come"
-        actions={canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null} />
+      <PageHead title="Sites" sub={board.loaded ? `${all.length} site${all.length === 1 ? '' : 's'} · ${all.filter((r) => r.k !== 'LOCKED' && r.k !== 'AMEND').length} on the way to live` : ''}
+        actions={<>
+          <HeadSearch value={q} onChange={setQ} placeholder="Search site, client, GM or work order…" />
+          {canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null}
+        </>} />
       <div className="page-body">
-        <div className="chiprow" role="group" aria-label="Show sites by stage">
-          {chips.map(([k, label, c]) => (
-            <button key={k} type="button" className={`chip ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>
-              {label}<span className="n">{c}</span>
-            </button>
-          ))}
-          {client && <Link className="chip" to="/sites">One client only · show all</Link>}
-        </div>
+        {client ? <div><Link className="fb-link" to="/sites">One client only · show every site</Link></div> : null}
         {!board.loaded ? <Loading what="sites" /> : (
-          <Card className="flush">
-            <DataTable minw={900} rows={rows} empty={all.length ? 'No site in this stage.' : 'No sites yet. Create the first one with New site.'}
-              cols={[
-                { k: 'n', label: 'Site', sub: 'c' },
-                { k: 'st', label: 'Stage', kind: 'tag' },
-                { k: 'prep', label: 'BOQ lines ready', kind: 'bar' },
-                { k: 'gm', label: 'GM', sub: 'pm' },
-                { k: 'eng', label: 'Engineer', sub: 'keep' },
-                { k: 'when', label: 'Start', sub: 'until' },
-              ]} />
-          </Card>
+          <ListCard bar={bar} list={list} empty={all.length ? 'No site matches. Reset the filters or clear the search.' : 'No sites yet. Create the first one with New site.'}
+            head={[{ label: 'Site' }, { label: 'Stage' }, { label: 'BOQ lines ready' }, { label: 'GM' }, { label: 'Engineer' }, { label: 'Start' }]}
+            row={({ s, k }) => {
+              const lines = s.workOrder?.lineCount || 0;
+              const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
+              const st = STAGE[k] || [k, 'kind'];
+              return (
+                <tr key={s.id} className="go" tabIndex={0} onClick={() => nav(`/sites/${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/sites/${s.id}`)}>
+                  <td><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
+                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over` : st[0]}</span></td>
+                  <td>{lines ? <span className="lt-prog"><span className="bar"><i style={{ width: `${Math.round((ready / lines) * 100)}%` }} /></span>{`${ready} of ${lines}`}</span> : <span className="sub">no work order</span>}</td>
+                  <td>{s.gm?.name || '—'}<span className="sub">{s.pm ? `PM ${s.pm.name}` : 'no PM'}</span></td>
+                  <td>{s.head?.name || 'no engineer'}<span className="sub">{s.keeper ? `keeper ${s.keeper.name}` : 'no keeper'}</span></td>
+                  <td>{short(s.startDate)}<span className="sub">{`to ${short(s.targetCompletion)}`}</span></td>
+                </tr>
+              );
+            }} />
         )}
       </div>
     </>

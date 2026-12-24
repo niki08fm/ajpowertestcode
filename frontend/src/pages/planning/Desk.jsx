@@ -1,210 +1,136 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
-import { canWrite } from '../../api';
+import { canWrite, dmy } from '../../api';
 import { Loading, useToast } from '../../components/ui';
-import Desk, { CustomizeButton } from '../../components/Desk';
 import { Icon } from '../../components/icons';
-import { Tiles, Stats, MiniList, useRo } from '../../components/proto';
+import { useRo } from '../../components/proto';
+import { AreaChart, CH } from '../../components/Charts';
 import { M } from '../../lib/fmt';
-
-const ISSUE_KIND = { RETURNED: 'BOQ sent back', AMEND: 'Over the BOQ', NOWO: 'No work order', NOBOQ: 'No BOQ', DRAFT: 'BOQ not finished' };
-import {
-  STEPS, stateOf, position, describe, ACT, routeFor, prepareBoq, needsOf, deskOrder,
-} from './board';
+import { stateOf, describe, routeFor, prepareBoq, needsOf } from './board';
+import '../../storeDash.css';
 
 /**
- * Planning's Home (design/prototype) — what Planning must move today.
- *
- * Standard parts: every site not yet ready for PRNs as one track across
- * the five steps; what needs Planning's hands (sent back, overdue,
- * waiting); the BOQs that need an amendment. Customize adds Planning
- * numbers, pinned sites and the live movement on Planning's documents.
- * Ready sites are not on the track: there is nothing to do on them.
+ * Planning's Home (Planning prototype, 25 Dec 2026): a greeting with no line under it,
+ * four number cards with trend badges, BOQs started and approved week by week, and one
+ * tabbed list (needs you, with approval, live) that shows five rows until you ask for all.
  */
-
+const Card4 = ({ label, v, badge, up, line, sub, onClick }) => (
+  <button type="button" className="sh2-card" onClick={onClick}>
+    <span className="l">{label}</span>
+    <span className="v">{v}</span>
+    {badge != null ? <span className="bd"><Icon name={up ? 'trendUp' : 'trendDown'} size={13} />{badge}</span> : null}
+    <span className="f1">{line}<Icon name={up ? 'trendUp' : 'trendDown'} size={15} /></span>
+    <span className="f2">{sub}</span>
+  </button>
+);
+const short = (d) => (d ? dmy(d).replace(/ \d{4}$/, '') : '—');
+const weekOf = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x.getTime(); };
 
 export default function PlanningDesk() {
   const ro = useRo();
-  const { user, branchName, branchId, board } = useApp();
+  const { user, board } = useApp();
   const nav = useNavigate();
   const toast = useToast();
-  const [customizing, setCustomizing] = useState(false);
+  const [tab, setTab] = useState('needs');
+  const [range, setRange] = useState(12);
+  const [all, setAll] = useState(false);
 
   const byBoq = useMemo(() => new Map(board.boqs.map((b) => [b.id, b])), [board.boqs]);
   const rows = useMemo(() => board.sites.map((s) => {
     const boq = s.boq ? byBoq.get(s.boq.id) : null;
-    return { s, boq, k: stateOf(s, boq), pos: position(s, boq) };
+    return { s, boq, k: stateOf(s, boq) };
   }), [board.sites, byBoq]);
-
-  const act = async (r) => {
-    try {
-      if (r.k === 'NOBOQ') await prepareBoq(r.s, nav);
-      else nav(routeFor(r.s, r.k));
-    } catch (e) { toast(e.message, 'bad'); }
+  const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
+  const act = async (s, k) => {
+    try { if (k === 'NOBOQ') await prepareBoq(s, nav); else nav(routeFor(s, k)); }
+    catch (e) { toast(e.message, 'bad'); }
   };
 
-  const active = rows.filter((r) => r.k !== 'LOCKED').sort(deskOrder);
-  const amends = active.filter((r) => r.k === 'AMEND');
-  const shown = active.filter((r) => r.k !== 'AMEND');
-  const ready = rows.filter((r) => r.k === 'LOCKED' || r.k === 'AMEND').length;
-  // how many sites stand at each step (ready counts the locked ones)
-  const at = (n) => rows.filter((r) => (n === 4 ? r.k === 'LOCKED' || r.k === 'AMEND' : r.pos.idx === n && r.k !== 'AMEND')).length;
-  const needs = needsOf(board.sites, board.boqs).filter((n) => n.k !== 'AMEND');
-  const count = (...ks) => rows.filter((r) => ks.includes(r.k)).length;
+  // BOQs started and BOQs approved, week by week
+  const weeks = useMemo(() => {
+    const now = weekOf(new Date());
+    const list = Array.from({ length: range }, (_, i) => now - (range - 1 - i) * 7 * 864e5);
+    const started = list.map(() => 0); const approved = list.map(() => 0);
+    board.boqs.forEach((b) => {
+      const a = list.indexOf(weekOf(b.created_at)); if (a >= 0) started[a] += 1;
+      if (b.status === 'LOCKED' && b.approval_since) { const c = list.indexOf(weekOf(b.approval_since)); if (c >= 0) approved[c] += 1; }
+    });
+    return { labels: list.map((t) => short(new Date(t + 12 * 36e5).toISOString().slice(0, 10))), started, approved };
+  }, [board.boqs, range]);
 
-  const toSites = (k) => () => nav(`/sites?stage=${k}`);
-  const parts = [
-    { key: 'stats', title: 'What is waiting', render: () => (
-      <Stats items={[
-        { label: 'No work order', value: count('NOWO'), icon: 'clipboard', tone: 'attention', sub: 'load it first', go: toSites('NOWO') },
-        { label: 'BOQ to prepare', value: count('NOBOQ', 'DRAFT'), icon: 'boq', tone: 'attention', sub: count('DRAFT') ? `${count('DRAFT')} half done` : 'not started', go: () => nav('/boq') },
-        { label: 'Sent back', value: count('RETURNED'), icon: 'undo', tone: 'stopped', sub: 'fix and send again', go: toSites('RETURNED') },
-        { label: 'With approval', value: count('SUBMITTED'), icon: 'clock', tone: 'info', sub: 'GM, then Management', go: toSites('SUBMITTED') },
-        { label: 'To amend', value: count('AMEND'), icon: 'alert', tone: 'stopped', sub: 'PRNs past the estimate', go: toSites('AMEND') },
-        { label: 'Ready for PRNs', value: ready, icon: 'check', tone: 'done', sub: `of ${rows.length} ${rows.length === 1 ? 'site' : 'sites'}`, go: toSites('LOCKED') },
-      ]} />
-    ) },
-    { key: 'track', title: 'Where every site stands', render: () => (
-      <section className="card track-card">
-        <div className="track-head">
-          <div>
-            <h2>Where every site stands</h2>
-            <p>Each site's road from the client's work order to a BOQ the site can order against.</p>
-          </div>
-          <div className="ready"><b>{ready}</b><span>of {rows.length} ready for PRNs</span></div>
-        </div>
-        <div className="track-scroll">
-          <div className="track">
-            <div className="track-row head">
-              <span />
-              {STEPS.map((label, n) => {
-                const c = at(n);
-                return (
-                  <div key={label} className="stage">
-                    <span className="lbl">{label}</span>
-                    <span className={`n ${c ? (n === 4 ? 'done' : 'on') : ''}`}>{c}</span>
-                  </div>
-                );
-              })}
-              <span />
-            </div>
-            {shown.map((r) => <TrackRow key={r.s.id} r={r} onAct={() => act(r)} />)}
-            {!shown.length && (
-              <div className="empty" style={{ textAlign: 'left', padding: '18px 0' }}>
-                {rows.length ? 'Every site is ready for PRNs.' : 'No sites in this branch yet.'}
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="legend" style={{ padding: '10px 20px 14px' }}>
-          <span><i style={{ background: 'var(--g)' }} />Done</span>
-          <span><i style={{ background: 'var(--brand)' }} />Where it is</span>
-          <span><i style={{ background: 'var(--red)' }} />Needs Planning</span>
-          <span><i style={{ background: 'var(--line)' }} />Still to come</span>
-        </div>
-      </section>
-    ) },
-    { key: 'needs', title: 'Needs you', half: true, grow: 2, render: () => (
-      <div className="card needs">
-        <header className="card-h"><h3>Needs you</h3><span className="sp" /><p>Only what is sent back, overdue or waiting on Planning</p></header>
-        {needs.length > 0 && <div className="need-list">{needs.map((n) => (
-          <div key={`${n.k}-${n.site.id}`} className="need">
-            <i className={n.tone} />
-            <span className="t"><b>{n.title}</b><span>{n.sub}</span></span>
-            <span className="a">
-              <span className={`age ${n.tone === 'r' ? 'r' : ''}`}>{n.age}</span>
-              <button type="button" className="btn sm" onClick={() => act({ s: n.site, k: n.k })}>{n.act}</button>
-            </span>
-          </div>
-        ))}</div>}
-        {!needs.length && (
-          <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>Nothing is waiting on Planning.</div>
-        )}
-      </div>
-    ) },
-    { key: 'amendDue', title: 'Amendments due', half: true, render: () => (
-      <div className="card needs">
-        <header className="card-h"><h3>Amendments due</h3><span className="sp" /><p>PRNs went past the estimate; the site cannot ask for more on those lines until the BOQ is amended</p></header>
-        {amends.length > 0 && <div className="need-list">{amends.map((r) => (
-          <div key={r.s.id} className="need">
-            <i className="r" />
-            <span className="t"><b>Amendment due on {r.s.name}</b><span>{r.s.code} · {r.s.client?.name || ''} · {describe(r.s, r.boq).label}</span></span>
-            <span className="a"><button type="button" className="btn sm" onClick={() => act(r)}>{ACT[r.k]}</button></span>
-          </div>
-        ))}</div>}
-        {!amends.length && (
-          <div className="empty" style={{ textAlign: 'left', borderTop: '1px solid var(--line-2)' }}>No BOQ needs an amendment.</div>
-        )}
-      </div>
-    ) },
-    { key: 'kpi', title: 'Planning numbers', extra: true, render: () => (
-      <Tiles items={[
-        { label: 'Projects', value: rows.length, sub: branchId ? `${branchName} branch` : 'all branches', go: () => nav('/sites') },
-        { label: 'BOQ to prepare', value: count('NOBOQ', 'DRAFT'), tone: count('NOBOQ', 'DRAFT') ? 'attention' : '', go: () => nav('/boq') },
-        { label: 'BOQ with approval', value: count('SUBMITTED'), go: () => nav('/boq') },
-        { label: 'Amendment due', value: count('AMEND'), tone: count('AMEND') ? 'stopped' : '', go: () => nav('/boq') },
-        { label: 'Contract value', value: M(board.sites.reduce((a, x) => a + (Number(x.workOrder?.value) || 0), 0)), sub: 'all work orders', go: () => nav('/sites') },
-      ]} />
-    ) },
-    { key: 'issues', title: 'Issues for Planning', half: true, extra: true, render: () => {
-      const iss = needsOf(board.sites, board.boqs);
-      return (
-        <MiniList title="Issues for Planning" sub={iss.length ? 'Worked out live from the documents' : ''} empty="No open issues"
-          rows={iss.map((n) => ({
-            k: `${n.k}-${n.site.id}`, t: n.title, s: `${ISSUE_KIND[n.k] || 'Planning'} · ${n.site.name}`, r: n.age,
-            tone: n.tone === 'r' ? 'bad' : '', go: () => act({ s: n.site, k: n.k }),
-          }))} />
-      );
-    } },
-  ];
+  const hour = new Date().getHours();
+  const hello = `Good ${hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}${user?.name ? `, ${String(user.name).split(' ')[0]}` : ''}`;
+  const head = ro ? null : <PageHead title={hello}
+    actions={canWrite('/sites') ? <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link> : null} />;
+  if (!board.loaded) return <>{head}<div className="page-body"><Loading what="your sites" /></div></>;
 
+  const live = count('LOCKED', 'AMEND');
+  const onWay = rows.length - live;
+  const value = board.sites.reduce((a, x) => a + (Number(x.workOrder?.value) || 0), 0);
+  const withAppr = rows.filter((r) => r.k === 'SUBMITTED');
+  const gmN = withAppr.filter((r) => Number(r.s.boq?.approval?.level) !== 2).length;
+  const amend = rows.filter((r) => r.k === 'AMEND');
+  const overLines = amend.reduce((a, r) => a + (Number(r.s.boq?.overLines) || 0), 0);
+  const worst = amend.reduce((a, r) => Math.max(a, Number(r.s.boq?.worstOverPct) || 0), 0);
+  const lastWk = weeks.started[weeks.started.length - 1] || 0;
+  const needs = needsOf(board.sites, board.boqs);
+  const liveRows = rows.filter((r) => r.k === 'LOCKED');
+  const TABS = [['needs', 'Needs you', needs.length], ['appr', 'With approval', withAppr.length], ['live', 'Live', liveRows.length]];
+  let thead; let trs;
+  if (tab === 'needs') {
+    thead = <tr><th>Site</th><th>What is needed</th><th>Since</th><th aria-label="Action" /></tr>;
+    trs = needs.map((n) => (
+      <tr key={`${n.k}-${n.site.id}`} className="go" onClick={() => nav(`/sites/${n.site.id}`)}>
+        <td><b>{n.site.name}</b><small>{n.site.client?.name || ''}</small></td>
+        <td><span className={`tag ${n.tone === 'r' ? 'bad' : 'warn'}`}>{n.title.replace(` on ${n.site.name}`, '')}</span></td>
+        <td>{n.age}</td>
+        <td className="r"><button type="button" className="btn sm" onClick={(e) => { e.stopPropagation(); act(n.site, n.k); }}>{n.act}</button></td>
+      </tr>));
+  } else {
+    const list = tab === 'appr' ? withAppr : liveRows;
+    thead = <tr><th>Site</th><th>BOQ</th><th>{tab === 'appr' ? 'With' : 'Contract value'}</th><th aria-label="Action" /></tr>;
+    trs = list.map((r) => (
+      <tr key={r.s.id} className="go" onClick={() => nav(`/sites/${r.s.id}`)}>
+        <td><b>{r.s.name}</b><small>{r.s.client?.name || ''}</small></td>
+        <td className="mono">{r.s.boq?.docNo || '—'}</td>
+        <td>{tab === 'appr' ? describe(r.s, r.boq).hint : M(Number(r.s.workOrder?.value) || 0)}</td>
+        <td className="r"><button type="button" className="btn sm" onClick={(e) => { e.stopPropagation(); nav(`/sites/${r.s.id}`); }}>Open</button></td>
+      </tr>));
+  }
+  const shown = all ? trs : trs.slice(0, 5);
   return (
     <>
-      {ro ? null : <PageHead
-        sub={`${branchId ? `${branchName} branch, ` : ''}${rows.length} ${rows.length === 1 ? 'project' : 'projects'}, ${rows.length - ready} still on the way to PRNs`}
-        title="Planning desk"
-        actions={<>
-          <CustomizeButton onClick={() => setCustomizing(true)} />
-          {canWrite('/sites') && <Link className="btn pri" to="/sites/new"><Icon name="plus" size={15} />New site</Link>}
-        </>} />}
-      <div className="page-body">
-        {!board.loaded ? <Loading what="your sites" />
-          : <Desk uid={user.id} home="plan" parts={parts} customizing={customizing} onDone={() => setCustomizing(false)} />}
+      {head}
+      <div className="page-body sd sh2">
+        <div className="sh2-cards">
+          <Card4 label="Projects" v={rows.length} badge={lastWk ? `+${lastWk}` : null} up onClick={() => nav('/sites')}
+            line={`${onWay} on the way to live`} sub={`${M(value)} in work orders`} />
+          <Card4 label="BOQs to prepare" v={count('NOWO', 'NOBOQ', 'DRAFT')} badge={count('RETURNED') ? `${count('RETURNED')} sent back` : null} up={!count('RETURNED')}
+            onClick={() => nav('/sites?stage=DRAFT')} line={`${count('NOWO', 'NOBOQ')} not started yet`} sub={`${count('DRAFT')} ${count('DRAFT') === 1 ? 'draft' : 'drafts'} in progress`} />
+          <Card4 label="With approval" v={withAppr.length} badge={null} up onClick={() => nav('/sites?stage=SUBMITTED')}
+            line={withAppr.length ? `${gmN} with the GM` : 'Nothing waiting'} sub={`${withAppr.length - gmN} with Management`} />
+          <Card4 label="Amendments due" v={amend.length} badge={amend.length ? `+${worst.toFixed(1)}%` : null} up={!amend.length} onClick={() => nav('/sites?stage=AMEND')}
+            line={amend.length ? 'Past the estimate' : 'Nothing past the estimate'} sub={amend.length ? `${overLines} ${overLines === 1 ? 'line' : 'lines'} held at site` : 'All within limits'} />
+        </div>
+        <section className="sh2-panel">
+          <header><div><h3>BOQs started and approved</h3></div>
+            <div className="sd-seg">{[[24, '6 months'], [12, '3 months'], [4, '4 weeks']].map(([n, l]) => (
+              <button key={n} type="button" className={range === n ? 'on' : ''} onClick={() => setRange(n)}>{l}</button>))}</div></header>
+          <div className="ch-legend"><span><i style={{ background: CH[0] }} />BOQs started</span><span><i style={{ background: CH[1] }} />BOQs approved</span></div>
+          <AreaChart labels={weeks.labels} series={[{ name: 'BOQs started', color: CH[0], v: weeks.started }, { name: 'BOQs approved', color: CH[1], v: weeks.approved }]} />
+        </section>
+        <div className="ph-tabrow">
+          <div className="sh2-tabs">{TABS.map(([k, l, n]) => (
+            <button key={k} type="button" className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setAll(false); }}>{l}<em>{n}</em></button>))}</div>
+          <span className="sp" />
+          <button type="button" className="btn sec" onClick={() => nav('/sites')}>Open all sites</button>
+        </div>
+        <div className="sh2-tbox"><div className="sc"><table className="t"><thead>{thead}</thead>
+          <tbody>{shown.length ? shown : <tr><td colSpan={4} className="empty">{tab === 'needs' ? 'Nothing is waiting on Planning.' : 'Nothing here.'}</td></tr>}</tbody></table></div>
+          {trs.length > 5 ? <div className="ph-more"><button type="button" className="fb-link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${trs.length}`}</button></div> : null}
+        </div>
       </div>
     </>
-  );
-}
-
-function TrackRow({ r, onAct }) {
-  const { idx, text, kind, prog } = r.pos;
-  return (
-    <div className="track-row">
-      <span className="who">
-        <Link className="btn link site-n" to={`/sites/${r.s.id}`}>{r.s.name}</Link>
-        <small>{r.s.workOrder ? (r.s.workOrder.docNo || r.s.workOrder.clientWoNo) : 'no WO'} · {r.s.client?.name || 'no client'}</small>
-      </span>
-      {STEPS.map((label, n) => {
-        const cur = n === idx && kind !== 'done';
-        const done = n < idx || (n === idx && kind === 'done');
-        const cls = ['cell', n === 0 && 'first', n === 4 && 'last', n <= idx && n > 0 && 'dl', n < idx && 'dr']
-          .filter(Boolean).join(' ');
-        return (
-          <div key={label} className={cls}>
-            {cur ? (
-              <span className={`pill ${kind === 'bad' ? 'r' : ''}`}>
-                {text}
-                {prog != null && <span className="pbar"><i style={{ width: `${Math.round(prog * 100)}%` }} /></span>}
-              </span>
-            ) : n === 4 && kind === 'done' ? (
-              <span className="pill g">ready</span>
-            ) : (
-              <span className={`dot ${done ? 'done' : ''}`} />
-            )}
-          </div>
-        );
-      })}
-      <button type="button" className={`go ${kind === 'bad' ? 'r' : ''}`} onClick={onAct}>{ACT[r.k]}</button>
-    </div>
   );
 }

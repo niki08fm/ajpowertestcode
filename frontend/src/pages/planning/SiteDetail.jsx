@@ -14,6 +14,8 @@ import { DocMenu } from '../store/common';
 import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 import { statusTone } from '../../vocab';
+import { Ring, Rings, Legend, CH, CH_MUTED } from '../../components/Charts';
+import '../../storeDash.css';
 
 const STAGE = {
   NOWO: ['Site created · no work order', 'neutral'], NOBOQ: ['Work order in · no BOQ', 'attention'],
@@ -39,11 +41,12 @@ export default function SiteDetail() {
   const { user } = useApp();
   const { data: site, error, reload } = useApi(`/sites/${id}`, [id]);
   const ov = useApi(`/sites/${id}/overview`, [id]);
+  const wol = useApi(`/work-orders/site/${id}`, [id]);
   const [sheet, setSheet] = useState(null);   // wo | boq | amendSheet | prn | amend | boqlog | log
   const [team, setTeam] = useState(false);
   const [tab, setTab] = useState('overview');
   const plan = user.department === 'Planning';
-  const refresh = () => { reload(); ov.reload(); };
+  const refresh = () => { reload(); ov.reload(); wol.reload(); };
 
   if (error || ov.error) return <div className="page-body"><ErrorNote error={error || ov.error} onRetry={refresh} /></div>;
   if (!site || !ov.data) return <div className="page-body"><Loading what="the site" /></div>;
@@ -119,7 +122,7 @@ export default function SiteDetail() {
     ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges, 'Who changed the BOQ, and when'],
     ['log', 'clock', 'Activity log', null, 'Everything that happened on this site'],
   ];
-  const TABS = [['overview', 'Overview'], ['details', 'Details and team'], ['history', 'History']];
+  const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History']];
 
   return (
     <>
@@ -127,51 +130,28 @@ export default function SiteDetail() {
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
           <span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])}`}>{STAGE[o.stage][0]}</span>
-          {wo ? <Btn icon="list" onClick={() => open('wo')}>Work order</Btn> : null}
-          {wo && b ? <Btn icon="grid" onClick={() => open('boq')}>BOQ</Btn> : null}
+          {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
           {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
           {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : 'Finish the BOQ'}</Btn> : null}
           {plan && o.stage === 'AMEND' ? <Btn kind="pri" onClick={() => open('amendSheet')}>Amend the BOQ</Btn> : null}
           {more.length ? <DocMenu kind="" label="More" icon="chevronDown" items={more} /> : null}
         </>} />
       <div className="page-body">
-        <div className="sd-tabs" role="tablist" aria-label="This site">
-          {TABS.map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
+        <div className="ph-tabrow"><div className="sh2-tabs" role="tablist" aria-label="This site">
+          {TABS.map(([k, l, c]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{c ? <em>{c}</em> : null}</button>
           ))}
-        </div>
+        </div></div>
 
-        {tab === 'overview' && <>
-          <Stats items={facts} />
-          {live ? (
-            <Card title="Each department’s progress" sub="How far the site’s material has gone, from the PRN to the bill" flush>
-              <div className="dpt">
-                {depts.map((d, i) => (
-                  <div key={i} className={`dpt-r ${tone(d)}`}>
-                    <span className="dpt-w"><b>{d.who}</b><small>{d.what}</small></span>
-                    <span className="dpt-b">
-                      <span className="dpt-bar"><i style={{ width: `${Math.min(100, d.p)}%` }} /></span>
-                      <small>{d.line}</small>
-                    </span>
-                    <span className="dpt-p">{d.big || `${d.p}%`}{d.m ? <small>{d.m}</small> : null}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          ) : <>
-            <div className="flow" role="list" aria-label="Setting up the site" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-              {steps.map((st, i) => (
-                <div key={i} className="fl" role="listitem">
-                  <span className="t"><i style={{ background: STEP_INK[st.tone] }} />{`${i + 1}. ${st.t}`}</span>
-                  <span className="p" style={{ fontSize: '24px', color: st.tone === 'bad' ? 'var(--st-stop)' : '' }}>{st.p}</span>
-                  <span className="s">{st.s}</span>
-                  <span className="bar"><i style={{ width: `${st.bar}%`, background: STEP_INK[st.tone] }} /></span>
-                </div>
-              ))}
-            </div>
-            <Banner tone={o.stage === 'RETURNED' ? 'bad' : 'info'}><b>Next:</b> {next}{back && back.note ? <> <span>“{back.note}”</span></> : null}</Banner>
-          </>}
-        </>}
+        {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} />}
+
+        {tab === 'wo' && wo && (
+          <section className="sh2-panel"><header><div><h3>Work order lines</h3></div>
+            <span style={{ display: 'flex', gap: 8 }}><DocMenu kind="" label="Download" items={woDocsFor(x.id, seesContract(user.department), toast)} />
+              {plan && live ? <Btn kind="pri" icon="plus" onClick={() => open('amendSheet')}>Amend work order</Btn> : null}</span></header>
+            <div className="wo-local"><WorkOrderLines siteId={x.id} onChanged={refresh} /></div>
+          </section>
+        )}
 
         {tab === 'details' && (
           <Card title="Site details" act={canTeam ? <Btn icon="users" onClick={() => setTeam(true)}>Change the team</Btn> : null}>
@@ -239,6 +219,93 @@ export default function SiteDetail() {
 }
 
 /** Every PRN raised for the site, open ones first; a click opens it. */
+/* The site overview (Planning prototype, 25 Dec 2026): three rings on top (contract value,
+   billing, time), the road to live with what comes next, every department as a ring and a row,
+   and the work order's biggest lines as a donut beside the team. Each fact shows once. */
+const DCOL = { Planning: CH[0], Procurement: CH[1], Store: CH[2], Site: CH[4], Billing: CH[3] };
+function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn }) {
+  const nav = useNavigate();
+  const wo = x.workOrder; const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
+  const dp = o.dept || {}; const money = o.seesMoney;
+  const contract = Number(o.money.contract) || 0; const billed = Number(o.money.billed) || 0;
+  const stepIdx = !wo ? 0 : ['NOBOQ', 'DRAFT', 'RETURNED'].includes(o.stage) ? 1 : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 3 : 2) : 4;
+  const done = o.stage === 'LOCKED';
+  const steps = [
+    ['Work order', wo ? `${n} lines` : o.draft ? 'Draft kept' : 'Not loaded'],
+    ['BOQ', wo ? `${ready} of ${n} lines` : 'Not started'],
+    ['GM approval', stepIdx > 2 || live ? 'Approved' : o.stage === 'RETURNED' ? 'Sent back' : (x.gm?.name || '')],
+    ['Management', live ? 'Approved' : ''],
+    ['Ready', done ? 'Live' : o.stage === 'AMEND' ? 'Amendment due' : ''],
+  ];
+  const bad = o.stage === 'RETURNED' || o.stage === 'AMEND';
+  const depts = [
+    { n: 'Planning', p: live ? 100 : n ? Math.round((ready / n) * (o.stage === 'SUBMITTED' ? 90 : 80)) : 0,
+      note: o.stage === 'AMEND' ? 'Amendment due on the lines past the estimate' : live ? 'Done. PRNs are measured against the BOQ.' : next.split('.')[0],
+      f: [['Work order', wo ? `${n} lines` : 'not loaded'], ['BOQ', wo ? `${ready} of ${n} lines` : 'not started'], ['Approval', live ? 'approved' : o.stage === 'SUBMITTED' ? `level ${o.approval?.level || 1} of 2` : o.stage === 'RETURNED' ? 'sent back' : 'not sent']] },
+    { n: 'Procurement', p: dp.arranged || 0, wait: !live, note: live ? (o.counts.prns ? `${dp.arranged || 0}% of what the site asked for is bought or found` : 'Waits for the site’s first PRN.') : 'Starts after the BOQ is approved.',
+      f: [['PRNs raised', o.counts.prns], ['Arranged', `${dp.arranged || 0}%`], ['To decide', dp.toDecide > 0 ? 'some' : 'none']] },
+    { n: 'Store', p: dp.sent || 0, wait: !live, note: live ? (dp.sent ? `${dp.sent}% of what was asked is sent` : 'Nothing sent yet.') : 'Waits for material to send.',
+      f: [['Sent', `${dp.sent || 0}%`], ['On the road', dp.inTransit > 0 ? 'some' : 'none'], ['PRNs waiting', dp.prnsWaiting || 0]] },
+    { n: 'Site', p: o.pct.rx, wait: !live, note: live ? (o.pct.rx ? `${o.pct.consumed}% of what came is used` : 'Nothing received yet.') : 'Waits for the first delivery.',
+      f: [['Received', `${o.pct.rx}%`], ['Used', `${o.pct.consumed}%`], ['Asked for', `${o.pct.ind}%`]] },
+    { n: 'Billing', p: o.pct.billed, wait: !live, note: live ? (dp.bills ? `${plural(dp.bills, 'RA bill')} so far` : 'No RA bill yet.') : 'Waits for work done at site.',
+      f: [['RA bills', dp.bills || 0], ['Billed', money ? M(billed) : `${o.pct.billed}%`], ['Of the asked', `${o.pct.billed}%`]] },
+  ];
+  const overall = Math.round(depts.reduce((a, d) => a + (d.wait ? 0 : d.p), 0) / depts.length);
+  const lines = (w?.lines || []).map((l) => ({ n: l.description, v: Number(l.line_total) || 0 })).sort((a, b) => b.v - a.v);
+  const top = lines.slice(0, 4); const rest = lines.slice(4).reduce((a, l) => a + l.v, 0);
+  const parts = top.map((l, i) => ({ name: l.n, v: l.v, color: CH[i] }));
+  if (rest) parts.push({ name: `Other ${plural(lines.length - 4, 'line')}`, v: rest, color: CH[4] });
+  const left = !total ? '—' : startsIn ? `in ${startsIn} days` : gone >= total ? `${Math.max(0, days(x.targetCompletion, todayIso()) * -1)} days late` : `${total - gone} days`;
+  return <>
+    <div className="so-top">
+      {money ? (
+        <section className="sh2-panel"><header><div><h3>Contract value</h3></div></header><div className="so-rb">
+          {wo ? <Ring parts={[{ name: 'Supply', v: Number(w?.supplyValue) || contract, color: CH[0] }, { name: 'Installation', v: Number(w?.instValue) || 0, color: CH[2] }]} big={M(contract)} small={plural(n, 'line')} />
+            : <Ring parts={[]} big="—" small="no work order" />}
+          <Legend rows={[{ color: CH[0], name: 'Supply', value: wo ? M(Number(w?.supplyValue) || contract) : '—' }, { color: CH[2], name: 'Installation', value: wo ? M(Number(w?.instValue) || 0) : '—' }].concat(o.counts.amendments ? [{ color: CH[3], name: 'Amendments', value: o.counts.amendments }] : [])} />
+        </div></section>) : null}
+      <section className="sh2-panel"><header><div><h3>Billing</h3></div></header><div className="so-rb">
+        <Ring parts={[{ name: 'Billed', v: money ? billed : o.pct.billed, color: CH[1] }, { name: 'Not billed', v: money ? Math.max(0, contract - billed) : 100 - o.pct.billed, color: CH_MUTED }]} big={`${contract ? Math.round((billed / contract) * 100) : o.pct.billed}%`} small="billed" />
+        <Legend rows={[{ color: CH[1], name: 'Billed', value: money ? M(billed) : `${o.pct.billed}%` }, { color: 'oklch(0.85 0.02 240)', name: 'Not billed', value: money ? M(Math.max(0, contract - billed)) : `${100 - o.pct.billed}%` }, { color: CH[3], name: 'RA bills', value: dp.bills || 0 }]} />
+      </div></section>
+      <section className="sh2-panel"><header><div><h3>Time</h3></div></header><div className="so-rb">
+        <Ring parts={total ? [{ name: 'Gone', v: gone, color: CH[4] }, { name: 'Left', v: Math.max(0, total - gone), color: CH_MUTED }] : []} big={left} small={startsIn ? 'to start' : total && gone >= total ? 'past the target' : 'left'} />
+        <Legend rows={[{ color: CH[4], name: 'Time gone', value: total ? `${Math.round((gone / total) * 100)}%` : '—' }, { color: 'oklch(0.85 0.02 240)', name: 'Target date', value: x.targetCompletion ? D(x.targetCompletion, true) : '—' }]} />
+      </div></section>
+    </div>
+    <section className="sh2-panel"><header><div><h3>Road to live</h3></div></header>
+      <ol className="so-step">{steps.map(([t, sub], i) => {
+        const cls = i < stepIdx || done ? 'dn' : i === stepIdx ? (bad ? 'bad' : 'cur') : '';
+        return <li key={t} className={cls}><span className="dot">{cls === 'dn' ? <Icon name="check" size={13} /> : cls === 'bad' ? '!' : i + 1}</span><b>{t}</b><small>{sub}</small></li>;
+      })}</ol>
+      {!done ? <div className={`so-next${bad ? ' warn' : ''}`}><b>Next</b><span>{next}{back && back.note && o.stage === 'RETURNED' ? ` “${back.note}”` : ''}</span></div> : null}
+    </section>
+    <section className="sh2-panel"><header><div><h3>Progress by department</h3></div></header>
+      <div className="so-dring"><Rings list={depts.map((d) => ({ name: d.n, p: d.wait ? 0 : d.p, color: DCOL[d.n] }))} big={`${overall}%`} small="overall" />
+        <div className="so-drows">{depts.map((d) => (
+          <div key={d.n} className={`so-drow${d.wait ? ' wait' : ''}`}><i style={{ background: DCOL[d.n] }} />
+            <div className="dn"><b>{d.n}</b><small>{d.note}</small></div>
+            <div className="df">{d.wait ? null : d.f.map(([l, v]) => <span key={l}><small>{l}</small>{v}</span>)}</div>
+            <span className="dp">{d.wait ? '—' : `${d.p}%`}</span>
+          </div>))}</div>
+      </div>
+    </section>
+    <div className="so-two">
+      {money && wo ? (
+        <section className="sh2-panel"><header><div><h3>Work order</h3></div></header>
+          {lines.length ? <div className="so-rb"><Ring parts={parts} big={plural(lines.length, 'line')} small="in the work order" size={170} w={20} />
+            <Legend rows={parts.map((p) => ({ color: p.color, name: p.name, value: M(p.v) }))} /></div> : <Loading what="the work order" />}
+        </section>) : null}
+      <section className="sh2-panel"><header><div><h3>Site team</h3></div></header>
+        <div className="so-people">{[['General manager', x.gm], ['Project manager', x.pm], ['Project engineer', x.head], ['Site store keeper', x.keeper]].map(([r, u]) => (
+          <div key={r}><span className="av">{u ? u.name.split(' ').map((y) => y[0]).slice(0, 2).join('') : '—'}</span><div><b>{u ? u.name : 'Not named'}</b><small>{r}</small></div></div>))}</div>
+      </section>
+    </div>
+    {!wo && x ? <div><button type="button" className="btn pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</button></div> : null}
+  </>;
+}
+
 function PrnsSheet({ site, plan, onClose }) {
   const nav = useNavigate();
   const r = useApi(`/indents?siteId=${site.id}`, [site.id]);

@@ -190,8 +190,7 @@ export const SECTIONS = [
     screens: [
       { to: '/desk/plan', label: 'Home', icon: 'home', end: true, head: true },
       { to: '/report-center', label: 'Report center', icon: 'chart', head: true },
-      { to: '/sites', label: 'Sites', icon: 'building', badge: 'noWo', tone: 'y', badgeSays: 'with no work order' },
-      { to: '/boq', label: 'BOQs', icon: 'list', badge: 'boqToDo', tone: 'y', badgeSays: 'to prepare, fix or amend' },
+      { to: '/sites', label: 'Sites', icon: 'building', badge: 'boqToDo', tone: 'y', badgeSays: 'with a BOQ to prepare, fix or amend' },
       { to: '/clients', label: 'Clients', icon: 'person' },
       { to: '/stores', label: 'Stores', icon: 'store' },
       { to: '/items', label: 'Item master', icon: 'book' },

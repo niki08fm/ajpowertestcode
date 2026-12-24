@@ -10,8 +10,8 @@ import Icon from './icons';
  * groups: [{ id, label, get: (row) => value | [values], opts?: [values], fmt?: (v) => text }]
  * sorts:  [[id, label, compare]]
  */
-export function useListFilter(rows, groups, sorts, search) {
-  const [f, setF] = useState({});
+export function useListFilter(rows, groups, sorts, search, start) {
+  const [f, setF] = useState(() => Object.fromEntries(Object.entries(start || {}).map(([k, v]) => [k, new Set(v)])));
   const [sort, setSort] = useState(null);
   const [open, setOpen] = useState(false);
   const base = useMemo(() => rows || [], [rows]);
