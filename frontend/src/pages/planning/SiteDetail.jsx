@@ -170,7 +170,7 @@ export default function SiteDetail() {
           ))}
         </div></div>
 
-        {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} />}
+        {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} onSeeAll={() => { setTab('wo'); window.scrollTo(0, 0); }} />}
 
         {tab === 'wo' && wo && (
           <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && !!wol.data?.editable}
@@ -209,7 +209,7 @@ export default function SiteDetail() {
    billing, time), the road to live with what comes next, every department as a ring and a row,
    and the work order's biggest lines as a donut beside the team. Each fact shows once. */
 const DCOL = { Planning: CH[0], Procurement: CH[1], Store: CH[2], Site: CH[4], Billing: CH[3] };
-function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn }) {
+function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn, onSeeAll }) {
   const nav = useNavigate();
   const wo = x.workOrder; const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const dp = o.dept || {}; const money = o.seesMoney;
@@ -279,7 +279,7 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn }) 
     </section>
     <div className="so-two">
       {money && wo ? (
-        <section className="sh2-panel"><header><div><h3>Work order</h3></div></header>
+        <section className="sh2-panel so-wo"><header><div><h3>Work order</h3></div>{onSeeAll ? <Btn kind="sec" onClick={onSeeAll}>See all lines</Btn> : null}</header>
           {lines.length ? <div className="so-rb"><Ring parts={parts} big={plural(lines.length, 'line')} small="in the work order" size={170} w={20} />
             <Legend rows={parts.map((p) => ({ color: p.color, name: p.name, value: M(p.v) }))} /></div> : <Loading what="the work order" />}
         </section>) : null}

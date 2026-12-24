@@ -110,5 +110,5 @@ export function Rings({ list, big, small, size = 240 }) {
 
 /** A legend beside a ring. rows: [{ color, name, value }] */
 export const Legend = ({ rows }) => (
-  <ul className="ch-leg">{rows.map((r) => <li key={r.name}><i style={{ background: r.color }} /><span>{r.name}</span><b>{r.value}</b></li>)}</ul>
+  <ul className="ch-leg">{rows.map((r) => <li key={r.name}><i style={{ background: r.color }} /><span title={typeof r.name === "string" ? r.name : undefined}>{r.name}</span><b>{r.value}</b></li>)}</ul>
 );

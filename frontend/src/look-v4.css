@@ -621,3 +621,14 @@ table.bq td.calc small, table.bq td.r small { display: block; color: var(--muted
 @media (max-width: 700px) { .ns-wo-top { grid-template-columns: 1fr; } }
 .ns-aside .rv-grid b { overflow-wrap: normal; word-break: normal; overflow: hidden; text-overflow: ellipsis; }
 .ns-wol select.inp.sm { padding-right: 24px; }
+
+/* ---- Site overview: the work order card stays the height of Site team; names on one line ---- */
+.so-two { align-items: stretch; }
+.so-wo .ch-leg li { grid-template-columns: 10px minmax(0, 1fr) auto; column-gap: 10px; }
+.so-wo .ch-leg li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
+.so-wo .ch-leg li b { grid-column: auto; }
+.so-wo .so-rb { align-items: center; }
+
+/* ---- the name and login sit at the foot of the menu ---- */
+:root[data-look] .nav .me-wrap { margin: auto 0 4px; padding-top: 12px; }
+:root[data-look] .nav.mini .me-wrap { margin: auto 0 4px; }
