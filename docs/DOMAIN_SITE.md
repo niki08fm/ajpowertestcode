@@ -56,6 +56,10 @@ On approval: **rollup** merges duplicate items across BOQ lines, updating `inden
 
 The indent is also the **billing ceiling** — `indented_qty` is what can be billed.
 
+### Consumables PRN (CPRN)
+
+Raise a PRN asks first: Billable (against the BOQ, as above) or Consumable. A consumables PRN names items of the item master (type Consumable) that are not on the site's BOQ, needs no locked BOQ, has no estimate and never reaches the BOQ or a bill. One approval: the site's project manager, or the GM alone when the project manager raised it or the site has none. After that it is a PRN like any other.
+
 ### Site Inbox
 IN TRANSIT challans appear here. The storekeeper (or PM/Site person) verifies and acknowledges (full or `PART_ACK`). Acknowledging writes a `DC_IN` movement to `stock_movements`.
 

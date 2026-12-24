@@ -80,7 +80,7 @@ export function HeadSearch({ value, onChange, placeholder }) {
 }
 
 /** A list in one white card: the filter bar, a table with a fixed head that scrolls inside, and a pager. */
-export function ListCard({ bar, head, list, row, per = 25, empty = 'Nothing matches. Reset the filters or clear the search.' }) {
+export function ListCard({ bar, head, list, row, cls = '', per = 25, empty = 'Nothing matches. Reset the filters or clear the search.' }) {
   const [page, setPage] = useState(1);
   const pages = Math.max(1, Math.ceil(list.length / per));
   useEffect(() => { if (page > pages) setPage(1); }, [pages]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,7 +90,7 @@ export function ListCard({ bar, head, list, row, per = 25, empty = 'Nothing matc
     <div className="lc">
       {bar}
       <div className="lc-sc">
-        <table className={`lt${head.some((h) => h.w) ? ' fixed' : ''}`}>
+        <table className={`lt${head.some((h) => h.w) ? ' fixed' : ''}${cls ? ` ${cls}` : ''}`}>
           {head.some((h) => h.w) ? <colgroup>{head.map((h, i) => <col key={i} style={h.w ? { width: h.w } : undefined} />)}</colgroup> : null}
           <thead><tr>{head.map((h, i) => <th key={i} className={h.r ? 'r' : ''}>{h.label}</th>)}</tr></thead>
           <tbody>{shown.length ? shown.map(row) : <tr><td colSpan={head.length} className="empty">{empty}</td></tr>}</tbody>

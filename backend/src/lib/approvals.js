@@ -22,6 +22,9 @@ const { conflict, badRequest } = require('./errors');
  *    the project manager themselves, or on a site that has none, it
  *    goes the GM and then Management like everything else — so nobody
  *    approves their own. The route is fixed when it is sent.
+ * 3b. The consumables PRN (CPRN, migration 053) always needs one
+ *    signature: the project manager's, or — raised by the project
+ *    manager, or on a site that has none — the GM's alone (gm_only).
  * 4. Serial (28 Nov 2026): each level sees a document only once the
  *    level below has signed; Management never signs over the GM's head.
  *    One person signs both levels at once only when both are theirs —
@@ -68,8 +71,16 @@ async function levelsFor(docType, siteId, raisedBy) {
   return site?.pm_user_id && Number(site.pm_user_id) !== Number(raisedBy) ? 1 : LEVELS;
 }
 
-/** The one-level chain: a PRN that went to its project manager. */
-const toProjectManager = (chain) => chain.doc_type === 'PRN' && Number(chain.levels) === 1;
+/** The one signature of a consumables PRN: is it the GM's? Nobody approves their own. */
+async function gmAlone(siteId, raisedBy) {
+  const site = await one(`SELECT pm_user_id FROM sites WHERE id = ?`, [siteId]);
+  return !site?.pm_user_id || Number(site.pm_user_id) === Number(raisedBy);
+}
+
+/** The one-level chain: a PRN that needs one signature. */
+const oneSignature = (chain) => chain.doc_type === 'PRN' && Number(chain.levels) === 1;
+/** … and it is the project manager's. */
+const toProjectManager = (chain) => oneSignature(chain) && !Number(chain.gm_only);
 
 /**
  * Whose desk the chain is on now — 'PM', 'GM' or 'MANAGEMENT' — and
@@ -90,7 +101,7 @@ async function route(chain) {
   }
   // a PRN sent to a project manager the site no longer has goes to its
   // GM — still the one signature it was sent for
-  if ((toProjectManager(chain) || (Number(chain.level) === 1 && type.firstLevel === 'GM'))
+  if ((oneSignature(chain) || (Number(chain.level) === 1 && type.firstLevel === 'GM'))
       && site?.gm_user_id) {
     return { desk: 'GM', ids: [Number(site.gm_user_id)] };
   }
@@ -124,12 +135,13 @@ const chainOf = (docType, docId) =>
  * signed. It is the same row so that "this document's chain" stays one
  * thing, and the event log keeps every attempt.
  */
-async function open(conn, { docType, docId, docNo, branchId, siteId, userId, raisedBy, note }) {
+async function open(conn, { docType, docId, docNo, branchId, siteId, userId, raisedBy, note, consumable = false }) {
   if (!TYPES[docType]) throw badRequest(`${docType} does not go through approval`);
   const existing = await chainOf(docType, docId);
   // who raised it decides a PRN's route, so it is worked out afresh
   // every time it is sent — the site may have a new project manager
-  const levels = await levelsFor(docType, siteId, raisedBy ?? userId);
+  const levels = consumable ? 1 : await levelsFor(docType, siteId, raisedBy ?? userId);
+  const gmOnly = consumable && await gmAlone(siteId, raisedBy ?? userId) ? 1 : 0;
 
   if (existing) {
     if (existing.status === 'PENDING') {
@@ -140,20 +152,20 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
     }
     await run(
       `UPDATE approval_chains
-          SET levels = ?, level = 1, status = 'PENDING', level1_by = NULL, level1_at = NULL,
+          SET levels = ?, gm_only = ?, level = 1, status = 'PENDING', level1_by = NULL, level1_at = NULL,
               level2_by = NULL, level2_at = NULL, waiting_since = NOW(), raised_by = ?
-        WHERE id = ?`, [levels, userId || null, existing.id], conn);
+        WHERE id = ?`, [levels, gmOnly, userId || null, existing.id], conn);
     await run(
       `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
        VALUES (?, 1, 'SUBMITTED', ?, ?)`, [existing.id, userId || null, note || null], conn);
-    return { ...existing, levels, level: 1, status: 'PENDING' };
+    return { ...existing, levels, gm_only: gmOnly, level: 1, status: 'PENDING' };
   }
 
   const r = await run(
     `INSERT INTO approval_chains
-       (doc_type, doc_id, doc_no, branch_id, site_id, levels, level, raised_by)
-     VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
-    [docType, docId, docNo, branchId, siteId || null, levels, userId || null], conn);
+       (doc_type, doc_id, doc_no, branch_id, site_id, levels, gm_only, level, raised_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    [docType, docId, docNo, branchId, siteId || null, levels, gmOnly, userId || null], conn);
   await run(
     `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
      VALUES (?, 1, 'SUBMITTED', ?, ?)`, [r.insertId, userId || null, note || null], conn);
@@ -283,7 +295,7 @@ async function trail(docType, docId, userId) {
     const at = chain[`level${lv}_at`];
     // the same desks route() sends it to, named
     const pm = toProjectManager(chain) && people?.pm_name;
-    const gm = !pm && (toProjectManager(chain) || (lv === 1 && firstIsGm)) && people?.gm_name;
+    const gm = !pm && (oneSignature(chain) || (lv === 1 && firstIsGm)) && people?.gm_name;
     const role = pm ? 'Project Manager' : gm ? 'General Manager' : 'Management';
     const who = pm ? [people.pm_name] : gm ? [people.gm_name]
       : await names(mgmt);

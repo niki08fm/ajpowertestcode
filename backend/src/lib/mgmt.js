@@ -112,7 +112,7 @@ const AGE = [[0, 2, 'Up to 2 days'], [3, 7, '3 to 7 days'], [8, 14, '8 to 14 day
 /** Who a pending chain is waiting on, the way lib/approvals routes it. */
 function waitingOn(c, site, mgmt) {
   if (!c) return '';
-  if (c.doc_type === 'PRN' && Number(c.levels) === 1) return site?.pm || site?.gm || 'Project manager';
+  if (c.doc_type === 'PRN' && Number(c.levels) === 1 && !Number(c.gm_only)) return site?.pm || site?.gm || 'Project manager';
   const gmFirst = c.doc_type !== 'COMPARISON';
   if (Number(c.level) === 1 && gmFirst && site?.gm) return site.gm;
   return mgmt.map((u) => u.name).join(' or ') || 'Management';

@@ -135,6 +135,8 @@ with `prepared` / `ofLines` / `remaining` for the counter at the top.
 | `GET /indents/boq/:boqId/sheet` | the BOQ grouped by work order line — what the screen uses |
 | `POST /indents/evaluate` | dry run: over quantities and severity, before committing |
 | `POST /indents` | `{...,send:false}` saves a cart, `send:true` submits it; a sent one says `sentTo` whom |
+| `POST /indents` consumables | `{kind:'CONSUMABLE', siteId, indentDate, neededBy, lines:[{itemId, qty, makeId?}], send}`: CPRN/…, no BOQ, one approval |
+| `GET /indents/consumables?siteId=&q=&ids=` | consumables to pick, with makes, `atSite`, `onOrder` and `onBoq` (those are refused) |
 | `PUT /indents/:id` | edit while DRAFT or RETURNED; any subset of fields |
 | `POST /indents/:id/submit` | cart → queue. This is when it starts holding quantity. Says `sentTo` whom |
 | `POST /indents/:id/decide` | `{action:'APPROVED'\|'RETURNED', note}` |

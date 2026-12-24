@@ -7,6 +7,7 @@ const { nextDocNo } = require('../lib/docNo');
 const { log } = require('../lib/audit');
 const { notFound, badRequest, conflict } = require('../lib/errors');
 const chain = require('../lib/approvals');
+const { makesOfItems, makeFor } = require('../lib/itemMakes');
 
 /** "Meera Iyer (project manager)": whose desk a PRN just landed on. */
 const DESK = { PM: 'project manager', GM: 'GM', MANAGEMENT: 'Management' };
@@ -19,7 +20,8 @@ async function sentTo(indentId) {
 const { plural } = require('../lib/words');
 
 /**
- * Indents. A cart, then a document.
+ * Indents. A cart, then a document. Billable: raised against the BOQ.
+ * Consumable (CPRN/…): items of the item master, off the BOQ.
  *
  *   DRAFT      editable, and it eats no balance. That last part
  *              matters: a site manager building a cart over three days
@@ -135,8 +137,86 @@ async function makesFor(boqLineIds, conn) {
   return out;
 }
 
+/* ------------------------------------------------------ consumables (migration 053)
+ * Tape, cable ties, screws: used up on site and not on the BOQ. A PRN of
+ * its own (CPRN/…) that names items of the item master. Nothing on it
+ * counts against the BOQ or is billed. An item the site's BOQ does carry is
+ * refused here: it is asked for on an ordinary PRN, or its quantity would
+ * never reach the BOQ and the bill. */
+const ON_BOQ = `EXISTS (SELECT 1 FROM boq_lines bl JOIN boqs b ON b.id = bl.boq_id
+                         WHERE b.site_id = ? AND b.status = 'LOCKED' AND bl.item_id = it.id)`;
+
+/**
+ * Consumables to pick from, with what the site already has and what is
+ * already asked for. `q` searches; `ids` are named ones (a PRN being
+ * changed); neither: what this site asked for lately, most often first.
+ */
+router.get('/consumables',
+  validate(z.object({
+    siteId: z.coerce.number().int().positive(),
+    q: z.string().trim().max(120).optional(),
+    ids: z.string().regex(/^\d+(,\d+)*$/).optional(),
+  }), 'query'),
+  wrap(async (req, res) => {
+    const { siteId, q, ids } = req.query;
+    const cols = `it.id, it.code, it.name, u.code AS uom, ${ON_BOQ} AS on_boq`;
+    let rows;
+    if (ids) {
+      rows = await many(`SELECT ${cols} FROM items it JOIN uoms u ON u.id = it.uom_id WHERE it.id IN (?)`,
+        [siteId, ids.split(',').map(Number).slice(0, 300)]);
+    } else if (q) {
+      const words = q.split(/\s+/).filter(Boolean).slice(0, 6);
+      rows = await many(
+        `SELECT ${cols} FROM items it JOIN uoms u ON u.id = it.uom_id
+          WHERE it.status = 'ACTIVE' AND it.item_type = 'CONSUMABLE'
+            ${words.map(() => `AND CONCAT(it.code, ' ', it.name) LIKE ?`).join(' ')}
+          ORDER BY CHAR_LENGTH(it.name), it.name LIMIT 25`, [siteId, ...words.map((w) => `%${w}%`)]);
+    } else {
+      rows = await many(
+        `SELECT ${cols} FROM items it JOIN uoms u ON u.id = it.uom_id
+           JOIN (SELECT il.item_id, COUNT(*) AS n, MAX(i.id) AS last_id FROM indent_lines il JOIN indents i ON i.id = il.indent_id
+                  WHERE i.site_id = ? AND i.kind = 'CONSUMABLE' GROUP BY il.item_id) x ON x.item_id = it.id
+          WHERE it.status = 'ACTIVE' AND it.item_type = 'CONSUMABLE'
+          ORDER BY x.n DESC, x.last_id DESC LIMIT 8`, [siteId, siteId]);
+    }
+    if (!rows.length) return res.json([]);
+    const IN = rows.map((r) => r.id);
+    const [makes, stock, open] = await Promise.all([
+      makesOfItems(null, IN),
+      many(`SELECT item_id, SUM(qty) AS q FROM v_stock_balance WHERE site_id = ? AND item_id IN (?) GROUP BY item_id`, [siteId, IN]),
+      many(`SELECT f.item_id, SUM(GREATEST(f.indented_qty - f.at_site_qty, 0)) AS q
+              FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id
+             WHERE i.site_id = ? AND i.status IN ('SUBMITTED', 'APPROVED') AND f.item_id IN (?) GROUP BY f.item_id`, [siteId, IN]),
+    ]);
+    const of = (list, id) => round3((list.find((x) => x.item_id === id) || {}).q || 0);
+    return res.json(rows.map((r) => ({
+      id: r.id, code: r.code, name: r.name, uom: r.uom, onBoq: !!Number(r.on_boq),
+      makes: makes.get(r.id), atSite: of(stock, r.id), onOrder: of(open, r.id),
+    })));
+  })
+);
+
+/** The lines of a consumables PRN: real consumables, each once, each with its make. */
+async function consumables(conn, siteId, lines) {
+  const out = [];
+  for (const l of lines) {
+    const it = l.itemId && await one(
+      `SELECT it.id, it.code, it.name, it.item_type, it.status, ${ON_BOQ} AS on_boq FROM items it WHERE it.id = ?`, [siteId, l.itemId], conn);
+    if (!it || it.status !== 'ACTIVE') throw badRequest('One of those items is not in the item master');
+    const what = `${it.code} ${it.name}`;
+    if (it.item_type !== 'CONSUMABLE') throw badRequest(`${what} is not a consumable. Ask for it on a billable PRN`);
+    if (Number(it.on_boq)) throw badRequest(`${what} is on this site's BOQ. Ask for it on a billable PRN`);
+    if (out.some((x) => x.itemId === it.id)) throw badRequest(`${what} is on this PRN twice`);
+    const make = await makeFor(conn, it, l.makeId || null);
+    out.push({ ...l, boqLineId: null, itemId: it.id, makeId: make?.id || null, overQty: 0, itemCode: it.code, itemName: it.name });
+  }
+  return out;
+}
+
 const linesSchema = z.array(z.object({
-  boqLineId: z.coerce.number().int().positive(),
+  // a BOQ line, or, on a consumables PRN, an item
+  boqLineId: z.coerce.number().int().positive().optional(),
+  itemId: z.coerce.number().int().positive().optional(),
   qty: z.coerce.number().positive(),
   makeId: z.coerce.number().int().positive().nullable().optional(),
   remark: z.string().trim().max(300).optional(),
@@ -150,6 +230,7 @@ const linesSchema = z.array(z.object({
 async function evaluate(conn, boq, lines, own = null) {
   const out = [];
   for (const l of lines) {
+    if (!l.boqLineId) throw badRequest('Every line of a billable PRN names a BOQ line');
     const st = await one(
       `SELECT * FROM v_boq_line_status WHERE boq_line_id = ? AND boq_id = ?`,
       [l.boqLineId, boq.id], conn
@@ -236,6 +317,7 @@ router.post('/evaluate',
 );
 
 const indentBody = z.object({
+  kind: z.enum(['DEMAND', 'CONSUMABLE']).optional(),
   siteId: z.coerce.number().int().positive(),
   indentDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   neededBy: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -248,19 +330,21 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
     const b = req.body;
     const site = await one(
       `SELECT s.*, bq.id AS boq_id FROM sites s
-         JOIN boqs bq ON bq.site_id = s.id AND bq.status = 'LOCKED'
-        WHERE s.id = ? AND s.status = 'ACTIVE'`, [b.siteId]
+         LEFT JOIN boqs bq ON bq.site_id = s.id AND bq.status = 'LOCKED'
+        WHERE s.id = ? AND s.site_type = 'SITE' AND s.status = 'ACTIVE'`, [b.siteId]
     );
-    if (!site) throw notFound('No such site, or it has no locked BOQ');
-    const boq = await one(`SELECT * FROM boqs WHERE id = ?`, [site.boq_id]);
+    // consumables need no BOQ; everything else is raised against a locked one
+    const con = b.kind === 'CONSUMABLE';
+    if (!site || (!con && !site.boq_id)) throw notFound('No such site, or it has no locked BOQ');
+    const boq = con ? null : await one(`SELECT * FROM boqs WHERE id = ?`, [site.boq_id]);
 
     const out = await tx(async (conn) => {
-      const priced = await evaluate(conn, boq, b.lines);
-      const docNo = await nextDocNo(conn, 'PRN', b.indentDate);
+      const priced = con ? await consumables(conn, site.id, b.lines) : await evaluate(conn, boq, b.lines);
+      const docNo = await nextDocNo(conn, con ? 'CPRN' : 'PRN', b.indentDate);
       const r = await run(
-        `INSERT INTO indents (doc_no, site_id, branch_id, boq_id, indent_date, needed_by, status, raised_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [docNo, site.id, site.branch_id, boq.id, b.indentDate, b.neededBy || null,
+        `INSERT INTO indents (doc_no, site_id, branch_id, boq_id, kind, indent_date, needed_by, status, raised_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [docNo, site.id, site.branch_id, boq?.id || null, con ? 'CONSUMABLE' : 'DEMAND', b.indentDate, b.neededBy || null,
          b.send ? 'SUBMITTED' : 'DRAFT', req.user?.id || null], conn
       );
       for (const l of priced) {
@@ -277,17 +361,17 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
         // and it opens the same chain: the site's project manager, or —
         // when that is who raised it — the GM, then Management
         await chain.open(conn, { docType: 'PRN', docId: r.insertId, docNo,
-          branchId: site.branch_id, siteId: site.id, userId: req.user?.id });
+          branchId: site.branch_id, siteId: site.id, userId: req.user?.id, consumable: con });
       }
       const over = priced.filter((l) => l.overQty > 0);
       await log(conn, {
         entity: 'INDENT', entityId: r.insertId, docNo,
         action: b.send ? 'Submitted' : 'Saved as a draft',
-        detail: `${site.name} · ${plural(priced.length, 'line')}${over.length ? ` · ${over.length} past the estimate` : ''}`,
+        detail: `${site.name} · ${con ? `${plural(priced.length, 'consumable')}` : plural(priced.length, 'line')}${over.length ? ` · ${over.length} past the estimate` : ''}`,
         user: req.user,
       });
       return { id: r.insertId, docNo, status: b.send ? 'SUBMITTED' : 'DRAFT',
-               over: over.length, severity: severityOf(boq, over.length) };
+               over: over.length, severity: con ? 'none' : severityOf(boq, over.length) };
     });
     res.status(201).json({ ...out, sentTo: b.send ? await sentTo(out.id) : null });
   })
@@ -323,18 +407,22 @@ router.put('/:id', validate(indentPatch), wrap(async (req, res) => {
   } else if (!EDITABLE.includes(ind.status)) {
     throw conflict('This PRN is with its approvers — it can be changed only after it is sent back');
   }
-  const boq = await one(`SELECT * FROM boqs WHERE id = ?`, [ind.boq_id]);
+  const con = ind.kind === 'CONSUMABLE';
+  const boq = con ? null : await one(`SELECT * FROM boqs WHERE id = ?`, [ind.boq_id]);
   await tx(async (conn) => {
     let changes = [];
     if (req.body.lines) {
       const before = await many(
-        `SELECT il.boq_line_id, il.qty, it.code FROM indent_lines il JOIN items it ON it.id = il.item_id WHERE il.indent_id = ?`, [ind.id], conn);
-      const priced = await evaluate(conn, boq, req.body.lines, byApprover ? await holding(ind.id, conn) : null);
-      const was = Object.fromEntries(before.map((x) => [x.boq_line_id, x]));
-      const now = Object.fromEntries(priced.map((x) => [x.boqLineId, x]));
-      changes = priced.filter((x) => !was[x.boqLineId]).map((x) => `added ${x.itemCode} ${round3(x.qty)}`)
-        .concat(priced.filter((x) => was[x.boqLineId] && round3(Number(was[x.boqLineId].qty)) !== round3(x.qty)).map((x) => `${x.itemCode} ${round3(Number(was[x.boqLineId].qty))} → ${round3(x.qty)}`))
-        .concat(before.filter((x) => !now[x.boq_line_id]).map((x) => `removed ${x.code} ${round3(Number(x.qty))}`));
+        `SELECT il.boq_line_id, il.item_id, il.qty, it.code FROM indent_lines il JOIN items it ON it.id = il.item_id WHERE il.indent_id = ?`, [ind.id], conn);
+      const priced = con ? await consumables(conn, ind.site_id, req.body.lines)
+        : await evaluate(conn, boq, req.body.lines, byApprover ? await holding(ind.id, conn) : null);
+      // a line is its BOQ line; on a consumables PRN, its item
+      const old = (x) => (con ? x.item_id : x.boq_line_id); const key = (x) => (con ? x.itemId : x.boqLineId);
+      const was = Object.fromEntries(before.map((x) => [old(x), x]));
+      const now = Object.fromEntries(priced.map((x) => [key(x), x]));
+      changes = priced.filter((x) => !was[key(x)]).map((x) => `added ${x.itemCode} ${round3(x.qty)}`)
+        .concat(priced.filter((x) => was[key(x)] && round3(Number(was[key(x)].qty)) !== round3(x.qty)).map((x) => `${x.itemCode} ${round3(Number(was[key(x)].qty))} → ${round3(x.qty)}`))
+        .concat(before.filter((x) => !now[old(x)]).map((x) => `removed ${x.code} ${round3(Number(x.qty))}`));
       await run(`DELETE FROM indent_lines WHERE indent_id = ?`, [ind.id], conn);
       for (const l of priced) {
         await run(
@@ -375,7 +463,7 @@ router.post('/:id/submit', wrap(async (req, res) => {
     // decides that, not whoever is resending it.
     await chain.open(conn, { docType: 'PRN', docId: ind.id, docNo: ind.doc_no,
       branchId: ind.branch_id, siteId: ind.site_id, userId: req.user?.id,
-      raisedBy: ind.raised_by || req.user?.id });
+      raisedBy: ind.raised_by || req.user?.id, consumable: ind.kind === 'CONSUMABLE' });
     await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Submitted', user: req.user });
   });
   res.json({ ok: true, docNo: ind.doc_no, status: 'SUBMITTED', sentTo: await sentTo(ind.id) });
@@ -453,7 +541,7 @@ router.get('/',
     // paperwork (whose desk, which level), and where is the material.
     // "Approved" alone answers the first and hides the second.
     const rows = await many(
-      `SELECT i.id, i.doc_no, i.indent_date, i.needed_by, i.status, i.created_at,
+      `SELECT i.id, i.doc_no, i.kind, i.indent_date, i.needed_by, i.status, i.created_at,
               s.id AS site_id, s.name AS site_name, u.name AS raised_by_name,
               b.doc_no AS boq_doc_no, b.over_allow, b.over_pct,
               (SELECT COUNT(*) FROM indent_lines il WHERE il.indent_id = i.id) AS line_count,
@@ -461,7 +549,7 @@ router.get('/',
               -- how much of it has reached the site, for "3 of 10 received"
               (SELECT COALESCE(SUM(f.indented_qty), 0) FROM v_indent_item_flow f WHERE f.indent_id = i.id) AS asked_qty,
               (SELECT COALESCE(SUM(f.at_site_qty), 0) FROM v_indent_item_flow f WHERE f.indent_id = i.id) AS got_qty,
-              ac.level AS approval_level, ac.levels AS approval_levels, ac.status AS approval_status,
+              ac.level AS approval_level, ac.levels AS approval_levels, ac.gm_only, ac.status AS approval_status,
               DATEDIFF(CURDATE(), DATE(ac.waiting_since)) AS days_waiting,
               g.name AS gm_name, pm.name AS pm_name,
               (SELECT e.note FROM indent_events e
@@ -476,7 +564,7 @@ router.get('/',
          LEFT JOIN users u ON u.id = i.raised_by
          LEFT JOIN users g ON g.id = s.gm_user_id
          LEFT JOIN users pm ON pm.id = s.pm_user_id
-         JOIN boqs b ON b.id = i.boq_id
+         LEFT JOIN boqs b ON b.id = i.boq_id
          LEFT JOIN approval_chains ac ON ac.doc_type = 'PRN' AND ac.doc_id = i.id
          LEFT JOIN v_indent_pipeline p ON p.indent_id = i.id
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
@@ -491,7 +579,7 @@ router.get('/',
       // the site's GM signs level 1 when the site has one, and
       // Management signs the rest
       waiting_on: r.status !== 'SUBMITTED' ? null
-        : Number(r.approval_levels) === 1 && r.pm_name ? 'PM'
+        : Number(r.approval_levels) === 1 && !Number(r.gm_only) && r.pm_name ? 'PM'
           : (Number(r.approval_levels) === 1 || Number(r.approval_level) === 1) && r.gm_name ? 'GM'
             : 'MANAGEMENT',
     });
@@ -511,7 +599,7 @@ router.get('/:id', wrap(async (req, res) => {
        JOIN sites s ON s.id = i.site_id
        LEFT JOIN users u ON u.id = i.raised_by
        LEFT JOIN users pm ON pm.id = s.pm_user_id
-       JOIN boqs b ON b.id = i.boq_id
+       LEFT JOIN boqs b ON b.id = i.boq_id
       WHERE i.id = ?`, [req.params.id]
   );
   if (!ind) throw notFound('No such PRN');
@@ -522,12 +610,12 @@ router.get('/:id', wrap(async (req, res) => {
             st.effective_est, st.boq_qty, st.est_qty, st.var_qty, st.balance, st.committed_qty, st.is_ra,
             st.wo_sno, st.wo_description
        FROM indent_lines il
-       JOIN boq_lines bl ON bl.id = il.boq_line_id
+       LEFT JOIN boq_lines bl ON bl.id = il.boq_line_id
        JOIN items i2 ON i2.id = il.item_id
-       JOIN uoms u ON u.id = bl.uom_id
+       JOIN uoms u ON u.id = COALESCE(bl.uom_id, i2.uom_id)
        LEFT JOIN makes mk ON mk.id = il.make_id
        LEFT JOIN v_boq_line_status st ON st.boq_line_id = bl.id
-      WHERE il.indent_id = ? ORDER BY st.wo_sno, bl.sno`, [ind.id]
+      WHERE il.indent_id = ? ORDER BY st.wo_sno, bl.sno, il.id`, [ind.id]
   );
   const events = await many(
     `SELECT e.action, e.note, e.created_at, u.name AS user_name
@@ -574,7 +662,7 @@ router.get('/:id', wrap(async (req, res) => {
       ORDER BY dc.dc_date, dc.id`, [ind.id]).catch(() => []);
   res.json({
     challans,
-    id: ind.id, docNo: ind.doc_no, status: ind.status,
+    id: ind.id, docNo: ind.doc_no, kind: ind.kind, status: ind.status,
     rolledUp: ind.status === 'APPROVED',
     rollup,
     pipeline: pipeline || null,

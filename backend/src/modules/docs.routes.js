@@ -67,7 +67,7 @@ async function prn(id, money) {
            WHERE pli.indent_id = ? GROUP BY v.po_id, v.doc_no, v.po_date, v.stage, v.supplier_name ORDER BY v.po_date`, [id]),
   ]);
   return {
-    head: { docNo: h.doc_no, kind: h.kind === 'STORE' ? 'Store indent' : 'PRN', status: tag(PRN_STAGE, h.status === 'APPROVED' ? h.stage : h.status === 'DRAFT' ? 'DRAFT' : 'NOT_APPROVED'), date: iso(h.indent_date) },
+    head: { docNo: h.doc_no, kind: h.kind === 'STORE' ? 'Store indent' : h.kind === 'CONSUMABLE' ? 'Consumables PRN' : 'PRN', status: tag(PRN_STAGE, h.status === 'APPROVED' ? h.stage : h.status === 'DRAFT' ? 'DRAFT' : 'NOT_APPROVED'), date: iso(h.indent_date) },
     sites: [h.site_id],
     facts: [['Site', h.site], ['Raised by', h.by_name || '—', iso(h.indent_date)], ['Needed by', iso(h.needed_by) || '—'], ['Items', String(lines.length)]],
     cols: [{ k: 'item', label: 'Item' }, { k: 'ind', label: 'Asked', al: 'r' }, { k: 'ord', label: 'Ordered', al: 'r' }, { k: 'way', label: 'On the way', al: 'r' }, { k: 'site', label: 'At site', al: 'r' }, { k: 'left', label: 'Still to come', al: 'r' }],

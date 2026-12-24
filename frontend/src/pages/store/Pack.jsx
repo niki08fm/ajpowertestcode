@@ -114,7 +114,7 @@ export default function Pack() {
                 <div className="strip" style={{ background: strip }} />
                 <div className="h"><span className="pk-av" style={{ background: c[0], color: c[1] }}>{initials(s.site)}</span>
                   <span><b title={s.site}>{s.site}</b><small>{`${s.prns.length} ${s.prns.length === 1 ? 'PRN' : 'PRNs'} · `}{dt == null ? 'no needed-by date' : dt < 0 ? <span className="late">{`${-dt} ${dt === -1 ? 'day' : 'days'} late`}</span> : dt === 0 ? <span className="today">due today</span> : `needed in ${dt} ${dt === 1 ? 'day' : 'days'}`}</small></span></div>
-                <div className="prns">{s.prns.map((o) => <span key={o.prn.id}>{o.prn.docNo.replace(/^PRN\/\d{2}-\d{2}\//, 'PRN/')}</span>)}</div>
+                <div className="prns">{s.prns.map((o) => <span key={o.prn.id}>{o.prn.docNo.replace(/^(C?PRN)\/\d{2}-\d{2}\//, '$1/')}</span>)}</div>
                 <div className="rd"><div className="l"><b>{s.ready}<small>{` of ${s.items} ${s.items === 1 ? 'item' : 'items'} ready`}</small></b><span>{`${s.items ? Math.round((s.ready / s.items) * 100) : 0}%`}</span></div>
                   <span className="sd-bar"><i style={{ width: `${s.items ? (s.ready / s.items) * 100 : 0}%` }} className={s.ready < s.items ? 'part' : ''} /></span></div>
                 <div className="ft">

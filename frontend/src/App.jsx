@@ -1,4 +1,4 @@
-import { lazy, Suspense, createContext, useContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Routes, Route, NavLink, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api, setToken, getToken, whenSignedOut, setWrites } from './api';
 import {
@@ -116,7 +116,8 @@ const SiteExpenses = lazy(() => import('./pages/site/Expenses'));
 const SiteHome = lazy(() => import('./pages/site/SiteHome'));
 const SitePrns = lazy(() => import('./pages/site/SitePrns'));
 const SitePrn = lazy(() => import('./pages/site/Prn'));
-const PrnForm = lazy(() => import('./pages/site/PrnForm'));
+const RaisePrn = lazy(() => import('./pages/site/RaisePrn'));
+const EditPrn = lazy(() => import('./pages/site/RaisePrn').then((m) => ({ default: m.EditPrn })));
 const SiteReceive = lazy(() => import('./pages/site/Receive'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const PlanReports = lazy(() => import('./pages/planning/PlanReports'));
@@ -551,6 +552,7 @@ function Shell({ children }) {
   const [navOpen, setNavOpen] = useState(false);
   const [crumbAt, setCrumb] = useState({ path: '', title: '' });
   const crumb = crumbAt.path === pathname ? crumbAt.title : '';
+  const bar = crumbAt.path === pathname ? crumbAt.bar : null;
   useEffect(() => { setNavOpen(false); }, [pathname]);
   // the agreed look goes department by department; these wear it so far
   useEffect(() => {
@@ -678,20 +680,23 @@ function Shell({ children }) {
           <button type="button" className="topbtn hamb" aria-label="Open the menu" onClick={() => setNavOpen(true)}>
             <Icon name="menu" size={17} />
           </button>
-          <button type="button" className="top-tgl" onClick={toggleMini} aria-label={mini ? 'Show the menu' : 'Hide the menu'} title={mini ? 'Show the menu' : 'Hide the menu'}>
+          {bar?.go ? (
+            <button type="button" className="top-back" aria-label="Back" title="Back" onClick={() => bar.go()}><Icon name="arrowLeft" size={19} /></button>
+          ) : null}
+          <button type="button" className="top-tgl" hidden={!!bar?.go} onClick={toggleMini} aria-label={mini ? 'Show the menu' : 'Hide the menu'} title={mini ? 'Show the menu' : 'Hide the menu'}>
             <Icon name={mini ? 'panelShut' : 'panelOpen'} size={17} />
           </button>
-          <span className="top-vsep" aria-hidden="true" />
+          <span className="top-vsep" aria-hidden="true" hidden={!!bar?.go} />
           <div className="crumb">
-            <span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
+            {bar ? <h1 className="top-title">{bar.title}</h1> : <><span className="muted">{ROLE_SHORT[user.department] || user.department}</span>
             <span className="sep">/</span><b>{topTitle}</b>
-            {crumb && screen && (pathname !== screen.to || upTo) && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}
+            {crumb && screen && (pathname !== screen.to || upTo) && crumb !== topTitle ? <><span className="sep">/</span><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{crumb}</span></> : null}</>}
             {viewOnly && (
               <Status tone="neutral" icon="eye" label="View only"
                 hint={`You oversee ${section.label}; its own team does the work here`} />
             )}
           </div>
-          <button type="button" className="topbtn top-search" onClick={() => setCmdOpen(true)} aria-label="Search sites, BOQs and pages">
+          <button type="button" className="topbtn top-search" hidden={!!bar} onClick={() => setCmdOpen(true)} aria-label="Search sites, BOQs and pages">
             <Icon name="search" size={16} /><span>Search</span><kbd>Ctrl K</kbd>
           </button>
           <span className="top-date" aria-label="Today"><Icon name="calendar" size={15} />{new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
@@ -784,6 +789,21 @@ export const PageHead = ({ title, sub, actions, back, pre, badge }) => {
     </div>
   );
 };
+/**
+ * A screen that fills the page puts its name, and the way back, in the top
+ * bar: no title row and no search there. `back`: an address, or what to do.
+ */
+export function BarTitle({ title, back }) {
+  const nav = useNavigate();
+  const setCrumb = useContext(AppCtx)?.setCrumb;
+  const { pathname } = useLocation();
+  const way = useRef(back); way.current = back;
+  const has = !!back;
+  useEffect(() => {
+    if (setCrumb) setCrumb({ path: pathname, title, bar: { title, go: has ? () => (typeof way.current === 'function' ? way.current() : nav(way.current)) : null } });
+  }, [title, pathname, has, setCrumb]); // eslint-disable-line react-hooks/exhaustive-deps
+  return null;
+}
 /** Somewhere this login does not go. */
 /**
  * An address this login has no screen for (typed, or an old bookmark): go to
@@ -1107,9 +1127,9 @@ function Workspace({ user, access, signOut }) {
                 <Route path="/suppliers" element={<ProcSuppliers />} />
                 <Route path="/indents" element={<SitePrns />} />
                 <Route path="/site/home" element={<SiteHome />} />
-                <Route path="/indents/new" element={<PrnForm />} />
+                <Route path="/indents/new" element={<RaisePrn />} />
                 <Route path="/indents/:id" element={<SitePrn />} />
-                <Route path="/indents/:id/edit" element={<PrnForm />} />
+                <Route path="/indents/:id/edit" element={<EditPrn />} />
                 <Route path="/admin/users" element={<MgmtAccess />} />
                 <Route path="/help" element={<HowWorkMoves />} />
                 <Route path="/help/glossary" element={<Glossary />} />

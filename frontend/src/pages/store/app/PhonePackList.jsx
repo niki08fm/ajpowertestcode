@@ -58,7 +58,7 @@ export default function PhonePackList() {
               <article key={s.id} className={`sa-order ${s.k}`}>
                 <header><span className={`stt ${s.k}`}><i />{s.label}</span><span className="po plain">{`${s.prns.length} ${s.prns.length === 1 ? "PRN" : "PRNs"}`}</span></header>
                 <b className="sup">{s.site}</b>
-                <span className="left">{s.prns.map((p) => p.prn.docNo.replace(/^PRN\/\d\d-\d\d\//, 'PRN ')).join(' · ')}</span>
+                <span className="left">{s.prns.map((p) => p.prn.docNo.replace(/^(C?PRN)\/\d\d-\d\d\//, '$1 ')).join(' · ')}</span>
                 <div className="sa-pk-meter">
                   <span className="n"><b>{s.items}</b><small>{s.items === 1 ? 'item ready' : 'items ready'}</small></span>
                   {s.waiting ? <span className="n w"><b>{s.waiting}</b><small>waiting for stock</small></span> : null}

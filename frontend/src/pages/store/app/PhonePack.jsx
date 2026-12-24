@@ -137,7 +137,7 @@ function Flow({ siteId, store, lines }) {
           return (
             <button key={key(x)} type="button" className={`rcm-row ${st}`} onClick={() => { setI(k); setStage('pick'); top0(); }}>
               <span className="dot">{st === 'full' ? <Icon name="check" size={13} /> : st === 'none' ? <Icon name="x" size={13} /> : st === 'part' ? '½' : ''}</span>
-              <span className="nm"><small>{`${x.prn.docNo.replace(/^PRN\/\d\d-\d\d\//, 'PRN ')} · ${x.code}`}</small>{x.name}</span>
+              <span className="nm"><small>{`${x.prn.docNo.replace(/^(C?PRN)\/\d\d-\d\d\//, '$1 ')} · ${x.code}`}</small>{x.name}</span>
               <span className="q">{st === 'todo' ? <>{num(x.ready)} <small>{x.uom}</small></> : <><b>{num(s.q)}</b><small>{` / ${num(x.ready)} ${x.uom}`}</small>{why ? <em className={`why ${s.v.why}`}>{why}</em> : null}</>}</span>
             </button>
           );

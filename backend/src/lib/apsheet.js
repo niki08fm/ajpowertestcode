@@ -40,13 +40,17 @@ async function sheet(type, id, user) {
                            LEFT JOIN boqs b ON b.id = (SELECT MAX(b2.id) FROM boqs b2 WHERE b2.site_id = i.site_id) WHERE i.id = ?`, [id]);
     if (!r) throw notFound('No such PRN');
     out.docNo = r.doc_no; siteName = r.site;
-    const rep = r.kind === 'REPLACEMENT';
-    out.kv = [['Project', r.site], ['Against', rep ? 'Replacement for what was sent to another site' : r.boq_no || '—'], ['Raised by', r.by_name || '—', iso(r.indent_date)], ['Needed by', iso(r.needed_by) || '—']];
+    const rep = r.kind === 'REPLACEMENT'; const con = r.kind === 'CONSUMABLE';
+    out.kv = [['Project', r.site], ['Against', rep ? 'Replacement for what was sent to another site' : con ? 'Consumables' : r.boq_no || '—'], ['Raised by', r.by_name || '—', iso(r.indent_date)], ['Needed by', iso(r.needed_by) || '—']];
     const ls = await many(`SELECT il.qty, il.over_qty, it.code, it.name, u.code AS uom, bl.sno, bl.est_qty, bl.var_qty, bl.item_qty,
                                   (SELECT wol.qty + bwl.var_qty FROM boq_wo_lines bwl JOIN work_order_lines wol ON wol.id = bwl.wo_line_id WHERE bwl.id = bl.boq_wo_line_id) AS wo_qty
                              FROM indent_lines il JOIN items it ON it.id = il.item_id JOIN uoms u ON u.id = it.uom_id
                              LEFT JOIN boq_lines bl ON bl.id = il.boq_line_id WHERE il.indent_id = ? ORDER BY il.id`, [id]);
-    if (rep) {
+    if (con) {
+      out.tables.push({ title: 'What it asks for',
+        cols: [{ k: 'i', label: 'Item', sub: 'c' }, { k: 'q', label: 'Asked', al: 'r' }],
+        rows: ls.map((l, i) => ({ i: l.name, c: l.code, q: `${Q(l.qty)} ${l.uom}`, _key: i })) });
+    } else if (rep) {
       out.tables.push({ title: 'What it asks for', sub: 'Replaces stock this site sent to another site — it does not count against the BOQ',
         cols: [{ k: 'i', label: 'Item', sub: 'c' }, { k: 'q', label: 'Asked', al: 'r' }],
         rows: ls.map((l, i) => ({ i: l.name, c: l.code, q: `${Q(l.qty)} ${l.uom}`, _key: i })) });

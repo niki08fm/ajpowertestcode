@@ -118,8 +118,8 @@ router.get('/:id/overview', wrap(async (req, res) => {
     one(`SELECT SUM(consumed_qty) AS consumed FROM v_site_consumption WHERE site_id = ?`, [sid]),
     one(`SELECT id, JSON_LENGTH(lines_json) AS n, updated_at FROM work_order_drafts WHERE site_id = ? ORDER BY id DESC LIMIT 1`, [sid]),
     one(`SELECT
-           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind = 'DEMAND' AND status <> 'DRAFT') AS prns,
-           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind = 'DEMAND' AND status IN ('SUBMITTED','RETURNED')) AS prns_waiting,
+           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind IN ('DEMAND', 'CONSUMABLE') AND status <> 'DRAFT') AS prns,
+           (SELECT COUNT(*) FROM indents WHERE site_id = ? AND kind IN ('DEMAND', 'CONSUMABLE') AND status IN ('SUBMITTED','RETURNED')) AS prns_waiting,
            (SELECT COUNT(*) FROM bills WHERE site_id = ? AND status = 'RAISED') AS bills,
            (SELECT COUNT(*) FROM boq_amendments WHERE boq_id = ?) AS amendments,
            (SELECT COUNT(*) FROM audit_log WHERE entity = 'BOQ' AND entity_id = ?) AS boq_changes`,

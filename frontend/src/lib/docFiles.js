@@ -21,7 +21,7 @@ export function prnPdf(r, tag, late) {
   const top = () => P.head(d, 'PRN STATUS', r.docNo, `Printed ${D(new Date().toISOString(), true)}`);
   let y = top();
   const signed = (r.approval?.steps || []).filter((s) => s.state === 'APPROVED').map((s) => s.by).filter(Boolean);
-  y = P.kv(d, y, [['Site', r.site.name], ['Against', r.boqDocNo || '-'], ['Raised by', `${r.raisedBy || '-'}, ${D(r.indentDate, true)}`],
+  y = P.kv(d, y, [['Site', r.site.name], ['Against', r.kind === 'CONSUMABLE' ? 'Consumables' : r.boqDocNo || '-'], ['Raised by', `${r.raisedBy || '-'}, ${D(r.indentDate, true)}`],
     ['Needed by', `${D(r.neededBy, true)}${late ? ' (late)' : ''}`, late ? TC('stopped') : null], ['Status', tag[0], TC(tag[1])],
     ['Approved by', r.approval && !r.approval.levels ? 'Raised by the project manager' : signed.length ? signed.join(', ') : '-']]);
   const items = (r.flow || []).map((f, i) => ({ f, i, got: Number(f.at_site_qty) || 0, left: Math.max(0, (Number(f.indented_qty) || 0) - (Number(f.at_site_qty) || 0)) }));

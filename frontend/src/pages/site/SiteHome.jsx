@@ -40,7 +40,7 @@ export default function SiteHome() {
     { t: 'Take back', s: 'What a worker brings back', icon: 'undo', go: () => nav('/site/returns') },
     { t: 'Receive deliveries', s: 'Challans and direct POs', icon: 'down', n: toRcv, go: () => nav('/site/inbox') },
   ] : [
-    { t: 'Raise a PRN', s: 'Ask for material against the BOQ', icon: 'plus', pri: true, go: () => nav('/indents/new') },
+    { t: 'Raise a PRN', s: 'Billable or consumable', icon: 'plus', pri: true, go: () => nav('/indents/new') },
     { t: 'Receive deliveries', s: 'Challans and direct POs', icon: 'down', n: toRcv, go: () => nav('/site/inbox') },
     pm ? { t: 'Approvals', s: 'PRNs from your site team', icon: 'inbox', go: () => nav('/approvals') }
       : { t: 'PRNs', s: 'Still to receive', icon: 'clip', n: d.open.length, go: () => nav('/indents') },

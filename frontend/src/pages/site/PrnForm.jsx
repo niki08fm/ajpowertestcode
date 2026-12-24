@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { PageHead, useApp } from '../../App';
+import { BarTitle, useApp } from '../../App';
 import { api } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast, Clamp } from '../../components/ui';
-import { Btn, Card, Banner, Field, Inp, Sel, Tag } from '../../components/proto';
+import { Btn, Card, Banner, Tag } from '../../components/proto';
 import DataTable from '../../components/DataTable';
 import { Icon } from '../../components/icons';
 import { D, todayIso } from '../../lib/fmt';
 import { XL } from '../../lib/xlsx';
+import '../../prn.css';
 
 const num = (n) => (Math.round((Number(n) || 0) * 1000) / 1000).toLocaleString('en-IN');
 const r3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
@@ -68,16 +69,20 @@ function readPrnSheet(grid, sheet) {
  * nothing is chosen for it. One make is that make; no makes is one item.
  * Or download the sheet, fill it in
  * Excel and upload it. Quantities only.
+ * `keep`: where what is typed is held while the PRN is changed to
+ * consumables and back (RaisePrn); `onChange` goes to that question.
  */
-export default function PrnForm() {
+export default function PrnForm({ keep, onChange }) {
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
-  const { allSites, siteId, user } = useApp();
+  const { allSites, siteId } = useApp();
   const ex = useApi(id ? `/indents/${id}` : null, [id]);
   const ready = (allSites || []).filter((s) => s.boq && ['LOCKED', 'AMENDMENT_DUE'].includes(s.boq.state));
-  const [f, setF] = useState(null);
-  const [go, setGo] = useState(!!id);
+  const [f, setF] = useState(keep?.boq || null);
+  useEffect(() => { if (keep && f) keep.boq = f; }, [f, keep]);
+  const [go, setGo] = useState(!!id || !!keep?.go);
+  useEffect(() => { if (keep) keep.go = go; }, [go, keep]);
   const [up, setUp] = useState(null);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -96,15 +101,18 @@ export default function PrnForm() {
       setF({ site: String(pick.id), need: addDays(14), ask: {}, make: {}, wo: {}, auto: {} });
     }
   }, [id, ex.data, ready.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  // another site picked in the top bar: its own BOQ, nothing typed yet
+  useEffect(() => {
+    if (id || !siteId || !ready.some((s) => s.id === siteId)) return;
+    setF((x) => (!x || x.site === String(siteId) ? x : { site: String(siteId), need: x.need, ask: {}, make: {}, wo: {}, auto: {} }));
+  }, [siteId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const site = f ? (allSites || []).find((s) => String(s.id) === f.site) : null;
   const boqId = id ? ex.data?.boqId : site?.boq?.id;
   const sh = useApi(boqId ? `/indents/boq/${boqId}/sheet` : null, [boqId]);
-  const head = (
-    <PageHead back={{ to: '/indents', label: 'PRNs' }} title={id ? `Change ${ex.data?.docNo || ''}` : 'Raise a PRN'}
-      sub="The site’s BOQ as it was prepared. Type a quantity against the lines you need." />
-  );
-  const body = (x) => <>{head}<div className="page-body">{x}</div></>;
+  const head = <BarTitle title={id ? `Change ${ex.data?.docNo || ''}` : 'Raise a PRN'} back={id || !onChange ? () => nav(-1) : onChange} />;
+  const type = <span className="cp-type" style={id ? { paddingRight: 14 } : null}>Billable{id ? null : <button type="button" onClick={onChange}>Change</button>}</span>;
+  const body = (x) => <>{head}<div className="page-body" style={{ paddingTop: 20 }}><div>{type}</div>{x}</div></>;
 
   if (ex.error) return body(<ErrorNote error={ex.error} onRetry={ex.reload} />);
   // the project manager a sent PRN is waiting on may correct it, then approve it
@@ -114,27 +122,26 @@ export default function PrnForm() {
 
   // before a new PRN: finish a draft, or be sure another PRN is wanted
   if (!id && !go && mine.data) {
-    const drafts = mine.data.filter((p) => p.status === 'DRAFT' && p.mine);
-    const open = mine.data.filter((p) => p.order === 2);
+    const drafts = mine.data.filter((p) => p.kind !== 'CONSUMABLE' && p.status === 'DRAFT' && p.mine);
+    const open = mine.data.filter((p) => p.kind !== 'CONSUMABLE' && p.order === 2);
     if (drafts.length || open.length) {
       return body(
         <div style={{ maxWidth: '860px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
           {drafts.length ? (
-            <Card title={drafts.length === 1 ? 'You have a draft PRN' : `You have ${drafts.length} draft PRNs`} sub="A draft holds nothing against the BOQ. Carry on with it, or delete it if it is not needed any more." flush>
+            <Card title={drafts.length === 1 ? 'You have a draft PRN' : `You have ${drafts.length} draft PRNs`} flush>
               <DataTable tools={false} rows={drafts.map((p) => ({ id: p.docNo, proj: p.site, need: D(p.neededBy), what: p.what || 'nothing typed yet', _key: p.id, _id: p.id }))}
                 cols={[{ k: 'id', label: 'Draft', kind: 'code', sub: 'proj' }, { k: 'need', label: 'Needed by' }, { k: 'what', label: 'What is on it' },
                   { k: 'x', label: '', render: (r) => <div className="gap" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}><Btn kind="sm pri" onClick={() => nav(`/indents/${r._id}/edit`)}>Continue it</Btn></div> }]} />
             </Card>
           ) : null}
           {open.length ? (
-            <Card title={open.length === 1 ? 'One PRN is still open' : `${open.length} PRNs are still open`} sub="These have material still to come. Check the item is not already on one of them before raising another." flush>
+            <Card title={open.length === 1 ? 'One PRN is still open' : `${open.length} PRNs are still open`} flush>
               <DataTable tools={false} rows={open.map((p) => ({ id: p.docNo, raised: `raised ${D(p.raised)}`, st: p.stage, pend: p.status === 'APPROVED' ? p.stillToCome : p.what, need: D(p.neededBy), _key: p.id, onClick: () => nav(`/indents/${p.id}`) }))}
                 cols={[{ k: 'id', label: 'PRN', kind: 'code', sub: 'raised' }, { k: 'st', label: 'Status', kind: 'tag' }, { k: 'pend', label: 'Still to come' }, { k: 'need', label: 'Needed by' }]} />
             </Card>
           ) : null}
           <div className="card pad" style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ flex: 1, minWidth: '240px' }}><b>{drafts.length && open.length ? 'Still want a new PRN?' : drafts.length ? 'Start a new PRN instead?' : 'Raise another PRN anyway?'}</b>
-              <small className="muted" style={{ display: 'block' }}>{`The new one is a separate PRN${drafts.length ? '; your draft stays as it is.' : '.'}`}</small></span>
+            <span style={{ flex: 1, minWidth: '240px' }}><b>{drafts.length && open.length ? 'Still want a new PRN?' : drafts.length ? 'Start a new PRN instead?' : 'Raise another PRN anyway?'}</b></span>
             <Btn onClick={() => nav(-1)}>Cancel</Btn><Btn kind="pri" icon="plus" onClick={() => setGo(true)}>Raise a new PRN</Btn>
           </div>
         </div>,
@@ -169,7 +176,7 @@ export default function PrnForm() {
   const makeOf = (c) => f.make[c.boq_line_id] || (c.makes?.length === 1 ? String(c.makes[0].id) : '');
   const noMake = asked.filter((r) => r.c.makes?.length > 1 && !makeOf(r.c));
   const roll = {}; const order = [];
-  asked.forEach((r) => { const k = `${r.c.item_id}-${makeOf(r.c)}`; if (!roll[k]) { order.push(k); roll[k] = { c: r.c, qty: 0, from: [] }; } roll[k].qty += r.typed; roll[k].from.push(`${r.c.sno}-${num(r.typed)}`); });
+  asked.forEach((r) => { const k = `${r.c.item_id}-${makeOf(r.c)}`; if (!roll[k]) { order.push(k); roll[k] = 1; } });
   const setWo = (w, v) => {
     const n = Number(v); const a = { ...f.ask }; const au = { ...f.auto }; const wo = { ...f.wo, [w.wo_line_id]: v };
     w.items.forEach((c) => { if (!v || !(n > 0)) { delete a[c.boq_line_id]; delete au[c.boq_line_id]; } else { a[c.boq_line_id] = String(r3(Number(c.item_qty) * n)); au[c.boq_line_id] = 1; } });
@@ -196,6 +203,7 @@ export default function PrnForm() {
       } else {
         out = await api.post('/indents', { siteId: Number(f.site), indentDate: todayIso(), neededBy: f.need, lines, send });
       }
+      if (keep) delete keep.boq;
       toast(`${out.docNo || 'The PRN'} ${send ? 'sent for approval.' : 'saved as a draft.'}`, 'ok');
       nav(`/indents/${out.id}`);
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }
@@ -221,83 +229,61 @@ export default function PrnForm() {
     try { const r = await XL.save(`PRN sheet - ${S.site.name} - ${S.docNo.replace(/\//g, '-')}.xlsx`, prnSheet(S)); if (r === 'saved') toast('PRN sheet downloaded. Fill “This PRN” and upload it here.'); }
     catch (err) { toast(err.message, 'bad'); }
   };
-  const pm = site?.pm || null;
-  const whoApproves = pm && Number(pm.id) === Number(user.id) ? 'You are the project manager, so it needs no approval.'
-    : pm ? `${pm.name}, the project manager, approves it.` : 'The site’s GM approves it first, then Management.';
   const amendDue = S.woLines.some((w) => w.items.some((c) => Number(c.over_qty) > 0));
 
   return (
     <>
       {head}
-      <div className="page-body">
-        {byPm ? <Banner tone="info"><b>{`${ex.data.docNo} is waiting for your approval.`}</b> Change a quantity, remove a line by clearing it, or add one. Then save, or save and approve in one go.</Banner> : null}
-        {ex.data?.status === 'RETURNED' ? <Banner tone="bad"><b>Sent back:</b> {[...(ex.data.events || [])].reverse().find((e) => e.action === 'RETURNED')?.note || ''}</Banner> : null}
-        <div className="form" style={{ maxWidth: '720px' }}>
-          {id ? <Field label="Site"><div className="inp" style={{ display: 'flex', alignItems: 'center' }}>{S.site.name}</div></Field>
-            : <Field label="Site"><Sel value={f.site} onChange={(v) => setF({ site: v, need: f.need, ask: {}, make: {}, wo: {}, auto: {} })} options={ready.map((s) => [String(s.id), s.name])} /></Field>}
-          <Field label="Needed at site by"><Inp type="date" value={f.need} min={todayIso()} onChange={(v) => set({ need: v })} /></Field>
+      <div className="cp">
+        {byPm ? <p className="cp-alert"><b>{`${ex.data.docNo} is waiting for your approval.`}</b></p> : null}
+        {ex.data?.status === 'RETURNED' ? <p className="cp-alert bad"><b>Sent back: </b>{[...(ex.data.events || [])].reverse().find((e) => e.action === 'RETURNED')?.note || ''}</p> : null}
+        {amendDue || stop ? <p className="cp-alert">{amendDue ? 'Some lines are already past the estimate and wait for an amendment.' : ''}{amendDue && stop ? ' ' : ''}{stop ? 'This BOQ stops at its estimate: a PRN cannot ask for more.' : ''}</p> : null}
+        <div className="cp-row">
+          {type}
+          <Btn kind="sm" icon="down" onClick={getSheet}>Download sheet</Btn>
+          <label className="btn sm"><Icon name="up" size={15} />Upload filled sheet<input type="file" accept=".xlsx,.csv" aria-label="Upload the filled PRN sheet" style={{ display: 'none' }} onChange={onFile} /></label>
+          <span className="sp" />
+          {!id && allSites.length > 1 && String(siteId) !== f.site ? <label className="cp-lab">Site <select className="inp" value={f.site} onChange={(e) => setF({ site: e.target.value, need: f.need, ask: {}, make: {}, wo: {}, auto: {} })}>{ready.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label> : null}
+          <label className="cp-lab">Needed at site by <input className="inp" type="date" min={todayIso()} value={f.need} onChange={(e) => set({ need: e.target.value })} /></label>
         </div>
-        <div className="xl-bar"><Icon name="grid" size={17} />
-          <span><b>Fill it in Excel instead</b><small>Download this BOQ as a sheet, type what you need in “This PRN”, and upload it back here.</small></span>
-          <Btn kind="sm" icon="down" onClick={getSheet}>Download the sheet</Btn>
-          <label className="btn sm"><Icon name="up" size={15} />Upload the filled sheet<input type="file" accept=".xlsx,.csv" aria-label="Upload the filled PRN sheet" style={{ display: 'none' }} onChange={onFile} /></label>
-        </div>
-        <Banner tone={amendDue ? 'warn' : 'info'}>
-          {amendDue ? <b>This BOQ is already past its estimate on some lines and is waiting for an amendment. </b> : null}
-          {stop ? <>On this BOQ the estimate is a <b>hard stop</b>: a PRN cannot ask for more than the estimate. That holds on <b>RA</b> (rate only) lines too.</>
-            : <>This BOQ allows asking for more than the estimate{Number(pol.overPct) ? <> — up to <b>{Number(pol.overPct)}%</b> more</> : <> with <b>no ceiling</b></>}. Anything past the estimate is flagged for a BOQ amendment. Lines marked <b>RA</b> (rate only) have no quantity, so ask for what the work needs.</>}
-        </Banner>
-        <Card title="BOQ lines" sub={`${S.docNo}. “Already requested” is what earlier PRNs asked for that item on this BOQ, whatever line it was on. An item that comes in more than one make needs you to choose the make.`} flush>
-          <div className="tw"><table className="bq" style={{ minWidth: '1060px' }}>
-            <thead><tr>
-              <th style={{ width: '58px' }}>Sl no</th><th style={{ width: '110px' }}>Item code</th><th style={{ minWidth: '240px' }}>Description</th><th style={{ width: '64px' }}>Unit</th>
-              <th className="r" style={{ width: '90px' }}>BOQ qty</th><th className="r" style={{ width: '100px' }}>Estimate</th><th className="r" style={{ width: '118px' }}>Already requested</th>
-              <th className="r" style={{ width: '120px' }}>This PRN</th><th style={{ width: '190px' }}>Against estimate</th>
-            </tr></thead>
+        <section className="cp-card cp-grow">
+          <div className="cp-sc"><table className="lt cp-t">
+            <thead><tr><th>Sl no</th><th>Item code</th><th>Description</th><th>Unit</th><th className="r">BOQ qty</th><th className="r">Estimate</th><th className="r">Already asked</th><th className="r">This PRN</th><th>Against estimate</th></tr></thead>
             <tbody>
               {S.woLines.filter((w) => w.items.length).map((w) => {
                 const mineRows = rows.filter((r) => r.w === w); const wv = f.wo[w.wo_line_id] || '';
                 const isRa = !!Number(w.is_ra);
                 return [
-                  <tr key={`w${w.wo_line_id}`} className="wo-row">
-                    <td className="sn"><b>{w.sno}</b></td><td />
-                    <td className="clamp-td"><Clamp bold text={w.description} /><small>{`Work order line · ${mineRows.length} ${mineRows.length === 1 ? 'item' : 'items'}`}</small></td>
-                    <td>{w.uom}</td><td className="r mono"><b>{ra(w.effective_qty, isRa)}</b></td><td className="r mono">{ra(w.effective_est, isRa)}</td><td />
-                    <td><input className="inp num" style={{ fontWeight: 600 }} placeholder="Qty" inputMode="decimal" title="Type once here and every item under it follows"
+                  <tr key={`w${w.wo_line_id}`} className="wo">
+                    <td className="hs">{w.sno}</td><td className="hs" />
+                    <td className="nmc clamp-td"><Clamp bold text={w.description} /></td>
+                    <td data-l="Unit">{w.uom}</td><td className="r" data-l="BOQ qty">{ra(w.effective_qty, isRa)}</td><td className="r" data-l="Estimate">{ra(w.effective_est, isRa)}</td><td className="hs" />
+                    <td className="r" data-l="This PRN"><input className="inp num q" placeholder="Qty" inputMode="decimal" title="Fills every item under this line"
                       aria-label={`Quantity for work order line ${w.sno}; fills every item under it`} value={wv} onChange={(e) => setWo(w, clean(e.target.value))} /></td>
-                    <td>{Number(wv) > 0 ? <Tag tone="info">{`Fills ${mineRows.length} ${mineRows.length === 1 ? 'item' : 'items'} below`}</Tag> : <small className="muted">Type here to fill every item, or per item below</small>}</td>
+                    <td className="hs" />
                   </tr>,
                   ...mineRows.map((r) => {
                     const c = r.c; const auto = f.auto[c.boq_line_id];
                     return (
-                      <tr key={c.boq_line_id} className="kid" style={r.typed ? { background: 'var(--brand-soft)' } : null}>
-                        <td className="sn">{c.sno}</td><td><span className="code">{c.item_code}</span></td>
-                        <td>{c.item_name}
+                      <tr key={c.boq_line_id} className={`kid${r.typed ? ' has' : ''}`}>
+                        <td className="hs">{c.sno}</td><td className="hs"><span className="code">{c.item_code}</span></td>
+                        <td className="nmc">{c.item_name}
                           {c.makes?.length > 1 ? (
-                            <select className="inp" aria-label={`Make for ${c.item_name}`} aria-invalid={r.typed > 0 && !makeOf(c) ? 'true' : undefined}
-                              title={`${c.item_name} comes in ${c.makes.length} makes${c.makes_from === 'BOQ' ? ' on this BOQ' : ''} — choose the one you need`}
-                              style={{ display: 'block', marginTop: 4, minHeight: 28, padding: '2px 6px', fontSize: '12px', maxWidth: 240,
-                                ...(r.typed > 0 && !makeOf(c) ? { borderColor: 'var(--red)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--red) 18%, transparent)' } : null) }}
+                            <select className={`inp mk${r.typed > 0 && !makeOf(c) ? ' need' : ''}`} aria-label={`Make for ${c.item_name}`} aria-invalid={r.typed > 0 && !makeOf(c) ? 'true' : undefined} style={{ display: 'block', marginTop: 6 }}
                               value={makeOf(c)} onChange={(e) => set({ make: { ...f.make, [c.boq_line_id]: e.target.value } })}>
                               <option value="" disabled>{`Choose a make (${c.makes.length})`}</option>
                               {c.makes.map((m) => <option key={m.id} value={m.id}>{m.pref ? `Preference ${m.pref} · ${m.name}` : m.name}</option>)}
                             </select>
-                          ) : c.makes?.length === 1 ? <small>{c.makes[0].name}</small> : null}
+                          ) : c.makes?.length === 1 ? <span className="sub">{c.makes[0].name}</span> : null}
                         </td>
-                        <td>{c.uom}</td><td className="r mono">{ra(c.boq_qty, r.isRa)}</td>
-                        <td className="r mono">{ra(c.effective_est, r.isRa)}{Number(c.var_qty) ? <small>{`incl. ${Number(c.var_qty) > 0 ? '+' : ''}${num(c.var_qty)} amended`}</small> : null}</td>
-                        <td className="r mono">{Number(c.item_indented_qty) > 0 ? num(c.item_indented_qty) : <span className="muted">None yet</span>}</td>
-                        <td><input className="inp num" placeholder="0" inputMode="decimal" aria-label={`Quantity of ${c.item_name} on line ${c.sno}`}
-                          title={auto ? `${num(c.item_qty)} per unit of the work order line — type over it to change this one item` : undefined}
-                          style={auto ? { background: 'var(--brand-soft)', borderColor: 'var(--brand)' } : undefined}
-                          value={f.ask[c.boq_line_id] || ''} onChange={(e) => setItem(c.boq_line_id, clean(e.target.value))} /></td>
-                        <td>
-                          {auto ? <small className="muted" style={{ display: 'block', marginBottom: '3px' }}>{`From the line · ${num(c.item_qty)} per unit`}</small> : null}
-                          {r.typed > 0 && c.makes?.length > 1 && !makeOf(c) ? <Tag tone="stopped">Choose a make</Tag> : null}
-                          {!r.typed ? <span className="muted">—</span> : r.over > 0.0005
-                            ? <Tag tone={r.bad ? 'stopped' : 'attention'}>{r.isRa ? 'RA · hard stop' : `${num(r.over)} over · ${r.pct.toFixed(1)}%`}</Tag>
-                            : <Tag tone="done">{r.free ? 'RA · rate only' : 'Within estimate'}</Tag>}
-                        </td>
+                        <td data-l="Unit">{c.uom}</td><td className="r" data-l="BOQ qty">{ra(c.boq_qty, r.isRa)}</td>
+                        <td className="r" data-l="Estimate">{ra(c.effective_est, r.isRa)}{Number(c.var_qty) ? <span className="sub">{`incl. ${Number(c.var_qty) > 0 ? '+' : ''}${num(c.var_qty)} amended`}</span> : null}</td>
+                        <td className="r" data-l="Already asked">{Number(c.item_indented_qty) > 0 ? num(c.item_indented_qty) : '—'}</td>
+                        <td className="r" data-l="This PRN"><input className="inp num q" placeholder="0" inputMode="decimal" aria-label={`Quantity of ${c.item_name} on line ${c.sno}`}
+                          title={auto ? `${num(c.item_qty)} per unit of the work order line` : undefined} value={f.ask[c.boq_line_id] || ''} onChange={(e) => setItem(c.boq_line_id, clean(e.target.value))} /></td>
+                        <td data-l="Against estimate">{!r.typed ? '—' : c.makes?.length > 1 && !makeOf(c) ? <Tag tone="stopped">Choose a make</Tag>
+                          : r.over > 0.0005 ? <Tag tone={r.bad ? 'stopped' : 'attention'}>{r.isRa ? 'RA · hard stop' : `${num(r.over)} over · ${r.pct.toFixed(1)}%`}</Tag>
+                            : <Tag tone="done">{r.free ? 'RA · rate only' : 'Within estimate'}</Tag>}</td>
                       </tr>
                     );
                   }),
@@ -305,25 +291,13 @@ export default function PrnForm() {
               })}
             </tbody>
           </table></div>
-        </Card>
-        {order.length ? (
-          <Card title="Items on this PRN" sub="After approval the store and Procurement see one line per item, whatever BOQ line it was asked for on" flush>
-            <DataTable tools={false} rows={order.map((k) => {
-              const x = roll[k]; const mk = x.c.makes?.find((m) => String(m.id) === makeOf(x.c));
-              return { c: x.c.item_code, n: x.c.item_name, mk: mk ? `${mk.name}${mk.pref && x.c.makes.length > 1 ? ` · preference ${mk.pref}` : ''}` : (x.c.makes?.length > 1 ? 'Make not chosen yet' : ''), u: x.c.uom, q: num(x.qty), from: x.from.join(', '), _key: k };
-            })} cols={[{ k: 'c', label: 'Item code', kind: 'code' }, { k: 'n', label: 'Item', sub: 'mk' }, { k: 'u', label: 'Unit' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'from', label: 'From BOQ lines' }]} />
-          </Card>
-        ) : null}
-        <div className="card pad" style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <span><b className="mono" style={{ fontSize: '18px' }}>{asked.length}</b> <span className="muted">{asked.length === 1 ? 'BOQ line asked for' : 'BOQ lines asked for'}</span></span>
-          <span><b className="mono" style={{ fontSize: '18px' }}>{order.length}</b> <span className="muted">{order.length === 1 ? 'item' : 'items'}</span></span>
-          <span><b className={`mono ${overRows.length ? (overRows.some((r) => r.bad) ? 'bad-t' : 'warn-t') : ''}`} style={{ fontSize: '18px' }}>{overRows.length}</b> <span className="muted">past the estimate</span></span>
-          {noMake.length ? <span><b className="mono bad-t" style={{ fontSize: '18px' }}>{noMake.length}</b> <span className="muted">{noMake.length === 1 ? 'needs a make' : 'need a make'}</span></span> : null}
-          <span className="muted" style={{ flex: 1, minWidth: '140px', fontSize: '12.5px' }}>{noMake.length ? 'Choose a make on the lines marked in red.' : byPm ? 'What you change is written in the PRN’s history, old and new, for the site to see.' : asked.length ? whoApproves : 'Type a quantity to continue.'}</span>
-          <Btn onClick={() => nav(-1)}>Cancel</Btn>
-          <Btn disabled={!asked.length || busy || noMake.length > 0 || (byPm && overRows.some((r) => r.bad))} onClick={() => save(false)}>{byPm ? 'Save changes' : 'Save as draft'}</Btn>
-          <Btn kind="pri" disabled={!asked.length || busy || noMake.length > 0 || overRows.some((r) => r.bad)} onClick={byPm ? () => save(true) : send}>{byPm ? 'Save and approve' : pm && Number(pm.id) === Number(user.id) ? 'Raise the PRN' : 'Send for approval'}</Btn>
-        </div>
+          <footer className="cp-foot">
+            <span>{asked.length ? <><b>{order.length}</b>{order.length === 1 ? ' item' : ' items'}{overRows.length ? <span className={overRows.some((r) => r.bad) ? 'bad' : ''}>{` · ${overRows.length} past the estimate`}</span> : null}{noMake.length ? <span className="bad">{` · ${noMake.length} without a make`}</span> : null}</> : null}</span>
+            <span className="sp" />
+            <Btn kind="sec" disabled={!asked.length || busy || noMake.length > 0 || (byPm && overRows.some((r) => r.bad))} onClick={() => save(false)}>{byPm ? 'Save changes' : 'Save as draft'}</Btn>
+            <Btn kind="pri" disabled={!asked.length || busy || noMake.length > 0 || overRows.some((r) => r.bad)} onClick={byPm ? () => save(true) : send}>{byPm ? 'Save and approve' : 'Send for approval'}</Btn>
+          </footer>
+        </section>
       </div>
       {up ? (
         <Modal title="Quantities are already typed" sub={`${up.file} has quantities on ${up.n} ${up.n === 1 ? 'item line.' : 'item lines.'}`} onClose={() => setUp(null)}

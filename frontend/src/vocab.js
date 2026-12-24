@@ -160,7 +160,7 @@ export function prnApproval(r) {
           `Waiting for ${r.pm_name || names || 'the project manager'} to approve · the only approval it needs`);
       }
       if (on === 'GM') {
-        return s('info', 'With GM', `Waiting for ${r.gm_name || r.gmName || names || 'the site GM'} to approve · level 1 of 2`);
+        return s('info', 'With GM', `Waiting for ${r.gm_name || r.gmName || names || 'the site GM'} to approve · ${Number(r.approval_levels || r.approval?.levels) === 1 ? 'the only approval it needs' : 'level 1 of 2'}`);
       }
       return s('info', 'With Management', level === 1
         ? 'This site has no GM, so Management approves both levels · level 1 of 2'
@@ -173,7 +173,7 @@ export function prnApproval(r) {
           : 'Sent back to the site. Change it and send it again.');
     case 'APPROVED':
       return s('done', 'Approved', Number(r.approval_levels || r.approval?.levels) === 1
-        ? 'Approved by the project manager.' : 'Both approvals done.');
+        ? 'Approved.' : 'Both approvals done.');
     case 'REJECTED':
       return s('stopped', 'Rejected', 'It will not go any further.');
     case 'CANCELLED':

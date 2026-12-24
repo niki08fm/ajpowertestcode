@@ -37,14 +37,14 @@ const STAGE = {
 async function prnRows(req, today) {
   const ids = sitesOf(req);
   const rows = await many(
-    `SELECT i.id, i.doc_no, i.status, i.indent_date, i.needed_by, i.created_at, i.raised_by, i.site_id,
+    `SELECT i.id, i.doc_no, i.status, i.indent_date, i.needed_by, i.created_at, i.raised_by, i.site_id, i.kind,
             s.name AS site_name, u.name AS raised_by_name, p.stage, p.indented_qty, p.at_site_qty, p.item_count,
             (SELECT e.note FROM indent_events e WHERE e.indent_id = i.id AND e.action = 'RETURNED' ORDER BY e.id DESC LIMIT 1) AS sent_back_note
        FROM indents i
        JOIN sites s ON s.id = i.site_id
        LEFT JOIN users u ON u.id = i.raised_by
        LEFT JOIN v_indent_pipeline p ON p.indent_id = i.id
-      WHERE i.kind = 'DEMAND' ${ids ? 'AND i.site_id IN (?)' : ''}
+      WHERE i.kind IN ('DEMAND', 'CONSUMABLE') ${ids ? 'AND i.site_id IN (?)' : ''}
         AND (i.status <> 'DRAFT' OR i.raised_by = ?)
       ORDER BY i.needed_by, i.id`, ids ? [ids.length ? ids : [0], req.user?.id || 0] : [req.user?.id || 0]);
   const IN = rows.length ? rows.map((r) => r.id) : [0];
@@ -67,7 +67,7 @@ async function prnRows(req, today) {
             : [`${(STAGE[r.stage] || ['With procurement'])[0]}${pct && pct < 100 ? ` · ${pct}% at site` : ''}`, late ? 'stopped' : pct > 0 && pct < 100 ? 'attention' : (STAGE[r.stage] || [0, 'info'])[1]];
     const still = left.filter((x) => x.indent_id === r.id && N(x.qty) > 0.0005);
     return {
-      id: r.id, docNo: r.doc_no, status: r.status, siteId: r.site_id, site: r.site_name,
+      id: r.id, docNo: r.doc_no, kind: r.kind, status: r.status, siteId: r.site_id, site: r.site_name,
       raised: iso(r.indent_date || r.created_at), neededBy: iso(r.needed_by), raisedBy: r.raised_by_name,
       mine: Number(r.raised_by) === Number(req.user?.id),
       items: N(r.item_count) || lines.filter((l) => l.indent_id === r.id).length,

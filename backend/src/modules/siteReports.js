@@ -84,7 +84,7 @@ async function prnLines(sites, f) {
             fl.at_store_qty, fl.ordered_qty, fl.received_qty, fl.pending_gm_qty,
             EXISTS (SELECT 1 FROM transfer_requests tr WHERE tr.indent_id = i.id AND tr.status IN ('SUBMITTED', 'ACCEPTED')) AS asked_site
        FROM indents i JOIN v_indent_item_flow fl ON fl.indent_id = i.id
-      WHERE i.site_id IN (?) AND i.kind = 'DEMAND' AND i.status IN ('APPROVED', 'SUBMITTED')
+      WHERE i.site_id IN (?) AND i.kind IN ('DEMAND', 'CONSUMABLE') AND i.status IN ('APPROVED', 'SUBMITTED')
       ORDER BY i.needed_by, i.id`, [ids(sites)]);
   return rows.filter((r) => inRange(r.indent_date, f)).map((r) => {
     const got = Math.min(N(r.at_site_qty), N(r.indented_qty));

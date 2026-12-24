@@ -283,7 +283,7 @@ router.get('/items/:itemId',
         ORDER BY i.needed_by IS NULL, i.needed_by, i.id`, args);
     const lines = prns.length ? await many(
       `SELECT il.indent_id, bl.sno, il.qty
-         FROM indent_lines il JOIN boq_lines bl ON bl.id = il.boq_line_id
+         FROM indent_lines il LEFT JOIN boq_lines bl ON bl.id = il.boq_line_id
         WHERE il.indent_id IN (?) AND il.item_id = ?
           AND ${req.query.makeId ? 'il.make_id = ?' : 'il.make_id IS NULL'}
         ORDER BY bl.sno`,

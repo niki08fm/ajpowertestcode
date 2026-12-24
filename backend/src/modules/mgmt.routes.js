@@ -218,7 +218,7 @@ router.get('/documents', validate(z.object({ kind: z.enum(DOC_KINDS).default('PR
     many(`SELECT p.indent_id AS id, p.doc_no, p.indent_date, p.needed_by, p.status, p.item_count, p.indented_qty, p.at_site_qty, p.in_transit_qty,
                  s.name AS site, u.name AS by_name, DATEDIFF(CURDATE(), p.needed_by) AS days_late
             FROM v_indent_pipeline p JOIN sites s ON s.id = p.site_id JOIN indents i ON i.id = p.indent_id LEFT JOIN users u ON u.id = i.raised_by
-           WHERE p.status <> 'DRAFT' AND i.kind = 'DEMAND'${inScope ? ' AND p.site_id IN (?)' : ''}${br('p.branch_id')}
+           WHERE p.status <> 'DRAFT' AND i.kind IN ('DEMAND', 'CONSUMABLE')${inScope ? ' AND p.site_id IN (?)' : ''}${br('p.branch_id')}
            ORDER BY p.indent_date DESC, p.indent_id DESC LIMIT 1000`, inScope ? [inScope] : []),
     many(`SELECT v.po_id AS id, v.doc_no, v.po_date, v.expected_date, v.status, v.supplier_name, v.deliver_to_name, v.line_count,
                  v.ordered_qty, v.received_qty, v.pending_qty, v.po_value, v.overdue
@@ -301,7 +301,7 @@ router.get('/depts', validate(z.object({ branchId: ID.optional() }), 'query'), w
   const ids = ps.length ? ps.map((p) => p.id) : [0];
   const scope = req.access?.siteIds || null;
   const [prn, dcs, ready, due, decide, poWait] = await Promise.all([
-    one(`SELECT SUM(status = 'SUBMITTED') AS waiting, SUM(status = 'RETURNED') AS back FROM indents WHERE kind = 'DEMAND' AND site_id IN (?)`, [ids]),
+    one(`SELECT SUM(status = 'SUBMITTED') AS waiting, SUM(status = 'RETURNED') AS back FROM indents WHERE kind IN ('DEMAND', 'CONSUMABLE') AND site_id IN (?)`, [ids]),
     one(`SELECT SUM(status IN ('DISPATCHED','PART_ACK')) AS to_sign, SUM(status = 'PART_ACK') AS short FROM delivery_challans WHERE to_site_id IN (?)`, [ids]),
     one(`SELECT COUNT(*) AS n FROM v_indent_item_flow f JOIN indents i ON i.id = f.indent_id WHERE i.status = 'APPROVED' AND f.ready_qty > 0.0005 AND i.site_id IN (?)`, [ids]),
     one(`SELECT COUNT(*) AS n, SUM(v.overdue) AS late FROM v_po_status v WHERE v.status = 'APPROVED' AND v.pending_qty > 0.0005
