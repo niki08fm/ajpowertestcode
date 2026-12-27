@@ -1,0 +1,8 @@
+AJ Power ERP API on :4000 (development)
+demo: GM approves Kokapet towers — POST /boq/2/decide: 403 {"error":{"code":"FORBIDDEN","message":"General Manager oversees this work; the department does it"}}
+demo: Management approves Kokapet towers — POST /boq/2/decide: 403 {"error":{"code":"FORBIDDEN","message":"Management oversees this work; the department does it"}}
+demo: send back Gachibowli — POST /boq/4/decide: 403 {"error":{"code":"FORBIDDEN","message":"General Manager oversees this work; the department does it"}}
+demo: approve PRN — POST /indents/2/decide: 409 {"error":{"code":"CONFLICT","message":"This is not yours to approve at this level"}}
+demo: sign PO/26-27/0001 — POST /purchase-orders/1/decide: 409 {"error":{"code":"CONFLICT","message":"This order is approved, not waiting for approval"}}
+demo: sign RA-1 — POST /bills/1/decide: 409 {"error":{"code":"CONFLICT","message":"This bill is raised, not waiting for approval"}}
+demo: done
