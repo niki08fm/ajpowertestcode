@@ -15,9 +15,9 @@ const { plural } = require('../lib/words');
  *   BOQ qty = item qty x the work order line quantity  (calculated)
  *   Est qty = what Planning expects to procure          (typed)
  *
- * It cannot be submitted until every work order line is prepared, and
- * until it is submitted it saves as a draft. Submitting asks one
- * question — may the site indent past the estimate, and by how much —
+ * It cannot be locked until every work order line is prepared, and
+ * until it is locked it saves as a draft. Locking needs no approval; it
+ * asks one question — may the site indent past the estimate, and by how much —
  * and that answer governs every indent raised afterwards.
  */
 
@@ -67,7 +67,7 @@ router.get('/',
             -- did, so the list can say "with the GM" or "sent back"
             -- without opening every BOQ
             ac.status AS approval_status, ac.level AS approval_level,
-            ac.waiting_since AS approval_since, gu.name AS gm_name,
+            COALESCE(b.locked_at, ac.waiting_since) AS approval_since, gu.name AS gm_name,
             (SELECT e.note FROM approval_chain_events e
               WHERE e.chain_id = ac.id AND e.action = 'RETURNED'
               ORDER BY e.id DESC LIMIT 1) AS returned_note,
@@ -133,6 +133,7 @@ router.post('/prepare',
 /** The whole sheet: every work order line, with whatever is prepared under it. */
 router.get('/:id', wrap(async (req, res) => {
   const boq = await loadBoq(req.params.id);
+  const sent = await one(`SELECT submitted_at FROM boqs WHERE id = ?`, [boq.id]);
   const woLines = await many(
     // qty is the effective quantity — contracted plus whatever an
     // amendment has moved it by — so the preparation sheet and the
@@ -179,7 +180,7 @@ router.get('/:id', wrap(async (req, res) => {
     id: boq.id, docNo: boq.doc_no, status: boq.status, state: boq.state,
     site: { id: boq.site_id, name: boq.site_name, code: boq.site_code },
     client: boq.client_name, workOrder: { docNo: boq.wo_doc_no, clientWoNo: boq.client_wo_no },
-    policy: { overAllow: !!boq.over_allow, overPct: boq.over_pct },
+    policy: { overAllow: !!boq.over_allow, overPct: boq.over_pct }, submittedAt: sent?.submitted_at || null,
     prepared: boq.prepared_count, ofLines: boq.wo_line_count,
     remaining: (boq.wo_line_count || 0) - (boq.prepared_count || 0),
     overLines: boq.over_line_count, worstOverPct: boq.worst_over_pct,
@@ -337,7 +338,6 @@ router.post('/:id/submit',
   wrap(async (req, res) => {
     const boq = await loadBoq(req.params.id);
     if (boq.status === 'LOCKED') throw conflict('Already locked');
-    if (boq.status === 'SUBMITTED') throw conflict('Already waiting for approval');
     if (boq.prepared_count !== boq.wo_line_count) {
       throw badRequest(
         (boq.wo_line_count - boq.prepared_count === 1 ? '1 work order line is not prepared yet'
@@ -346,76 +346,28 @@ router.post('/:id/submit',
       );
     }
     const { overAllow, overPct } = req.body;
-    // Submitting no longer locks it. The BOQ is what every indent,
-    // order and bill on this site is measured against, so it is signed
-    // twice — the site's GM, then Management — and it locks on the
-    // second signature. The beyond-estimate policy travels with it, so
-    // what is being approved includes how far over the estimate the
-    // site may go.
+    // No approval (client, 27 Dec 2026): Planning locks it, and from then
+    // on it is what every PRN, order and bill on this site is measured
+    // against. The beyond-estimate policy is set in the same step.
     await tx(async (conn) => {
-      await run(
-        `UPDATE boqs SET status='SUBMITTED', over_allow=?, over_pct=?, submitted_at=NOW()
+      const done = await run(
+        `UPDATE boqs SET status='LOCKED', over_allow=?, over_pct=?, submitted_at=NOW(), locked_at=NOW(), locked_by=?
           WHERE id=? AND status='DRAFT'`,
-        [overAllow ? 1 : 0, overAllow ? overPct : 0, boq.id], conn
+        [overAllow ? 1 : 0, overAllow ? overPct : 0, req.user?.id || null, boq.id], conn
       );
-      await chain.open(conn, { docType: 'BOQ', docId: boq.id, docNo: boq.doc_no,
-        branchId: boq.branch_id, siteId: boq.site_id, userId: req.user?.id });
+      if (!done.affectedRows) throw conflict('Already locked');
+      // one an approver sent back before BOQs stopped needing approval
+      await run(`UPDATE approval_chains SET status = 'CLOSED' WHERE doc_type = 'BOQ' AND doc_id = ? AND status <> 'APPROVED'`, [boq.id], conn);
       await log(conn, {
-        entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: 'Sent for approval',
+        entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: 'Locked',
         detail: `beyond estimate: ${overAllow ? (overPct ? `${overPct}% allowed` : 'allowed, no ceiling') : 'not allowed'}${req.body.note ? ` · note: ${req.body.note}` : ''}`,
         user: req.user,
       });
     });
     res.json({
-      ok: true, docNo: boq.doc_no, status: 'SUBMITTED',
-      message: `${boq.doc_no} is with the site GM for approval; it locks once Management approves too`,
+      ok: true, docNo: boq.doc_no, status: 'LOCKED',
+      message: `${boq.doc_no} is locked. The site can raise PRNs against it`,
       policy: { overAllow, overPct: overAllow ? overPct : 0 },
-    });
-  })
-);
-
-/**
- * Sign, or send back.
- *
- * A BOQ that is sent back returns to draft, because the only reason to
- * send one back is to change a line on it — and changing a line is
- * something only a draft allows.
- */
-router.post('/:id/decide',
-  validate(z.object({
-    action: z.enum(['APPROVED', 'RETURNED']), both: z.boolean().optional(),
-    note: z.string().trim().max(500).optional(),
-  })),
-  wrap(async (req, res) => {
-    const boq = await one(`SELECT * FROM boqs WHERE id = ?`, [req.params.id]);
-    if (!boq) throw notFound('No such BOQ');
-    if (boq.status !== 'SUBMITTED') {
-      throw conflict(`This BOQ is ${boq.status.toLowerCase()}, not waiting for approval`);
-    }
-    if (req.body.action === 'RETURNED' && (req.body.note || '').trim().length < 5) {
-      throw badRequest('Say why it is going back');
-    }
-    let step;
-    await tx(async (conn) => {
-      step = await chain.decide(conn, { docType: 'BOQ', docId: boq.id,
-        action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
-      const status = req.body.action === 'RETURNED' ? 'DRAFT'
-        : step.done ? 'LOCKED' : 'SUBMITTED';
-      await run(`UPDATE boqs SET status = ? WHERE id = ?`, [status, boq.id], conn);
-      await log(conn, { entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no,
-        action: req.body.action === 'RETURNED' ? 'Returned to draft'
-          : step.done ? 'Approved and locked' : 'Signed by the GM',
-        detail: req.body.note, user: req.user });
-    });
-    res.json({
-      ok: true,
-      status: req.body.action === 'RETURNED' ? 'DRAFT' : step.done ? 'LOCKED' : 'SUBMITTED',
-      level: step.level, levels: step.levels, done: step.done,
-      message: req.body.action === 'RETURNED'
-        ? `${boq.doc_no} is back in draft with planning`
-        : step.done
-          ? `${boq.doc_no} is approved and locked — the site can raise PRNs against it`
-          : `${boq.doc_no} is approved at level 1 (GM) and is now with Management`,
     });
   })
 );

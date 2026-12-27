@@ -58,7 +58,6 @@ async function siteWithBoq(api, name, gmUserId, itemId) {
     estQty: 50, items: [{ itemId, itemQty: 1 }] } });
   await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: {} });
   // the site's own GM signs first, then Management
-  await signOff(api, `/boq/${prep.boqId}/decide`, {}, gmUserId);
   const line = (await api(`/indents/boq/${prep.boqId}/lines`)).body[0];
   return { id: s.id, boqLineId: line.boq_line_id };
 }

@@ -73,7 +73,6 @@ describe('billing', () => {
     await api(`/boq/${S.boq}/wo-line/${S.wl2}`, { method: 'PUT', body: {
       estQty: 50, items: [{ itemId: S.box, itemQty: 1 }] } });
     await api(`/boq/${S.boq}/submit`, { method: 'POST', body: { overAllow: false } });
-    await signOff(api, `/boq/${S.boq}/decide`);
   });
 
   /* ------------------------------------------------------- the sheet */

@@ -85,7 +85,7 @@ function WoSheet({ siteId, onClose }) {
 
 const PRN_COLS = [{ k: 'id', label: 'PRN', kind: 'code', sub: 'raised' }, { k: 'st', label: 'Where it is', kind: 'tag' }, { k: 'pct', label: 'At site', kind: 'bar' }, { k: 'left', label: 'Still to come' }, { k: 'need', label: 'Needed by', sub: 'needSub' }];
 const DLV_COLS = [{ k: 'id', label: 'Document', kind: 'code', sub: 'kind' }, { k: 'what', label: 'What' }, { k: 'when', label: 'When' }, { k: 'st', label: 'State', kind: 'tag' }];
-const BOQ_WORD = { DRAFT: 'draft', SUBMITTED: 'with approval', RETURNED: 'sent back', LOCKED: 'approved' };
+const BOQ_WORD = { DRAFT: 'draft', RETURNED: 'sent back', LOCKED: 'locked' };
 
 /**
  * One project, for the GM and Management (design/prototype: SCR.Project):
@@ -237,9 +237,9 @@ export function Project() {
               {docCard({ icon: 'list', title: 'Work order', no: x.woNo ? `${x.woNo} · ours ${x.ourWo || '—'}` : 'Not entered yet', state: !x.woNo ? 'Not entered' : d.wo.editable ? 'Can be corrected' : 'Locked', tone: !x.woNo ? 'neutral' : d.wo.editable ? 'attention' : 'done',
                 facts: [['Client', x.client || '—'], ['Lines', String(d.wo.lines)], ['Contract value', M(x.contract)], ['Amended lines', String(d.wo.amended)]],
                 open: x.woNo ? () => setDoc('wo') : null, dl: x.woNo ? woDocsFor(x.id, true, toast) : null, empty: x.woNo ? '' : 'Planning enters it from the client’s work order.' })}
-              {docCard({ icon: 'grid', title: 'BOQ', no: d.boq ? `${d.boq.no} · against ${x.woNo || '—'}` : 'Not started yet', state: !boqWord ? 'Not started' : boqWord === 'LOCKED' ? 'Approved' : BOQ_WORD[boqWord].replace(/^./, (c) => c.toUpperCase()),
-                tone: { LOCKED: 'done', SUBMITTED: 'info', RETURNED: 'stopped', DRAFT: 'neutral' }[boqWord] || 'neutral',
-                facts: [['Prepared by', d.boq?.by || '—'], ['Level 1 · GM', d.boq?.l1 || '—'], ['Level 2 · Management', d.boq?.l2 || '—'], ['Allowance · amendments', `${d.boq ? (d.boq.overAllow ? (d.boq.overPct ? `${d.boq.overPct}%` : 'No limit') : 'Hard stop') : '—'} · ${d.boq?.amends || 0}`]],
+              {docCard({ icon: 'grid', title: 'BOQ', no: d.boq ? `${d.boq.no} · against ${x.woNo || '—'}` : 'Not started yet', state: !boqWord ? 'Not started' : boqWord === 'LOCKED' ? 'Locked' : BOQ_WORD[boqWord].replace(/^./, (c) => c.toUpperCase()),
+                tone: { LOCKED: 'done', RETURNED: 'stopped', DRAFT: 'neutral' }[boqWord] || 'neutral',
+                facts: [['Prepared by', d.boq?.by || '—'], ['Locked by', d.boq?.lockedBy || '—'], ['Locked on', d.boq?.lockedOn || '—'], ['Allowance · amendments', `${d.boq ? (d.boq.overAllow ? (d.boq.overPct ? `${d.boq.overPct}%` : 'No limit') : 'Hard stop') : '—'} · ${d.boq?.amends || 0}`]],
                 open: d.boq ? () => setDoc('boq') : null, dl: d.boq && x.boqId ? boqDocsFor(x.boqId, toast) : null, empty: d.boq ? '' : 'Planning prepares it once the work order is in.' })}
             </div>
             <div className="half">

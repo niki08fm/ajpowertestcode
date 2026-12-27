@@ -78,7 +78,6 @@ describe('issue and return', () => {
     await api(`/boq/${S.boq}/wo-line/${sheet.woLines[0].wo_line_id}`, { method: 'PUT', body: {
       estQty: 100, items: [{ itemId: S.box, itemQty: 1 }, { itemId: S.plate, itemQty: 1 }] } });
     await api(`/boq/${S.boq}/submit`, { method: 'POST', body: { overAllow: false } });
-    await signOff(api, `/boq/${S.boq}/decide`);
 
     const lines = (await api(`/indents/boq/${S.boq}/lines`)).body;
     const box = lines.find((l) => l.item_id === S.box);

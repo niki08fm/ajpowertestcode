@@ -361,7 +361,7 @@ router.post('/', validate(indentBody.extend({ send: z.boolean().default(false) }
         // and it opens the same chain: the site's project manager, or —
         // when that is who raised it — the GM, then Management
         await chain.open(conn, { docType: 'PRN', docId: r.insertId, docNo,
-          branchId: site.branch_id, siteId: site.id, userId: req.user?.id, consumable: con });
+          branchId: site.branch_id, siteId: site.id, userId: req.user?.id });
       }
       const over = priced.filter((l) => l.overQty > 0);
       await log(conn, {
@@ -463,7 +463,7 @@ router.post('/:id/submit', wrap(async (req, res) => {
     // decides that, not whoever is resending it.
     await chain.open(conn, { docType: 'PRN', docId: ind.id, docNo: ind.doc_no,
       branchId: ind.branch_id, siteId: ind.site_id, userId: req.user?.id,
-      raisedBy: ind.raised_by || req.user?.id, consumable: ind.kind === 'CONSUMABLE' });
+      raisedBy: ind.raised_by || req.user?.id });
     await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no, action: 'Submitted', user: req.user });
   });
   res.json({ ok: true, docNo: ind.doc_no, status: 'SUBMITTED', sentTo: await sentTo(ind.id) });
@@ -472,15 +472,14 @@ router.post('/:id/submit', wrap(async (req, res) => {
 /**
  * Sign, or send back.
  *
- * One signature or two stand between a PRN and the buy list: the
- * site's project manager alone, or — when the project manager raised
- * it — the GM, then Management. So an approval here may or may not be
- * the one that approves it. The chain says which, and the indent only
+ * Two signatures stand between a PRN and the buy list: the site's
+ * project manager — the GM when the project manager raised it or there
+ * is none — then Management. The chain says which, and the indent only
  * reaches APPROVED when the last one is in; until then it stays
  * SUBMITTED, which is what every other query in the system already
  * treats as "not yet yours to act on".
  *
- * The level-1 signature is logged as GM_APPROVED rather than APPROVED,
+ * The first signature is logged as PM_APPROVED or GM_APPROVED, not APPROVED,
  * so counting approvals still counts documents rather than signatures.
  */
 router.post('/:id/decide',
@@ -489,7 +488,7 @@ router.post('/:id/decide',
     const ind = await one(`SELECT * FROM indents WHERE id = ?`, [req.params.id]);
     if (!ind) throw notFound('No such PRN');
     if (ind.status !== 'SUBMITTED') throw conflict(`This PRN is ${ind.status.toLowerCase()}, not waiting for approval`);
-    let step;
+    let step; const first = (await chain.trail('PRN', ind.id))?.waitingOn;
     await tx(async (conn) => {
       step = await chain.decide(conn, { docType: 'PRN', docId: ind.id,
         action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
@@ -497,7 +496,7 @@ router.post('/:id/decide',
         : step.done ? 'APPROVED' : 'SUBMITTED';
       await run(`UPDATE indents SET status = ? WHERE id = ?`, [status, ind.id], conn);
       const event = req.body.action === 'RETURNED' ? 'RETURNED'
-        : step.done ? 'APPROVED' : 'GM_APPROVED';
+        : step.done ? 'APPROVED' : first === 'PM' ? 'PM_APPROVED' : 'GM_APPROVED';
       await run(`INSERT INTO indent_events (indent_id, action, user_id, note) VALUES (?, ?, ?, ?)`,
         [ind.id, event, req.user?.id || null, req.body.note || null], conn);
       await log(conn, { entity: 'INDENT', entityId: ind.id, docNo: ind.doc_no,
@@ -512,7 +511,7 @@ router.post('/:id/decide',
         ? `${ind.doc_no} is sent back to the site`
         : step.done
           ? `${ind.doc_no} is approved and goes to the store and Procurement`
-          : `${ind.doc_no} is approved at level 1 (GM) and is now with Management`,
+          : `${ind.doc_no} is approved${first === 'PM' ? ' by the project manager' : first === 'GM' ? ' by the GM' : ''} and is now with Management`,
     });
   })
 );
@@ -549,7 +548,7 @@ router.get('/',
               -- how much of it has reached the site, for "3 of 10 received"
               (SELECT COALESCE(SUM(f.indented_qty), 0) FROM v_indent_item_flow f WHERE f.indent_id = i.id) AS asked_qty,
               (SELECT COALESCE(SUM(f.at_site_qty), 0) FROM v_indent_item_flow f WHERE f.indent_id = i.id) AS got_qty,
-              ac.level AS approval_level, ac.levels AS approval_levels, ac.gm_only, ac.status AS approval_status,
+              ac.level AS approval_level, ac.levels AS approval_levels, ac.pm_first, ac.status AS approval_status,
               DATEDIFF(CURDATE(), DATE(ac.waiting_since)) AS days_waiting,
               g.name AS gm_name, pm.name AS pm_name,
               (SELECT e.note FROM indent_events e
@@ -575,12 +574,10 @@ router.get('/',
       ...r,
       severity: severityOf({ over_allow: r.over_allow, over_pct: r.over_pct }, r.over_lines),
       // whose desk it is on while it waits, the way lib/approvals.js
-      // routes it: a one-level PRN is its project manager's; otherwise
-      // the site's GM signs level 1 when the site has one, and
-      // Management signs the rest
+      // routes it: the project manager or the GM first, then Management
       waiting_on: r.status !== 'SUBMITTED' ? null
-        : Number(r.approval_levels) === 1 && !Number(r.gm_only) && r.pm_name ? 'PM'
-          : (Number(r.approval_levels) === 1 || Number(r.approval_level) === 1) && r.gm_name ? 'GM'
+        : Number(r.approval_level) === 1 && Number(r.pm_first) && r.pm_name ? 'PM'
+          : Number(r.approval_level) === 1 && r.gm_name ? 'GM'
             : 'MANAGEMENT',
     });
     res.json({

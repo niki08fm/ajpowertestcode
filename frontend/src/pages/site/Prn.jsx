@@ -153,7 +153,7 @@ export default function Prn() {
     ['Needed at site by', p.neededBy ? D(p.neededBy, true) : null, late ? `${days(p.neededBy, today)} days late` : ''],
     ['Items', approved ? flow.length : lines.length], approved ? ['Received', `${gotPct >= 100 && !full ? 99 : gotPct}%`] : null,
     ...(ap?.steps || []).map((s) => [s.state === 'APPROVED' ? 'Approved by' : s.role, s.state === 'APPROVED' ? s.by : s.state === 'WAITING' ? `Waiting for ${s.who.join(' or ') || 'an approver'}` : s.state === 'RETURNED' ? 'Sent back' : 'After that'])];
-  const word = (a) => (a === 'GM_APPROVED' ? 'Approved by the GM' : a.charAt(0) + a.slice(1).toLowerCase().replace(/_/g, ' '));
+  const word = (a) => (a === 'GM_APPROVED' ? 'Approved by the GM' : a === 'PM_APPROVED' ? 'Approved by the project manager' : a.charAt(0) + a.slice(1).toLowerCase().replace(/_/g, ' '));
   const log = [...(p.events || [])].reverse();
   const none = (t) => <div className="cp-none">{t}</div>;
   const link = (to) => ({ className: 'go', tabIndex: 0, onClick: () => nav(to), onKeyDown: (e) => { if (e.key === 'Enter') nav(to); } });

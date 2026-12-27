@@ -580,7 +580,7 @@ function Shell({ children }) {
 
   // Where every Planning site stands, for the desk, the menu's counts,
   // the bell and search. Follows the branch picker; refreshed on every
-  // screen change so a BOQ sent or approved shows at once.
+  // screen change so a BOQ locked shows at once.
   const hasPlan = sections.some((s) => s.id === 'plan');
   const board = usePlanningBoard(hasPlan, branchSel === 'ALL' ? null : branchSel);
   const reloadBoard = board.reload;

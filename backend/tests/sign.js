@@ -2,8 +2,8 @@
 /**
  * Putting both signatures on a document.
  *
- * Five documents run the two-level chain — BOQ, PRN, rate comparison,
- * purchase order, bill — so a test that wants one approved has to sign
+ * PRN, rate comparison, purchase order, work order amendment and bill
+ * run the two-level chain (a BOQ needs no approval) — so a test that wants one approved has to sign
  * it twice, as two different people. Doing that by hand at every call
  * site is how a suite ends up quietly testing one signature.
  *

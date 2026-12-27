@@ -51,7 +51,7 @@ export default function BillProjects() {
           { label: 'Left to bill', value: M(sum('billable')), sub: 'indented, not billed or in a bill', tone: 'attention' },
           { label: 'With approval', value: M(pend.reduce((a, b) => a + b.value, 0)), sub: pend.map((b) => b.docNo).join(', ') || 'nothing waiting', go: () => nav('/billing/bills') }]} />
         <div className="bl-cards">{live.map(card)}</div>
-        {rest.length ? <MiniList title="Not billing yet" sub="No approved BOQ, so nothing is indented yet" max={20}
+        {rest.length ? <MiniList title="Not billing yet" sub="No locked BOQ, so nothing is indented yet" max={20}
           rows={rest.map((x) => ({ k: x.id, t: x.name, s: x.client || '—', r: [x.stageLabel, 'neutral'], go: () => nav(`/billing/projects/${x.id}`) }))} /> : null}
       </div>
     </>

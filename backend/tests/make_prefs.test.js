@@ -69,7 +69,6 @@ describe('makes in order of preference', () => {
     if (!live || !S.boq) return t.skip('no database');
     const api = as(ANIL);
     await api(`/boq/${S.boq}/submit`, { method: 'POST', body: {} });
-    await signOff(api, `/boq/${S.boq}/decide`, {}, ANIL);
     const sheet = (await api(`/indents/boq/${S.boq}/sheet`)).body;
     const it = sheet.woLines[0].items[0];
     assert.equal(it.makes_from, 'BOQ');
@@ -98,7 +97,6 @@ describe('makes in order of preference', () => {
       estQty: 50, items: [{ itemId: S.item, itemQty: 1, makeIds: [] }, { itemId: S.one, itemQty: 1, makeIds: [] }, { itemId: S.none, itemQty: 1, makeIds: [] }] } });
     assert.equal(put.status, 200);
     await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: {} });
-    await signOff(api, `/boq/${prep.boqId}/decide`, {}, ANIL);
     const items = (await api(`/indents/boq/${prep.boqId}/sheet`)).body.woLines[0].items;
     const by = Object.fromEntries(items.map((i) => [i.item_id, i]));
     assert.deepEqual(by[S.item].makes.map((m) => m.id).sort(), [S.m1, S.m2, S.m3].sort());

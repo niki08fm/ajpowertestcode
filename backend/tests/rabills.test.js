@@ -108,7 +108,6 @@ describe('an RA bill from the site to Management', () => {
     await api(`/boq/${prep.boqId}/wo-line/${w1.wo_line_id}`, { method: 'PUT', body: { estQty: 20, items: [{ itemId: R.box, itemQty: 1 }, { itemId: R.plate, itemQty: 2 }] } });
     await api(`/boq/${prep.boqId}/wo-line/${w2.wo_line_id}`, { method: 'PUT', body: { estQty: 20, items: [{ itemId: R.box, itemQty: 1 }] } });
     await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 100 } });
-    assert.equal((await signOff(api, `/boq/${prep.boqId}/decide`, {}, GMU)).status, 200);
     const bl = (await api(`/indents/boq/${prep.boqId}/lines`)).body;
     const lineOf = (wl, item) => bl.find((x) => Number(x.wo_line_id) === Number(wl) && Number(x.item_id) === Number(item)).boq_line_id;
     const prn = await as(api, SITE)('/indents', { method: 'POST', body: { siteId: site.id, indentDate: today(), send: true, lines: [

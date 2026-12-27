@@ -112,9 +112,9 @@ const CHAINED = {
                   CASE i.kind WHEN 'REPLACEMENT' THEN ' · replacing lent stock' WHEN 'CONSUMABLE' THEN ' · consumables' ELSE '' END) AS summary,
            (SELECT COUNT(*) FROM indent_lines il WHERE il.indent_id = i.id AND il.over_qty > 0)
              AS flags,
-           -- a one-level PRN is its project manager's (or, without one, its GM's)
-           IF(ac.levels = 1 AND ac.gm_only = 0, COALESCE(s.pm_user_id, s.gm_user_id), s.gm_user_id) AS approver_id,
-           ac.level, ac.levels, ac.gm_only, ac.level1_by
+           -- who signs first: the project manager, or the GM
+           IF(ac.pm_first = 1, COALESCE(s.pm_user_id, s.gm_user_id), s.gm_user_id) AS approver_id,
+           ac.level, ac.levels, IF(ac.pm_first = 1 AND s.pm_user_id IS NOT NULL, 1, 0) AS pm_first, ac.level1_by
       FROM approval_chains ac
       JOIN indents i   ON i.id = ac.doc_id
       JOIN sites s     ON s.id = i.site_id
@@ -387,7 +387,7 @@ function withWhom(r, users) {
   if (r.type === 'EXPENSE' && level === 1 && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id) || 'the GM'] };
   if (r.type === 'EXPENSE' && level === 2) return { role: 'Accounts', who: users.filter((u) => u.department === 'Accounts').map((u) => u.name) };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
-  if (r.type === 'PRN' && Number(r.levels) === 1 && !Number(r.gm_only)) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
+  if (r.type === 'PRN' && level === 1 && Number(r.pm_first)) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
   if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
   return { role: 'Management', who: users.filter((u) => u.department === 'Management').map((u) => u.name) };
 }

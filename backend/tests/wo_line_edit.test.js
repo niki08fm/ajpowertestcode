@@ -116,37 +116,9 @@ describe('work order and BOQ: open until locked', () => {
     await api(`/boq/${S.boqId}/wo-line/${S.w[2]}`, { method: 'PUT', body: { estQty: 5, items: [{ itemId: S.box, itemQty: 1 }] } });
   });
 
-  test('while the BOQ is with its approvers, nothing changes', async (t) => {
-    if (!live) return t.skip('no database');
-    const sub = await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
-    assert.equal(sub.status, 200);
-    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
-    assert.equal(wo.editable, false);
-    assert.match(wo.lockedBecause, /approvers/);
-    const e = await api(`/work-orders/lines/${S.w[0]}`, { method: 'PUT', body: line('Changed while waiting', 15, 950, 100) });
-    assert.equal(e.status, 409);
-    const a = await api(`/work-orders/${S.woId}/lines`, { method: 'POST', body: line('Added while waiting', 1, 10) });
-    assert.equal(a.status, 409);
-    const b = await api(`/boq/${S.boqId}/wo-line/${S.w[1]}`, { method: 'PUT', body: { estQty: 30, items: [{ itemId: S.plate, itemQty: 1 }] } });
-    assert.equal(b.status, 409);
-  });
-
-  test('sent back, both open again', async (t) => {
-    if (!live) return t.skip('no database');
-    const back = await asGm(`/boq/${S.boqId}/decide`, { method: 'POST', body: { action: 'RETURNED', note: 'Split line 2 by floor please' } });
-    assert.equal(back.status, 200);
-    const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
-    assert.equal(wo.editable, true);
-    const e = await api(`/work-orders/lines/${S.w[1]}`, { method: 'PUT', body: line('Switch without back box, ground floor', 20, 800, 100) });
-    assert.equal(e.status, 200);
-    const b = await api(`/boq/${S.boqId}/wo-line/${S.w[1]}`, { method: 'PUT', body: { estQty: 22, items: [{ itemId: S.plate, itemQty: 1 }] } });
-    assert.equal(b.status, 200);
-  });
-
   test('once locked, the work order and the BOQ are closed', async (t) => {
     if (!live) return t.skip('no database');
-    await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
-    const done = await signOff(api, `/boq/${S.boqId}/decide`);
+    const done = await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
     assert.equal(done.body.status, 'LOCKED');
     const wo = (await api(`/work-orders/site/${S.siteId}`)).body;
     assert.equal(wo.editable, false);

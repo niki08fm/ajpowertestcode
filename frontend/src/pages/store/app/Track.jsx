@@ -18,7 +18,7 @@ export const when = (iso) => {
 };
 
 /** Older log entries name a step in capitals (GM_APPROVED); say it in words. */
-const SAY = { GM_APPROVED: 'Approved by the GM', APPROVED: 'Approved', REJECTED: 'Rejected', RETURNED: 'Sent back', SUBMITTED: 'Submitted', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
+const SAY = { GM_APPROVED: 'Approved by the GM', PM_APPROVED: 'Approved by the project manager', APPROVED: 'Approved', REJECTED: 'Rejected', RETURNED: 'Sent back', SUBMITTED: 'Submitted', CANCELLED: 'Cancelled', CLOSED: 'Closed' };
 export const sayStep = (a) => (/^[A-Z_]+$/.test(a || '') ? (SAY[a] || `${a[0]}${a.slice(1).toLowerCase().replace(/_/g, ' ')}`) : a);
 
 export function Timeline({ type, id }) {

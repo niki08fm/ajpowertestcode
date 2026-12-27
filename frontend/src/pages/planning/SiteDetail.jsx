@@ -23,19 +23,17 @@ import '../../storeDash.css';
 const STAGE = {
   NOWO: ['No work order', 'attention'], NOBOQ: ['BOQ not started', 'attention'],
   DRAFT: ['Draft', 'neutral'], RETURNED: ['Sent back', 'stopped'],
-  SUBMITTED: ['With approval', 'info'], LOCKED: ['Approved · live', 'done'], AMEND: ['Amendment due', 'attention'],
+  LOCKED: ['Live', 'done'], AMEND: ['Amendment due', 'attention'],
 };
 const AREA_TONE = { Site: 'neutral', BOQ: 'info', PRN: 'attention', Delivery: 'done', Expense: 'neutral', Transfer: 'info', Billing: 'done' };
 
 /**
  * One site (design/prototype: Site). Where it stands as a tag, the
  * buttons for its documents, the material flow from the BOQ estimate to
- * the bill (or, before the BOQ is approved, the four setting-up steps
+ * the bill (or, before the BOQ is locked, the setting-up steps
  * and what to do next), the PRNs, amendments, BOQ change log and
  * activity log one click away, and the site's details.
  */
-// a step's colour says its state (done, where it is, sent back, still to come), not which step it is
-const STEP_INK = { done: 'var(--g)', now: 'var(--brand)', bad: 'var(--red)', '': 'var(--line)' };
 
 export default function SiteDetail() {
   const { id } = useParams();
@@ -77,44 +75,11 @@ export default function SiteDetail() {
 
   const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const ready = b ? b.prepared : 0; const n = wo ? wo.lineCount : 0;
-  const ap = o.approval; const back = ap?.returned;
-  const steps = [
-    { t: 'Work order', p: wo ? 'Entered' : o.draft ? 'Draft' : 'Not entered',
-      s: wo ? `${n} lines${!b || status === 'DRAFT' ? ' · can still be corrected' : ''}` : o.draft ? `${o.draft.lines} lines kept as a draft` : 'the client’s lines, typed or from Excel',
-      bar: wo ? 100 : o.draft ? 40 : 0, tone: wo ? 'done' : 'now' },
-    { t: 'BOQ prepared', p: !wo || !b ? 'Not started' : `${pct(ready, n)}%`,
-      s: wo && b ? `${ready} of ${n} lines ready${o.stage === 'RETURNED' ? ' · sent back' : status === 'DRAFT' ? ' · draft' : ''}` : 'items and estimate for each line',
-      bar: wo ? pct(ready, n) : 0, tone: status === 'SUBMITTED' ? 'done' : wo ? 'now' : '' },
-    { t: 'Approval', p: status === 'SUBMITTED' ? `Level ${ap?.level || 1} of 2` : o.stage === 'RETURNED' ? 'Sent back' : 'Not sent',
-      s: status === 'SUBMITTED' ? `with ${(ap?.waitingOnNames || []).join(' or ')}` : o.stage === 'RETURNED' ? (back ? `by ${back.by} · ${D(back.at)}` : '') : 'GM first, then Management',
-      bar: status === 'SUBMITTED' ? ((ap?.level || 1) - 1) * 50 + 25 : 0, tone: o.stage === 'RETURNED' ? 'bad' : status === 'SUBMITTED' ? 'now' : '' },
-    { t: 'Live', p: 'Not yet', s: 'PRNs can be raised once the BOQ is approved', bar: 0, tone: '' },
-  ];
+  const back = o.approval?.returned;
   const next = !wo ? (o.draft ? 'Finish the work order. The draft is waiting.' : 'Enter the client’s work order: type it, or fill the Excel template and upload it.')
     : !b ? 'Prepare the BOQ: items, item qty and the estimate for each line.'
-      : o.stage === 'DRAFT' ? (n - ready > 0 ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then send it for approval.` : 'Every line is prepared. Send the BOQ for approval.')
-        : o.stage === 'RETURNED' ? 'Fix what was asked and send the BOQ again.'
-          : `Nothing for Planning to do. It is with ${(ap?.waitingOnNames || []).join(' or ')}.`;
-
-  // once the BOQ is approved: how far each department has taken the site's material
-  const dp = o.dept || {};
-  const depts = [
-    { who: 'Planning', what: 'BOQ', p: 100, tone: o.stage === 'AMEND' ? 'bad' : 'done',
-      big: o.stage === 'AMEND' ? 'Amendment due' : 'Approved',
-      line: o.stage === 'AMEND' ? 'PRNs went past the estimate. Amend the BOQ so the site can ask for more.'
-        : o.counts.amendments ? `Locked · ${plural(o.counts.amendments, 'amendment')} since` : 'Locked, as approved' },
-    { who: 'Site', what: 'Asked for in PRNs', p: o.pct.ind,
-      line: `${plural(o.counts.prns, 'PRN')} · ${o.pct.ind}% of the estimate${dp.prnsWaiting ? ` · ${dp.prnsWaiting} waiting for approval` : ''}`, m: m(o.money.ind) },
-    { who: 'Procurement', what: 'Bought or found in stock', p: dp.arranged || 0,
-      line: o.counts.prns ? `${dp.arranged || 0}% of what the site asked for${dp.toDecide > 0 ? ' · some still to decide' : ''}` : 'Starts with the first PRN' },
-    { who: 'Store', what: 'Sent to the site', p: dp.sent || 0,
-      line: !o.counts.prns ? 'Starts with the first PRN' : !dp.sent ? 'Nothing sent yet' : `${dp.sent}% of what was asked is on the road or has arrived${dp.inTransit > 0 ? ' · some on the road now' : ''}` },
-    { who: 'Site', what: 'Received and used', p: o.pct.rx,
-      line: o.pct.rx ? `${o.pct.rx}% received · ${o.pct.consumed}% of that used` : 'Nothing received yet', m: m(o.money.rx) },
-    { who: 'Billing', what: 'Billed to the client', p: o.pct.billed,
-      line: `${o.pct.billed}% of what was asked${dp.bills ? ` · ${plural(dp.bills, 'RA bill')}` : ' · no RA bill yet'}`, m: m(o.money.billed) },
-  ];
-  const tone = (d) => d.tone || (d.p >= 100 ? 'done' : d.p > 0 ? 'now' : '');
+      : o.stage === 'DRAFT' ? (n - ready > 0 ? `Finish the BOQ: ${n - ready} of ${n} lines still need items or an estimate. Then lock it.` : 'Every line is prepared. Lock the BOQ and the site can raise PRNs.')
+        : 'Fix what was asked and lock the BOQ.';
 
   const startsIn = x.startDate && String(x.startDate).slice(0, 10) > today ? days(today, x.startDate) : 0;
   const facts = [
@@ -132,7 +97,7 @@ export default function SiteDetail() {
 
   const history = [
     ['prn', 'clip', 'PRNs', o.counts.prns, 'Every PRN the site raised, with how much has arrived'],
-    ['amend', 'list', 'Amendments', o.counts.amendments, 'Every change to the BOQ after it was approved'],
+    ['amend', 'list', 'Amendments', o.counts.amendments, 'Every change to the BOQ after it was locked'],
     ['boqlog', 'grid', 'BOQ change log', o.counts.boqChanges, 'Who changed the BOQ, and when'],
     ['log', 'clock', 'Activity log', null, 'Everything that happened on this site'],
   ];
@@ -145,7 +110,7 @@ export default function SiteDetail() {
   if (boqPage && b) {
     return (
       <>
-        <BoqSheet page backLabel={x.name} gmName={personName(x.gm)} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
+        <BoqSheet page backLabel={x.name} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
           onHistory={() => setSheet('boqlog')} onAmend={startAmend} />
         {sheet === 'boqlog' && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
       </>
@@ -154,12 +119,12 @@ export default function SiteDetail() {
   return (
     <>
       <PageHead back={{ to: '/sites', label: 'Sites' }} title={x.name}
-        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0) > 999 ? `${b?.overLines || 0} lines` : `${Number(b?.worstOverPct || 0).toFixed(1)}% over`}` : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 'With Management' : `With ${(personName(x.gm) || 'the GM').split(' ')[0]} (GM)`) : STAGE[o.stage][0]}</span>}
+        badge={<span className={`tag ${statusTone(STAGE[o.stage][0], STAGE[o.stage][1])} h1-tag`}>{o.stage === 'DRAFT' ? `Draft · ${ready} of ${n}` : o.stage === 'AMEND' ? `Amendment due · ${Number(b?.worstOverPct || 0) > 999 ? `${b?.overLines || 0} lines` : `${Number(b?.worstOverPct || 0).toFixed(1)}% over`}` : STAGE[o.stage][0]}</span>}
         sub={`${x.client?.name || 'No client'} · ${x.branch.name}${wo ? ` · ${wo.docNo}` : ''}`}
         actions={<>
           {wo && b ? <Btn kind="sec" icon="list" onClick={() => open('boq')}>Open BOQ</Btn> : null}
           {plan && !wo ? <Btn kind="pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</Btn> : null}
-          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and resend' : n - ready > 0 ? 'Finish the BOQ' : 'Send for approval'}</Btn> : null}
+          {plan && wo && (!b || ['DRAFT', 'RETURNED'].includes(o.stage)) ? <Btn kind="pri" onClick={finish}>{!b ? 'Prepare the BOQ' : o.stage === 'RETURNED' ? 'Fix and lock' : n - ready > 0 ? 'Finish the BOQ' : 'Lock the BOQ'}</Btn> : null}
           {plan && o.stage === 'AMEND' && !amending ? <Btn kind="pri" onClick={startAmend}>Amend work order</Btn> : null}
           {more.length ? <span className="ib-more"><DocMenu kind="" label="" icon="dots" items={more} /></span> : null}
         </>} />
@@ -214,21 +179,19 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn, on
   const wo = x.workOrder; const live = o.stage === 'LOCKED' || o.stage === 'AMEND';
   const dp = o.dept || {}; const money = o.seesMoney;
   const contract = Number(o.money.contract) || 0; const billed = Number(o.money.billed) || 0;
-  const stepIdx = !wo ? 0 : ['NOBOQ', 'DRAFT', 'RETURNED'].includes(o.stage) ? 1 : o.stage === 'SUBMITTED' ? (Number(o.approval?.level) === 2 ? 3 : 2) : 4;
+  const stepIdx = !wo ? 0 : ['NOBOQ', 'DRAFT', 'RETURNED'].includes(o.stage) ? 1 : 2;
   const done = o.stage === 'LOCKED';
   const steps = [
     ['Work order', wo ? `${n} lines` : o.draft ? 'Draft kept' : 'Not loaded'],
     ['BOQ', wo ? `${ready} of ${n} lines` : 'Not started'],
-    ['GM approval', stepIdx > 2 || live ? 'Approved' : o.stage === 'RETURNED' ? 'Sent back' : personName(x.gm)],
-    ['Management', live ? 'Approved' : ''],
     ['Ready', done ? 'Live' : o.stage === 'AMEND' ? 'Amendment due' : ''],
   ];
   const bad = o.stage === 'RETURNED' || o.stage === 'AMEND';
   const depts = [
-    { n: 'Planning', p: live ? 100 : n ? Math.round((ready / n) * (o.stage === 'SUBMITTED' ? 90 : 80)) : 0,
+    { n: 'Planning', p: live ? 100 : n ? Math.round((ready / n) * 80) : 0,
       note: o.stage === 'AMEND' ? 'Amendment due on the lines past the estimate' : live ? 'Done. PRNs are measured against the BOQ.' : next.split('.')[0],
-      f: [['Work order', wo ? `${n} lines` : 'not loaded'], ['BOQ', wo ? `${ready} of ${n} lines` : 'not started'], ['Approval', live ? 'approved' : o.stage === 'SUBMITTED' ? `level ${o.approval?.level || 1} of 2` : o.stage === 'RETURNED' ? 'sent back' : 'not sent']] },
-    { n: 'Procurement', p: dp.arranged || 0, wait: !live, note: live ? (o.counts.prns ? `${dp.arranged || 0}% of what the site asked for is bought or found` : 'Waits for the site’s first PRN.') : 'Starts after the BOQ is approved.',
+      f: [['Work order', wo ? `${n} lines` : 'not loaded'], ['BOQ', wo ? `${ready} of ${n} lines` : 'not started'], ['Locked', live ? 'yes' : 'not yet']] },
+    { n: 'Procurement', p: dp.arranged || 0, wait: !live, note: live ? (o.counts.prns ? `${dp.arranged || 0}% of what the site asked for is bought or found` : 'Waits for the site’s first PRN.') : 'Starts after the BOQ is locked.',
       f: [['PRNs raised', o.counts.prns], ['Arranged', `${dp.arranged || 0}%`], ['To decide', dp.toDecide > 0 ? 'some' : 'none']] },
     { n: 'Store', p: dp.sent || 0, wait: !live, note: live ? (dp.sent ? `${dp.sent}% of what was asked is sent` : 'Nothing sent yet.') : 'Waits for material to send.',
       f: [['Sent', `${dp.sent || 0}%`], ['On the road', dp.inTransit > 0 ? 'some' : 'none'], ['PRNs waiting', dp.prnsWaiting || 0]] },
@@ -332,15 +295,15 @@ function PrnsSheet({ site, plan, onClose }) {
   );
 }
 
-/** Every change to the BOQ after it was approved, before → after. */
+/** Every change to the BOQ after it was locked, before → after. */
 function AmendmentsSheet({ site, boqId, onClose }) {
   const r = useApi(boqId ? `/boq/${boqId}/amendments` : null, [boqId]);
   const list = r.data || [];
   return (
-    <Modal full title={`Work order amendments · ${site.name}`} sub="Every change to the work order and its BOQ after it was approved: quantities before → after, and new lines" onClose={onClose}>
-      {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is approved.</Empty>
+    <Modal full title={`Work order amendments · ${site.name}`} sub="Every change to the work order and its BOQ after it was locked: quantities before → after, and new lines" onClose={onClose}>
+      {!boqId ? <Empty title="No BOQ yet">Amendments start once the BOQ is locked.</Empty>
         : r.error ? <ErrorNote error={r.error} onRetry={r.reload} /> : !r.data ? <Loading what="the amendments" />
-          : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was approved.</Empty></Card>
+          : !list.length ? <Card><Empty title="No amendments">The BOQ is as it was locked.</Empty></Card>
             : list.map((a) => (
               <Card key={a.id} title={`${a.docNo ? `${a.docNo} · ` : ''}${a.reason}`}
                 sub={`${a.by || '—'} · ${D(a.at, true)} · ${a.status === 'APPROVED' ? 'approved' : a.status === 'RETURNED' ? 'sent back to Planning' : 'with its approvers'}`} flush>
@@ -469,7 +432,7 @@ function WorkOrderLines({ siteId, onChanged }) {
       <header>
         <h3>Work order {wo ? (wo.clientWoNo || wo.docNo) : ''}</h3>
         <div className="sp" />
-        <p>{mayEdit ? 'Add, edit or delete a line until the BOQ goes for approval.' : "The client's document."}</p>
+        <p>{mayEdit ? 'Add, edit or delete a line until the BOQ is locked.' : "The client's document."}</p>
         {mayEdit && wo && (
           <button className="btn sm" onClick={() => setEditing({ adding: true, sno: (wo.lines.at(-1)?.sno || 0) + 1, description: '', uom: wo.lines.at(-1)?.uom || '', qty: '', supply_rate: '', inst_rate: '' })}>
             <Icon name="plus" size={14} /> Add a line

@@ -21,7 +21,7 @@ const REPORTS = [
     ['wo', 'Each site’s work order', 'Contract value of each work order'],
   ]],
   ['Material', [
-    ['time', 'BOQ time and send-backs', 'Days from work order to approved BOQ'],
+    ['time', 'BOQ time and send-backs', 'Days from work order to locked BOQ'],
     ['amend', 'Amendments and lines past the estimate', 'Lines the site asked past the estimate'],
   ]],
 ];
@@ -106,13 +106,13 @@ function Stands({ sites, boqOf, title }) {
   return (
     <>
       <Head title={title} onExcel={() => excel('Where every site stands', ['Site', 'Client', 'Branch', 'Step', 'State'],
-        rows.map(({ s, p, d }) => [s.name, s.client?.name, s.branch?.name, `${p.idx + 1} of 5`, d.label]))} />
+        rows.map(({ s, p, d }) => [s.name, s.client?.name, s.branch?.name, `${p.idx + 1} of 3`, d.label]))} />
       <div className="rp-list">
         {rows.map(({ s, p, d }) => (
           <button key={s.id} type="button" className="rp-row" onClick={() => nav(`/sites/${s.id}`)}>
             <span className="rp-name"><b>{s.name}</b><small>{s.client?.name || ''}</small></span>
-            <span className="rp-road" aria-label={`Step ${p.idx + 1} of 5`}>
-              {[0, 1, 2, 3, 4].map((i) => (
+            <span className="rp-road" aria-label={`Step ${p.idx + 1} of 3`}>
+              {[0, 1, 2].map((i) => (
                 <i key={i} className={i < p.idx || p.kind === 'done' ? 'done' : i === p.idx ? (p.kind === 'bad' ? 'bad' : 'cur') : ''} />
               ))}
             </span>
@@ -150,7 +150,7 @@ function deptsOf(s, o) {
   const b = s.boq; const n = b?.ofLines || 0; const ready = b?.prepared || 0;
   const dp = o.dept || {};
   return [
-    live ? 100 : n ? Math.round((ready / n) * (o.stage === 'SUBMITTED' ? 90 : 80)) : 0,
+    live ? 100 : n ? Math.round((ready / n) * 80) : 0,
     live ? dp.arranged || 0 : 0,
     live ? dp.sent || 0 : 0,
     live ? o.pct?.rx || 0 : 0,
@@ -208,10 +208,8 @@ function BoqTime({ sites, boqs, title }) {
   const now = new Date().toISOString();
   const rows = boqs.map((b) => {
     const s = sites.find((x) => x.id === b.site_id);
-    const sent = b.status === 'SUBMITTED' || b.status === 'LOCKED';
-    const plan = days(b.wo_at || b.created_at, sent ? b.submitted_at || b.approval_since : now);
-    const appr = b.status === 'LOCKED' ? days(b.submitted_at, b.approval_since) : b.status === 'SUBMITTED' ? days(b.submitted_at || b.approval_since, now) : null;
-    return { b, s, plan, appr, all: (plan || 0) + (appr || 0), open: b.status !== 'LOCKED', back: Number(b.returns) || 0 };
+    const all = days(b.wo_at || b.created_at, b.status === 'LOCKED' ? b.approval_since || now : now) || 0;
+    return { b, s, all, open: b.status !== 'LOCKED', back: Number(b.returns) || 0 };
   }).sort((a, b) => b.all - a.all);
   const top = rows.slice(0, 10);
   const max = Math.max(4, ...top.map((r) => r.all));
@@ -219,33 +217,29 @@ function BoqTime({ sites, boqs, title }) {
   const H = 200;
   return (
     <>
-      <Head title={title} onExcel={() => excel('BOQ time and send-backs', ['Site', 'BOQ', 'Planning took (days)', 'Approval took (days)', 'In all (days)', 'Sent back'],
-        rows.map((r) => [r.b.site_name, r.b.doc_no, r.plan ?? '', r.appr ?? '', r.all, r.back]))} />
+      <Head title={title} onExcel={() => excel('BOQ time and send-backs', ['Site', 'BOQ', 'Days to lock', 'Sent back'],
+        rows.map((r) => [r.b.site_name, r.b.doc_no, r.all, r.back]))} />
       {top.length ? (
         <div className="rp-chart">
           <div className="rp-axis">{[4, 3, 2, 1, 0].map((k) => <span key={k}>{k * step}</span>)}</div>
           <div className="rp-cols" style={{ height: H }}>
             {[1, 2, 3, 4].map((k) => <i key={k} className="rp-gl" style={{ bottom: `${(k / 4) * 100}%` }} />)}
             {top.map((r) => (
-              <div key={r.b.id} className="rp-col" title={`${r.b.site_name}: planning ${r.plan ?? 0} days, approval ${r.appr ?? 0} days`}>
+              <div key={r.b.id} className="rp-col" title={`${r.b.site_name}: ${dayWord(r.all)}`}>
                 <span className="rp-stack" style={{ height: `${(r.all / (step * 4)) * 100}%` }}>
-                  {r.appr ? <i style={{ flex: r.appr, background: CH[2] }} /> : null}
-                  <i style={{ flex: r.plan || (r.appr ? 0 : 1), background: CH[0] }} />
+                  <i style={{ flex: 1, background: CH[0] }} />
                 </span>
                 <small>{(r.b.site_name || '').split(' ')[0]}</small>
               </div>
             ))}
           </div>
-          <div className="ch-legend"><span><i style={{ background: CH[0] }} />Planning took</span><span><i style={{ background: CH[2] }} />Approval took</span></div>
         </div>
       ) : null}
       <div className="lc"><table className="lt">
-        <thead><tr><th>Site</th><th className="r">Planning took</th><th className="r">Approval took</th><th className="r">In all</th><th className="r">Sent back</th></tr></thead>
+        <thead><tr><th>Site</th><th className="r">Work order to locked BOQ</th><th className="r">Sent back</th></tr></thead>
         <tbody>{rows.map((r) => (
           <tr key={r.b.id}>
             <td><b>{r.b.site_name}</b><small>{r.s ? siteSub(r.s) : r.b.branch_name}</small></td>
-            <td className="r">{r.plan == null ? '—' : dayWord(r.plan)}</td>
-            <td className="r">{r.appr == null ? '—' : dayWord(r.appr)}</td>
             <td className="r"><b>{dayWord(r.all)}</b>{r.open ? <span className="muted"> so far</span> : null}</td>
             <td className="r">{r.back}</td>
           </tr>

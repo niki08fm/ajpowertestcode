@@ -64,7 +64,7 @@ async function boqTimes(sites) {
 /** The dates each site's setting-up started from, and who signs its BOQ. */
 async function siteFacts(sites) {
   const rows = await many(
-    `SELECT s.id, s.created_at AS site_at, g.name AS gm_name, wo.created_at AS wo_at, b.created_at AS boq_at, b.updated_at AS boq_upd
+    `SELECT s.id, s.created_at AS site_at, g.name AS gm_name, wo.created_at AS wo_at, b.created_at AS boq_at, b.updated_at AS boq_upd, b.locked_at
        FROM sites s LEFT JOIN users g ON g.id = s.gm_user_id
        LEFT JOIN work_orders wo ON wo.site_id = s.id LEFT JOIN boqs b ON b.work_order_id = wo.id
       WHERE s.id IN (?)`, [ids(sites)]);
@@ -82,12 +82,12 @@ const setup = {
     const C = new Map(money.map((r) => [Number(r.site_id), N(r.contract)]));
     const ps = sites.map((s) => {
       const x = F.get(Number(s.id)) || {}; const t = T.get(Number(s.boq_id)) || {};
-      const since = { NOWO: x.site_at, NOBOQ: x.wo_at, DRAFT: x.boq_at, RETURNED: t.lastBack?.at, SUBMITTED: t.waiting || t.sent, LOCKED: t.approved || x.boq_upd, AMEND: x.boq_upd }[s.stage];
+      const since = { NOWO: x.site_at, NOBOQ: x.wo_at, DRAFT: x.boq_at, RETURNED: t.lastBack?.at, SUBMITTED: t.waiting || t.sent, LOCKED: x.locked_at || t.approved || x.boq_upd, AMEND: x.boq_upd }[s.stage];
       const who = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'AMEND'].includes(s.stage) ? 'Planning'
         : s.stage === 'SUBMITTED' ? (t.level <= 1 ? (x.gm_name ? `${x.gm_name} (GM)` : 'the GM') : 'Management') : 'Nobody';
       const next = {
-        NOWO: 'Load the client’s work order', NOBOQ: 'Prepare the BOQ', DRAFT: 'Finish the BOQ and send it for approval',
-        RETURNED: t.lastBack?.note ? `Fix and resend: “${t.lastBack.note}”` : 'Fix what was asked and send it again',
+        NOWO: 'Load the client’s work order', NOBOQ: 'Prepare the BOQ', DRAFT: 'Finish the BOQ and lock it',
+        RETURNED: t.lastBack?.note ? `Fix and lock: “${t.lastBack.note}”` : 'Fix what was asked and lock it',
         SUBMITTED: t.level <= 1 ? 'GM signs first' : 'Management signs second', LOCKED: 'Nothing, material is moving',
         AMEND: 'Amend the BOQ: PRNs went past the estimate',
       }[s.stage];
@@ -100,13 +100,13 @@ const setup = {
     return {
       tiles: [
         { label: 'Waiting on Planning', value: onPlan.length, tone: onPlan.length ? 'attention' : '', sub: longest ? `longest: ${longest.s.name}, ${dd(longest.days)}` : 'nothing waiting' },
-        { label: 'With approval', value: ps.filter((p) => p.s.stage === 'SUBMITTED').length, tone: 'info', sub: 'GM, then Management' },
+        { label: 'BOQ being prepared', value: ps.filter((p) => ['NOBOQ', 'DRAFT'].includes(p.s.stage)).length, tone: 'info', sub: 'not locked yet' },
         { label: 'Sent back or to amend', value: ps.filter((p) => ['RETURNED', 'AMEND'].includes(p.s.stage)).length, tone: 'stopped', sub: 'Planning must act' },
         { label: 'Live', value: ps.filter((p) => p.s.stage === 'LOCKED').length, tone: 'done', sub: `of ${plural(ps.length, 'site')}` },
       ],
       overview: {
         title: 'Every site on the road to live', sub: 'The bar is how far along the road the site is. Click a site for its line in the table.',
-        steps: ['Work order', 'BOQ', 'Approval', 'Live'],
+        steps: ['Work order', 'BOQ', 'Live'],
         rows: sorted.map((p) => ({
           id: Number(p.s.id), name: p.s.name, sub: STAGE[p.s.stage][0], p: ROAD[p.s.stage], tone: STAGE[p.s.stage][1],
           value: p.s.stage === 'LOCKED' ? 'Live' : p.days == null ? '—' : dd(p.days),
@@ -120,7 +120,7 @@ const setup = {
         since: p.since ? D(p.since, true) : '—', days: p.days == null ? '' : `${dd(p.days)} ago`, _s_since: iso(p.since),
         next: p.next, val: p.contract ? M(p.contract) : '—', _s_val: p.contract, _go: `/sites/${p.s.id}`, _key: p.s.id,
       })),
-      foot: 'Days count from when the site reached its present stage: the site created, the work order loaded, the BOQ started, sent back, sent for approval, or approved.',
+      foot: 'Days count from when the site reached its present stage: the site created, the work order loaded, the BOQ started, sent back, or locked.',
     };
   },
 };
@@ -188,18 +188,18 @@ const deptprog = {
 /* 3 ---------------------------------------------------------------- BOQ time and send-backs */
 const boqtime = {
   id: 'boqtime', area: 'Material', title: 'BOQ time and send-backs',
-  desc: 'How long each BOQ took, from the work order to approval, how often it was sent back, and why.',
+  desc: 'How long each BOQ took, from the work order to the locked BOQ, how often it was sent back, and why.',
   roles: ['MGMT', 'GM'], filters: ['project'],
   async run(req, f, sites) {
     const withWo = sites.filter((s) => s.wo_id);
     const [F, T] = await Promise.all([siteFacts(withWo), boqTimes(withWo)]);
     const ps = withWo.map((s) => {
       const x = F.get(Number(s.id)) || {}; const t = T.get(Number(s.boq_id)) || {};
-      const end = t.approved || new Date();
+      const locked = x.locked_at || t.approved || null;
+      const end = locked || new Date();
       return {
-        s, wo: x.wo_at, sent: t.sent, approved: t.approved, returns: N(t.returns), back: t.lastBack,
-        plan: daysBetween(x.wo_at, t.sent || (t.approved ? null : new Date())), sign: t.sent ? daysBetween(t.sent, end) : null,
-        total: daysBetween(x.wo_at, end), open: !t.approved,
+        s, wo: x.wo_at, approved: locked, returns: N(t.returns), back: t.lastBack,
+        total: daysBetween(x.wo_at, end), open: !locked,
       };
     });
     const done = ps.filter((p) => !p.open);
@@ -209,29 +209,27 @@ const boqtime = {
     const backed = ps.filter((p) => p.returns);
     return {
       tiles: [
-        { label: 'Work order to approval', value: avg == null ? '—' : dd(avg), sub: done.length ? `average of ${plural(done.length, 'approved BOQ')}` : 'no BOQ approved yet' },
+        { label: 'Work order to locked BOQ', value: avg == null ? '—' : dd(avg), sub: done.length ? `average of ${plural(done.length, 'locked BOQ')}` : 'no BOQ locked yet' },
         { label: 'Fastest', value: fast ? dd(fast.total) : '—', sub: fast ? fast.s.name : '', tone: fast ? 'done' : '' },
-        { label: 'Still open', value: ps.filter((p) => p.open).length, sub: 'not yet approved', tone: 'info' },
+        { label: 'Still open', value: ps.filter((p) => p.open).length, sub: 'not locked yet', tone: 'info' },
         { label: 'Sent back', value: backed.length, sub: backed.length ? `${plural(backed.reduce((a, p) => a + p.returns, 0), 'time')} in all` : 'none', tone: backed.length ? 'stopped' : '' },
       ],
       overview: {
-        title: 'Days from the work order to an approved BOQ', sub: 'Longest first. An open BOQ counts the days so far.',
+        title: 'Days from the work order to a locked BOQ', sub: 'Longest first. An open BOQ counts the days so far.',
         rows: ps.slice().sort((a, b) => N(b.total) - N(a.total)).map((p) => ({
-          id: Number(p.s.id), name: p.s.name, sub: p.open ? STAGE[p.s.stage][0] : `approved ${D(p.approved, true)}`,
+          id: Number(p.s.id), name: p.s.name, sub: p.open ? STAGE[p.s.stage][0] : `locked ${D(p.approved, true)}`,
           p: Math.round((N(p.total) / max) * 100), tone: p.returns ? 'stopped' : p.open ? 'info' : 'done',
           value: dd(p.total), note: p.returns ? `sent back ${plural(p.returns, 'time')}` : p.open ? 'so far' : '',
         })),
       },
-      cols: [col('n', 'Project', { sub: 'st' }), col('wo', 'Work order loaded'), col('sent', 'BOQ sent'), col('ap', 'Approved'),
-        col('plan', 'Planning took', { al: 'r' }), col('sign', 'Approval took', { al: 'r' }), col('tot', 'In all', { al: 'r' }),
+      cols: [col('n', 'Project', { sub: 'st' }), col('wo', 'Work order loaded'), col('ap', 'BOQ locked'), col('tot', 'Took', { al: 'r' }),
         col('back', 'Sent back', { al: 'r' }), col('why', 'Last reason given')],
       rows: ps.map((p) => ({
-        n: p.s.name, st: STAGE[p.s.stage][0], wo: D(p.wo, true), _s_wo: iso(p.wo), sent: p.sent ? D(p.sent, true) : 'not yet', _s_sent: iso(p.sent),
+        n: p.s.name, st: STAGE[p.s.stage][0], wo: D(p.wo, true), _s_wo: iso(p.wo),
         ap: p.approved ? D(p.approved, true) : 'not yet', _s_ap: iso(p.approved),
-        plan: dd(p.plan), _s_plan: N(p.plan), sign: dd(p.sign), _s_sign: N(p.sign), tot: `${dd(p.total)}${p.open ? ' so far' : ''}`, _s_tot: N(p.total),
+        tot: `${dd(p.total)}${p.open ? ' so far' : ''}`, _s_tot: N(p.total),
         back: p.returns || '—', _s_back: p.returns, why: p.back?.note || '—', _go: `/sites/${p.s.id}`, _key: p.s.id,
       })),
-      foot: 'Planning took: from the work order being loaded to the BOQ first sent for approval. Approval took: from then to the second signature, sent-back time included.',
     };
   },
 };

@@ -70,7 +70,7 @@ ajpowererpsoftware/
 | :--- | :--- | :--- |
 | **Planning Engineer** *(e.g., Suresh Rao)* | **Planning** | Creates sites; sets client, project engineer, project manager, storekeeper, and GM; parses and locks client Work Orders; prepares item-level BOQs; manages amendments. |
 | **Project Engineer** *(e.g., Ravi Kumar, Vikram Nair)* | **Site** | Raises Indents (PRNs) against the approved BOQ; monitors delivery status; submits field expense claims (petty cash). |
-| **Project Manager** *(e.g., Meera Iyer)* | **Project Manager** | Everything the Project Engineer does, on the projects they manage — and approves every PRN raised there by anyone else, alone. Their own PRNs go to the GM and then Management. |
+| **Project Manager** *(e.g., Meera Iyer)* | **Project Manager** | Everything the Project Engineer does, on the projects they manage — and approves every PRN raised there by anyone else, before Management does. Their own PRNs go to the GM and then Management. |
 | **Site Storekeeper** | **Site** | Receives shipments in the Site Inbox; signs Delivery Challan acknowledgements; issues material to named field labor; takes in unused returns. |
 | **Central Storekeeper** *(e.g., Imran Sheikh)* | **Store** | Inspects supplier deliveries; confirms Goods Receipt Notes (GRN); maintains warehouse stock; dispatches Delivery Challans (DC) to sites. |
 | **Procurement Officer** | **Procure** | Consolidates approved site indents; requests supplier quotes; prepares landed rate comparisons; drafts Purchase Orders (PO). |
@@ -153,7 +153,7 @@ flowchart TD
 
 #### 3.1 Raising Site Requisitions (`/indents`)
 - The Project Engineer accesses the Indent Cart for their site.
-- **Who approves**: a PRN raised by anyone but the site's Project Manager is approved by the Project Manager alone — the one approval it needs. Only they see the Approve button; everyone else sees it waiting with them. A PRN the Project Manager raises goes to the GM and then Management.
+- **Who approves**: a PRN raised by anyone but the site's Project Manager is approved by the Project Manager first and Management second. Only the one it waits for sees the Approve button; everyone else sees it waiting with them. A PRN the Project Manager raises goes to the GM and then Management.
 - The cart displays the full BOQ, showing estimated quantities, previously indented quantities, and current balances.
 - **Evaluation Pre-Check** (`POST /indents/evaluate`): A dry-run analysis categorizes items:
   - `none`: Within estimate.

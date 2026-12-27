@@ -144,7 +144,7 @@ Three things enforced on every request:
 
 ## Two-Level Approval Chain (`lib/approvals.js`)
 
-Five document types pass through it: `BOQ`, `PRN`, `PO`, `BILL`, `COMPARISON`. Two more types (`EXPENSE`, `TRANSFER`) use single-signature routing through their own modules — they do NOT go through `lib/approvals.js`.
+Five document types pass through it: `PRN`, `PO`, `BILL`, `COMPARISON`, `AMENDMENT`. A BOQ needs no approval; its old chains are only read. Two more types (`EXPENSE`, `TRANSFER`) use single-signature routing through their own modules — they do NOT go through `lib/approvals.js`.
 
 ```js
 const { open, decide, trail, isApproved, canSign } = require('../lib/approvals');

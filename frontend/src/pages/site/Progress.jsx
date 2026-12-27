@@ -35,7 +35,7 @@ export default function Progress() {
   if (!siteId) return <>{head}<div className="page-body"><Banner tone="info">Pick a site at the top to see its progress.</Banner></div></>;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="progress" /></div></>;
-  if (!r.data.ready) return <>{head}<div className="page-body"><Card><Empty title="Nothing to show yet">Progress starts once the site&apos;s BOQ is approved and locked.</Empty></Card></div></>;
+  if (!r.data.ready) return <>{head}<div className="page-body"><Card><Empty title="Nothing to show yet">Progress starts once the site&apos;s BOQ is locked.</Empty></Card></div></>;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rows = r.data.rows.filter((x) => words.every((w) => `${x.ln} ${x.desc}`.toLowerCase().includes(w)));
   return (

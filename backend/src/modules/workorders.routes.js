@@ -13,9 +13,8 @@ const { conflict, notFound, badRequest } = require('../lib/errors');
  * The work order is the client's document: their wording, their
  * quantity, their rate. Planning may add, correct or take off a line —
  * no approval is asked, the audit trail records who — while the BOQ is
- * still being prepared, or after the approvers sent it back. Once the
- * BOQ goes for approval the work order waits with it, and once the BOQ
- * is locked the work order is locked too: from then on scope changes
+ * still being prepared. Once the BOQ is locked
+ * the work order is locked too: from then on scope changes
  * only through a BOQ amendment. A line a PRN or a bill stands on stays.
  *
  * Typing a long work order takes days, so the lines are kept as a draft

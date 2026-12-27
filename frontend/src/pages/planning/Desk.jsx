@@ -12,8 +12,8 @@ import '../../storeDash.css';
 
 /**
  * Planning's Home (Planning prototype, 25 Dec 2026): a greeting with no line under it,
- * four number cards with trend badges, BOQs started and approved week by week, and one
- * tabbed list (needs you, with approval, live) that shows five rows until you ask for all.
+ * four number cards with trend badges, work orders in and BOQs locked week by week, and one
+ * tabbed list (needs you, live) that shows five rows until you ask for all.
  */
 const Card4 = ({ label, v, badge, up, line, sub, onClick }) => (
   <button type="button" className="sh2-card" onClick={onClick}>
@@ -47,7 +47,7 @@ export default function PlanningDesk() {
     catch (e) { toast(e.message, 'bad'); }
   };
 
-  // work-order lines loaded and BOQ lines approved, as running totals by week
+  // work-order lines loaded and BOQ lines locked, as running totals by week
   const weeks = useMemo(() => {
     const now = weekOf(new Date());
     const list = Array.from({ length: range }, (_, i) => now - (range - 1 - i) * 7 * 864e5);
@@ -71,8 +71,6 @@ export default function PlanningDesk() {
   const live = count('LOCKED', 'AMEND');
   const onWay = rows.length - live;
   const value = board.sites.reduce((a, x) => a + (Number(x.workOrder?.value) || 0), 0);
-  const withAppr = rows.filter((r) => r.k === 'SUBMITTED');
-  const gmN = withAppr.filter((r) => Number(r.s.boq?.approval?.level) !== 2).length;
   const amend = rows.filter((r) => r.k === 'AMEND');
   const overLines = amend.reduce((a, r) => a + (Number(r.s.boq?.overLines) || 0), 0);
   const worst = amend.reduce((a, r) => Math.max(a, Number(r.s.boq?.worstOverPct) || 0), 0);
@@ -81,7 +79,7 @@ export default function PlanningDesk() {
   const NEED = {
     DRAFT: (r) => ['bad', `Draft, ${r.s.boq?.prepared || 0} of ${r.s.boq?.ofLines || 0} lines prepared`, `Last change ${daysSince(r.boq?.last_change)} ago`.replace('today ago', 'today'), 'Carry on'],
     AMEND: (r) => ['bad', 'Amendment due', `${r.s.boq?.overLines || 0} ${Number(r.s.boq?.overLines) === 1 ? 'line' : 'lines'} past the estimate`, 'Amend BOQ'],
-    RETURNED: (r) => ['bad', `Sent back by ${r.boq?.returned_by || 'the approver'}`, r.boq?.returned_note || 'Change it and send it again', 'Fix and resend'],
+    RETURNED: (r) => ['bad', `Sent back by ${r.boq?.returned_by || 'the approver'}`, r.boq?.returned_note || 'Change it and lock it', 'Fix and lock'],
     NOBOQ: (r) => ['warn', 'BOQ not started', `${r.s.workOrder?.lineCount || 0} work-order lines waiting`, 'Prepare BOQ'],
     NOWO: (r) => ['warn', 'No work order yet', r.s.startDate ? `Starts ${dmy(r.s.startDate)}` : 'No start date yet', 'Load work order'],
   };
@@ -89,10 +87,10 @@ export default function PlanningDesk() {
     .map((r) => { const [tone, pill, why, verb] = NEED[r.k](r); return { r, tone, pill, why, verb, since: daysSince(r.boq?.last_change || r.boq?.created_at) }; });
   const STAGES = [
     ['No work order', ['NOWO'], 'oklch(.82 .02 240)', 'NOWO'], ['BOQ to prepare', ['NOBOQ', 'DRAFT'], CH[3], 'DRAFT'],
-    ['Sent back', ['RETURNED'], 'oklch(.68 .15 25)', 'RETURNED'], ['With approval', ['SUBMITTED'], CH[2], 'SUBMITTED'], ['Live', ['LOCKED', 'AMEND'], CH[0], 'LOCKED'],
+    ['Sent back', ['RETURNED'], 'oklch(.68 .15 25)', 'RETURNED'], ['Live', ['LOCKED', 'AMEND'], CH[0], 'LOCKED'],
   ].map(([l, ks, c, q]) => ({ l, n: count(...ks), c, q }));
   const liveRows = rows.filter((r) => r.k === 'LOCKED');
-  const TABS = [['needs', 'Needs you', needs.length], ['appr', 'With approval', withAppr.length], ['live', 'Live', liveRows.length]];
+  const TABS = [['needs', 'Needs you', needs.length], ['live', 'Live', liveRows.length]];
   let thead; let trs;
   if (tab === 'needs') {
     thead = <tr><th>Site</th><th>What is needed</th><th>Since</th><th aria-label="Action" /></tr>;
@@ -104,13 +102,12 @@ export default function PlanningDesk() {
         <td className="r"><button type="button" className="btn sm sec" onClick={(e) => { e.stopPropagation(); act(n.r.s, n.r.k); }}>{n.verb}</button></td>
       </tr>));
   } else {
-    const list = tab === 'appr' ? withAppr : liveRows;
-    thead = <tr><th>Site</th><th>BOQ</th><th>{tab === 'appr' ? 'With' : 'Contract value'}</th><th aria-label="Action" /></tr>;
-    trs = list.map((r) => (
+    thead = <tr><th>Site</th><th>BOQ</th><th>Contract value</th><th aria-label="Action" /></tr>;
+    trs = liveRows.map((r) => (
       <tr key={r.s.id} className="go" onClick={() => nav(`/sites/${r.s.id}`)}>
         <td><b>{r.s.name}</b><small>{r.s.client?.name || ''}</small></td>
         <td className="mono">{r.s.boq?.docNo || '—'}</td>
-        <td>{tab === 'appr' ? describe(r.s, r.boq).hint : M(Number(r.s.workOrder?.value) || 0)}</td>
+        <td>{M(Number(r.s.workOrder?.value) || 0)}</td>
         <td className="r"><button type="button" className="btn sm sec" onClick={(e) => { e.stopPropagation(); nav(`/sites/${r.s.id}`); }}>Open</button></td>
       </tr>));
   }
@@ -124,17 +121,17 @@ export default function PlanningDesk() {
             line={`${onWay} on the way to live`} sub={`${M(value)} in work orders`} />
           <Card4 label="BOQs to prepare" v={count('NOWO', 'NOBOQ', 'DRAFT')} badge={count('RETURNED') ? `${count('RETURNED')} sent back` : null} up={!count('RETURNED')}
             onClick={() => nav('/sites?stage=DRAFT')} line={`${count('NOWO', 'NOBOQ')} not started yet`} sub={`${count('DRAFT')} ${count('DRAFT') === 1 ? 'draft' : 'drafts'} in progress`} />
-          <Card4 label="With approval" v={withAppr.length} badge={null} up onClick={() => nav('/sites?stage=SUBMITTED')}
-            line={withAppr.length ? `${gmN} with the GM` : 'Nothing waiting'} sub={`${withAppr.length - gmN} with Management`} />
+          <Card4 label="Live" v={live} badge={null} up onClick={() => nav('/sites?stage=LOCKED')}
+            line="BOQ locked" sub="Sites can raise PRNs" />
           <Card4 label="Amendments due" v={amend.length} badge={amend.length ? (worst > 999 ? `${overLines} ${overLines === 1 ? 'line' : 'lines'}` : `+${worst.toFixed(1)}%`) : null} up={!amend.length} onClick={() => nav('/sites?stage=AMEND')}
             line={amend.length ? 'Past the estimate' : 'Nothing past the estimate'} sub={amend.length ? `${overLines} ${overLines === 1 ? 'line' : 'lines'} held at site` : 'All within limits'} />
         </div>
         <section className="sh2-panel">
-          <header><div><h3>Work orders in, BOQs approved</h3></div>
+          <header><div><h3>Work orders in, BOQs locked</h3></div>
             <div className="sd-seg">{[[24, '6 months'], [12, '3 months'], [4, '4 weeks']].map(([n, l]) => (
               <button key={n} type="button" className={range === n ? 'on' : ''} onClick={() => setRange(n)}>{l}</button>))}</div></header>
-          <div className="ch-legend"><span><i style={{ background: CH[0] }} />Work-order lines loaded</span><span><i style={{ background: CH[1] }} />BOQ lines approved</span></div>
-          <AreaChart labels={weeks.labels} series={[{ name: 'Work-order lines loaded', color: CH[0], v: weeks.loaded }, { name: 'BOQ lines approved', color: CH[1], v: weeks.approved }]} />
+          <div className="ch-legend"><span><i style={{ background: CH[0] }} />Work-order lines loaded</span><span><i style={{ background: CH[1] }} />BOQ lines locked</span></div>
+          <AreaChart labels={weeks.labels} series={[{ name: 'Work-order lines loaded', color: CH[0], v: weeks.loaded }, { name: 'BOQ lines locked', color: CH[1], v: weeks.approved }]} />
         </section>
         <div className="ph-tabrow">
           <div className="sh2-tabs">{TABS.map(([k, l, n]) => (

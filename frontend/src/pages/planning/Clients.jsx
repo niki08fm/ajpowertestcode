@@ -124,7 +124,7 @@ function ClientView({ c, sites, branches, canEdit, onClose, onSaved }) {
 
 /** A site's stage, as the pill on the Sites list. */
 const STAGE_TAG = { NOWO: ['warn', 'No work order'], NOBOQ: ['warn', 'BOQ not started'], DRAFT: ['kind', 'Draft'], RETURNED: ['bad', 'Sent back'],
-  SUBMITTED: ['info', 'With approval'], LOCKED: ['ok', 'Live'], AMEND: ['warn', 'Amendment due'] };
+  LOCKED: ['ok', 'Live'], AMEND: ['warn', 'Amendment due'] };
 function SiteTag({ s }) {
   const [tone, label] = STAGE_TAG[stateOf(s)] || ['kind', ''];
   return <span className={`tag ${tone}`}>{label}</span>;

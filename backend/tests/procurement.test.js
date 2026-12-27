@@ -64,7 +64,6 @@ describe('procurement', () => {
         body: { estQty: 100, items: [{ itemId: S.box, itemQty: 1 }, { itemId: S.plate, itemQty: 2 }] },
       });
       await api(`/boq/${prep.body.boqId}/submit`, { method: 'POST', body: { overAllow: false } });
-      await signOff(api, `/boq/${prep.body.boqId}/decide`);
     }
     assert.ok(S.sitea && S.siteb);
   });

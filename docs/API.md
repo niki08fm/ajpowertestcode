@@ -102,7 +102,7 @@ the keeper.
 | `GET /boq/:id` | the sheet: WO lines each with their items |
 | `PUT /boq/:id/wo-line/:woLineId` | `{estQty, items:[{itemId,makeId,itemQty,estQty?}]}` |
 | `DELETE /boq/:id/wo-line/:woLineId` | take a line back off the sheet |
-| `POST /boq/:id/submit` | `{overAllow, overPct}`; `overPct:0` + `overAllow:true` = no ceiling |
+| `POST /boq/:id/submit` | locks the BOQ, no approval. `{overAllow, overPct, note?}`; `overPct:0` + `overAllow:true` = no ceiling |
 | `GET /boq/:id/over-lines` | what has been indented past its estimate |
 | `GET /boq/:id/amend-sheet` | the BOQ grouped by work order line, ready to amend |
 | `POST /boq/:id/amendments/preview` | the new numbers, saving nothing |
@@ -135,11 +135,11 @@ with `prepared` / `ofLines` / `remaining` for the counter at the top.
 | `GET /indents/boq/:boqId/sheet` | the BOQ grouped by work order line — what the screen uses |
 | `POST /indents/evaluate` | dry run: over quantities and severity, before committing |
 | `POST /indents` | `{...,send:false}` saves a cart, `send:true` submits it; a sent one says `sentTo` whom |
-| `POST /indents` consumables | `{kind:'CONSUMABLE', siteId, indentDate, neededBy, lines:[{itemId, qty, makeId?}], send}`: CPRN/…, no BOQ, one approval |
+| `POST /indents` consumables | `{kind:'CONSUMABLE', siteId, indentDate, neededBy, lines:[{itemId, qty, makeId?}], send}`: CPRN/…, no BOQ |
 | `GET /indents/consumables?siteId=&q=&ids=` | consumables to pick, with makes, `atSite`, `onOrder` and `onBoq` (those are refused) |
 | `PUT /indents/:id` | edit while DRAFT or RETURNED; any subset of fields |
 | `POST /indents/:id/submit` | cart → queue. This is when it starts holding quantity. Says `sentTo` whom |
-| `POST /indents/:id/decide` | `{action:'APPROVED'\|'RETURNED', note}` |
+| `POST /indents/:id/decide` | `{action:'APPROVED'\|'RETURNED', note}`. The project manager (or the GM) first, then Management |
 | `DELETE /indents/:id` | drafts only |
 | `GET /indents?branchId=&siteId=` | `{drafts, indents}`, each with a `severity` and, while it waits, `waiting_on` (`PM`, `GM` or `MANAGEMENT`) |
 | `GET /indents/:id` | lines, event trail, `canEdit`, the site's `projectManager`, and `approval` — whose desk, and whether you may approve |

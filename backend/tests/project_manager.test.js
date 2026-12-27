@@ -63,7 +63,6 @@ async function siteWithBoq(name, pmUserId, itemId) {
   await api(`/boq/${prep.boqId}/wo-line/${sheet.woLines[0].wo_line_id}`, { method: 'PUT', body: {
     estQty: 50, items: [{ itemId, itemQty: 1 }] } });
   await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: {} });
-  await signOff(api, `/boq/${prep.boqId}/decide`, {}, ANIL);
   const line = (await api(`/indents/boq/${prep.boqId}/lines`)).body[0];
   return { id: s.body.id, boqLineId: line.boq_line_id };
 }
@@ -93,7 +92,7 @@ describe('the project manager', () => {
     assert.match(r.body.error.message, /has to be a Project Manager login/);
   });
 
-  test('a PRN the project engineer raises goes to the project manager alone', async (t) => {
+  test('a PRN the project engineer raises goes to the project manager first, then Management', async (t) => {
     if (!live) return t.skip('no database');
     const r = await raise(RAVI, S.site);
     assert.equal(r.status, 201);
@@ -101,10 +100,10 @@ describe('the project manager', () => {
     S.prn = r.body.id;
 
     const seen = (await as(ANIL)(`/indents/${S.prn}`)).body.approval;
-    assert.equal(seen.levels, 1, 'one approval, not two');
+    assert.equal(seen.levels, 2);
     assert.equal(seen.waitingOn, 'PM');
     assert.deepEqual(seen.waitingOnNames, ['Meera Iyer']);
-    assert.deepEqual(seen.steps.map((st) => st.role), ['Project Manager']);
+    assert.deepEqual(seen.steps.map((st) => st.role), ['Project Manager', 'Management']);
     assert.equal(seen.canApprove, false, 'the GM is not offered it');
     assert.equal((await as(PM)(`/indents/${S.prn}`)).body.approval.canApprove, true);
 
@@ -149,15 +148,25 @@ describe('the project manager', () => {
     assert.equal((await as(PM)(`/indents/${S.prn}`, { method: 'PUT', body: { lines: [{ boqLineId: l0.boq_line_id, qty: Number(l0.qty) }] } })).status, 200);
   });
 
-  test('the project manager\'s approval is the only one it needs', async (t) => {
+  test('approved by the project manager, it goes to Management, who approves it last', async (t) => {
     if (!live) return t.skip('no database');
     const r = await as(PM)(`/indents/${S.prn}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
     assert.equal(r.status, 200);
-    assert.equal(r.body.done, true);
-    assert.equal(r.body.status, 'APPROVED');
+    assert.equal(r.body.done, false);
+    assert.equal(r.body.status, 'SUBMITTED');
+    assert.match(r.body.message, /approved by the project manager and is now with Management/);
+    const row = (await as(RAVI)(`/indents?siteId=${S.site.id}`)).body.indents.find((i) => i.id === S.prn);
+    assert.equal(row.waiting_on, 'MANAGEMENT');
+    const inbox = (await as(DEEPAK)('/approvals')).body.rows.find((x) => x.type === 'PRN' && x.id === S.prn);
+    assert.ok(inbox, 'on Management\'s desk');
+    assert.equal((await as(PM)(`/indents/${S.prn}/decide`, { method: 'POST', body: { action: 'APPROVED' } })).status, 409, 'not the project manager twice');
+    const last = await as(DEEPAK)(`/indents/${S.prn}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    assert.equal(last.body.done, true);
+    assert.equal(last.body.status, 'APPROVED');
     const after = (await as(ANIL)(`/indents/${S.prn}`)).body;
     assert.equal(after.status, 'APPROVED');
-    assert.equal(after.approval.approvedCount, 1);
+    assert.equal(after.approval.approvedCount, 2);
+    assert.deepEqual(after.events.map((e) => e.action).filter((a) => /APPROVED/.test(a)).sort(), ['APPROVED', 'PM_APPROVED']);
   });
 
   test('a PRN the project manager raises goes the GM and then Management', async (t) => {
@@ -189,7 +198,8 @@ describe('the project manager', () => {
     assert.equal(again.body.sentTo, 'Meera Iyer (project manager)');
     const seen = (await as(RAVI)(`/indents/${r.body.id}`)).body.approval;
     assert.equal(seen.waitingOn, 'PM');
-    assert.equal(seen.levels, 1);
+    assert.equal(seen.level, 1);
+    assert.equal(seen.levels, 2);
   });
 
   test('a site with no project manager keeps the GM and then Management', async (t) => {

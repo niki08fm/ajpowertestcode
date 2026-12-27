@@ -45,10 +45,8 @@ DRAFT → SUBMITTED → APPROVED → FULFILLED
 ```
 
 **Approval routing** (decided when submitted, fixed until the next resubmit):
-- Site has a **Project Manager** AND the raiser is **not** the PM → **PM only** (1 level, no GM/Management needed).
-- Otherwise → **GM → Management** (2 levels).
-
-This means a PM approves everyone else's PRNs on their projects. Their own PRNs go through the full chain (so nobody approves their own).
+- Level 1: the site's **Project Manager**; the **GM** when the project manager raised it or the site has none (so nobody approves their own).
+- Level 2: **Management**, always. Consumables PRNs are the same.
 
 Pre-check (`POST /indents/evaluate`): classifies each item as `none` / `warn` / `bad` (stock availability check).
 
@@ -58,7 +56,7 @@ The indent is also the **billing ceiling** — `indented_qty` is what can be bil
 
 ### Consumables PRN (CPRN)
 
-Raise a PRN asks first: Billable (against the BOQ, as above) or Consumable. A consumables PRN names items of the item master (type Consumable) that are not on the site's BOQ, needs no locked BOQ, has no estimate and never reaches the BOQ or a bill. One approval: the site's project manager, or the GM alone when the project manager raised it or the site has none. After that it is a PRN like any other.
+Raise a PRN asks first: Billable (against the BOQ, as above) or Consumable. A consumables PRN names items of the item master (type Consumable) that are not on the site's BOQ, needs no locked BOQ, has no estimate and never reaches the BOQ or a bill. It is approved like any PRN. After that it is a PRN like any other.
 
 ### Site Inbox
 IN TRANSIT challans appear here. The storekeeper (or PM/Site person) verifies and acknowledges (full or `PART_ACK`). Acknowledging writes a `DC_IN` movement to `stock_movements`.

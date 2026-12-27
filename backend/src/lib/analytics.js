@@ -82,7 +82,7 @@ async function wip(siteIds) {
 /** Every approval still waiting, as Approvals counts it for Management. */
 async function waiting(siteIds, o = {}) {
   const rows = await many(
-    `SELECT ac.doc_type, ac.doc_id, ac.doc_no, ac.site_id, ac.branch_id, ac.level, ac.levels, ac.gm_only, ac.level1_by, ac.waiting_since,
+    `SELECT ac.doc_type, ac.doc_id, ac.doc_no, ac.site_id, ac.branch_id, ac.level, ac.levels, ac.pm_first, ac.level1_by, ac.waiting_since,
             s.name AS site, gu.name AS gm, pu.name AS pm, ru.name AS raised_by_name
        FROM approval_chains ac LEFT JOIN sites s ON s.id = ac.site_id
        LEFT JOIN users gu ON gu.id = s.gm_user_id LEFT JOIN users pu ON pu.id = s.pm_user_id LEFT JOIN users ru ON ru.id = ac.raised_by

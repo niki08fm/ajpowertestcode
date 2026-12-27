@@ -450,7 +450,7 @@ export function BoqHistory({ boqId, onClose }) {
     ['all', 'All', events.length],
     ['amendments', 'Amendments', amendments?.length || 0],
     ['edit', 'BOQ edits', events.filter((e) => e.kind === 'edit').length],
-    ['approval', 'Approvals', events.filter((e) => e.kind === 'approval').length],
+    ['approval', 'Locked and approvals', events.filter((e) => e.kind === 'approval').length],
     ['indents', 'PRNs', data.indents.length],
   ];
   const trail = tab === 'all' ? events : events.filter((e) => e.kind === tab);
@@ -484,7 +484,7 @@ export function BoqHistory({ boqId, onClose }) {
               <div style={{ minWidth: 0 }}>
                 <div className="h1"><b>{e.action}</b><time>{when(e.created_at)}</time></div>
                 {e.detail && <div className="d">{e.detail}</div>}
-                <div className="by">{e.by_name || 'System'} · {e.kind === 'amend' ? 'AMENDMENT' : e.kind === 'approval' ? 'APPROVAL' : 'BOQ EDIT'}</div>
+                <div className="by">{e.by_name || 'System'} · {e.kind === 'amend' ? 'AMENDMENT' : e.kind === 'approval' ? (/lock/i.test(e.action) ? 'LOCKED' : 'APPROVAL') : 'BOQ EDIT'}</div>
               </div>
             </div>
           ))}

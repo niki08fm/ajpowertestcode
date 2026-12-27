@@ -14,13 +14,13 @@ const LANES = [
     who: 'Planning',
     docs: [
       { name: 'Work order (WO)', note: 'What the client agreed to pay for', to: '/sites' },
-      { name: 'BOQ', note: 'Items per WO line · approved twice', to: '/boq' },
+      { name: 'BOQ', note: 'Items per WO line · locked by Planning', to: '/boq' },
     ],
   },
   {
     who: 'Site',
     docs: [
-      { name: 'PRN', note: 'Requirement of materials · approved by the project manager', to: '/indents' },
+      { name: 'PRN', note: 'Requirement of materials · approved twice', to: '/indents' },
     ],
   },
   {
@@ -74,7 +74,7 @@ export function HowWorkMoves() {
         sub="From the client's work order to the bill, as the documents that carry it. Select any document to open its screen." />
       <div className="page-body">
         <Card title="The project execution process"
-          sub="Every document marked “approved twice” goes to the site's GM first (level 1) and Management second (level 2), one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs. Expense claims go the GM, Accounts, then Management.">
+          sub="Every document marked “approved twice” goes to the site's GM first (level 1) and Management second (level 2), one after the other: Management sees it only once the GM has signed. A PRN's first signature is the project manager's; the GM's when the project manager raised it. One person signs both levels at once only when both are theirs. Expense claims go the GM, Accounts, then Management.">
           <div className="pad">
             <div className="flowmap">
               {LANES.map((lane, i) => (
@@ -103,7 +103,7 @@ export function HowWorkMoves() {
             <div>
               <b>Approval — where is the paperwork?</b>
               <p style={{ margin: '6px 0 0', color: 'var(--ink-2)' }}>
-                Draft → With GM (level 1) → With Management (level 2) → Approved.
+                Draft → With the project manager or the GM (level 1) → With Management (level 2) → Approved.
                 Either approver can send it back with a reason; it then says so at the top of the PRN.
               </p>
             </div>

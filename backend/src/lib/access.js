@@ -66,7 +66,7 @@ const WRITES = [
   // an expense claim passes the GM, then Accounts, then Management; anyone on the way may comment
   [/^\/expenses\/\d+\/decide$/, [...OVERSEERS, ROLES.ACCOUNTS]],
   [/^\/expenses\/\d+\/comment$/, [...OVERSEERS, ROLES.ACCOUNTS, ROLES.SITE, ROLES.PM]],
-  [/^\/(boq|indents|purchase-orders|bills|expenses)\/\d+\/decide$/, OVERSEERS],
+  [/^\/(indents|purchase-orders|bills|expenses)\/\d+\/decide$/, OVERSEERS],
   // a work order amendment is signed like the BOQ: the site's GM, then Management
   [/^\/boq\/amendments\/\d+\/decide$/, OVERSEERS],
   [/^\/comparisons\/\d+\/decide-approval$/, OVERSEERS],

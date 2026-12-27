@@ -57,7 +57,6 @@ async function siteWithBoq(name, itemId, woQty, estQty) {
   await api(`/boq/${prep.boqId}/wo-line/${sheet.woLines[0].wo_line_id}`, { method: 'PUT', body: {
     estQty, items: [{ itemId, itemQty: 1 }] } });
   await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 100 } });
-  await signOff(api, `/boq/${prep.boqId}/decide`);
   const lines = (await api(`/indents/boq/${prep.boqId}/lines`)).body;
   return { id: site.id, name, boqId: prep.boqId, boqLineId: lines[0].boq_line_id, woId: wo.id };
 }

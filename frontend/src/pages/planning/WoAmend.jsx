@@ -156,7 +156,7 @@ export function WoAmendEdit({ boqId, woNo, nextNo, onCancel, onItems, onSent }) 
           <label className="field"><span>Why the change</span>
             <input className="inp" value={d.reason} placeholder="e.g. Client added 4 flood lights for the parking area, letter dated 22 Dec" onChange={(e) => set({ reason: e.target.value })} /></label>
         </div>
-        <div className="am-warn"><Icon name="info" size={16} /><span>{`${sheet.docNo} is approved. ${d.adds.length ? 'Saving asks you to add the BOQ items for the new lines, then it goes to the GM and Management.' : 'Saving sends the change to the GM, then Management. The BOQ follows once they approve.'}`}</span></div>
+        <div className="am-warn"><Icon name="info" size={16} /><span>{`${sheet.docNo} is locked. ${d.adds.length ? 'Saving asks you to add the BOQ items for the new lines, then it goes to the GM and Management.' : 'Saving sends the change to the GM, then Management. The BOQ follows once they approve.'}`}</span></div>
       </section>
       <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={() => { dropDraft(boqId); onCancel(); }}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>{`Save amendment ${amNo}`}</Btn></div>
       {ask ? (
@@ -360,7 +360,7 @@ export function AmendDialog({ amId, n, woNo, siteName, money = true, onClose, on
 }
 
 /**
- * The work order while its BOQ is not yet with approvers (no BOQ, a draft,
+ * The work order while its BOQ is not yet locked (no BOQ, a draft,
  * or sent back): the same screen as an amendment, but saving changes the
  * work order straight away. New lines then need their items in the BOQ.
  */
@@ -403,7 +403,7 @@ export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
     <>
       <section className="sh2-panel wo-card amending">
         <header>
-          <div><h3>{`Amend ${w.clientWoNo || w.docNo}`}</h3><small>{boqNo ? `${boqNo} is not sent for approval yet, so the work order changes as soon as you save` : 'No BOQ yet, so the work order changes as soon as you save'}</small></div>
+          <div><h3>{`Amend ${w.clientWoNo || w.docNo}`}</h3><small>{boqNo ? `${boqNo} is not locked yet, so the work order changes as soon as you save` : 'No BOQ yet, so the work order changes as soon as you save'}</small></div>
           <span className="wo-acts"><Btn kind="sec" icon="plus" onClick={() => setAdds((xs) => [...xs, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '' }])}>Add a line</Btn></span>
         </header>
         <div className="am-sum">
@@ -444,13 +444,13 @@ export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
             </tbody>
           </table>
         </div>
-        {boqNo ? <div className="am-warn" style={{ marginTop: 16 }}><Icon name="info" size={16} /><span>{`${boqNo} is a draft. Saving puts the new lines on it, to fill with their items before it goes for approval.`}</span></div> : <div style={{ height: 16 }} />}
+        {boqNo ? <div className="am-warn" style={{ marginTop: 16 }}><Icon name="info" size={16} /><span>{`${boqNo} is a draft. Saving puts the new lines on it, to fill with their items before it is locked.`}</span></div> : <div style={{ height: 16 }} />}
       </section>
       <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={onCancel}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>Save changes</Btn></div>
       {ask ? (
         <Modal title="Add the new lines to the BOQ" sub={`${w.clientWoNo || w.docNo} · ${boqNo}`} onClose={() => { setAsk(null); onSaved(); }}
           footer={<><span className="sp" /><Btn kind="sec" onClick={() => { setAsk(null); onSaved(); }}>Not yet</Btn><Btn kind="pri" icon="list" onClick={() => { setAsk(null); onToBoq(); }}>Update the BOQ</Btn></>}>
-          <p style={{ margin: 0 }}>{`The work order has ${plural(ask, 'new line')}. Each one needs the items it takes in ${boqNo} before the BOQ can go for approval.`}</p>
+          <p style={{ margin: 0 }}>{`The work order has ${plural(ask, 'new line')}. Each one needs the items it takes in ${boqNo} before the BOQ can be locked.`}</p>
         </Modal>
       ) : null}
     </>

@@ -1,4 +1,3 @@
-import { personName } from '../../components/ListCard';
 import { lineNeedsSaving, linePayload } from './boqSubmission';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -20,8 +19,7 @@ import { boqDocs } from '../../lib/planDocs';
 /** A BOQ row's state, one word: the same words the Sites screen uses. */
 const kOf = (b) => (b.state === 'AMENDMENT_DUE' ? 'AMEND'
   : b.status === 'LOCKED' ? 'LOCKED'
-    : b.status === 'SUBMITTED' ? 'SUBMITTED'
-      : b.approval_status === 'RETURNED' ? 'RETURNED' : 'DRAFT');
+    : b.approval_status === 'RETURNED' ? 'RETURNED' : 'DRAFT');
 
 /** A BOQ's status in words, and a line under it saying where it is. */
 function boqWords(b) {
@@ -29,16 +27,9 @@ function boqWords(b) {
   if (k === 'AMEND') {
     return { k, tone: 'attention', label: `Amendment due · ${Number(b.worst_over_pct ?? b.worstOverPct).toFixed(1)}% over`, hint: 'A PRN went past the estimate' };
   }
-  if (k === 'LOCKED') return { k, tone: 'done', label: 'Approved · locked', hint: 'PRNs are measured against it' };
-  if (k === 'SUBMITTED') {
-    return {
-      k, tone: 'info', label: 'Awaiting approval',
-      hint: Number(b.approval_level) === 2 ? 'With Management · level 2 of 2'
-        : `With ${b.gm_name || 'the GM'} (GM) · level 1 of 2`,
-    };
-  }
-  if (k === 'RETURNED') return { k, tone: 'stopped', label: 'Sent back', hint: `By ${b.returned_by || 'an approver'} · change it and send it again` };
-  return { k, tone: 'neutral', label: 'Draft', hint: 'Being prepared; not sent for approval' };
+  if (k === 'LOCKED') return { k, tone: 'done', label: 'Locked', hint: 'PRNs are measured against it' };
+  if (k === 'RETURNED') return { k, tone: 'stopped', label: 'Sent back', hint: `By ${b.returned_by || 'an approver'} · change it and lock it` };
+  return { k, tone: 'neutral', label: 'Draft', hint: 'Being prepared; not locked yet' };
 }
 
 
@@ -80,16 +71,16 @@ export function BoqList() {
   const all = (data?.boqs || []).map((b) => ({ b, w: boqWords(b) }));
   const rows = all.filter((r) => !filter || r.w.k === filter);
 
-  const ST = { DRAFT: ['Draft', 'kind'], RETURNED: ['Sent back', 'bad'], SUBMITTED: ['With approval', 'info'], LOCKED: ['Approved', 'ok'], AMEND: ['Amendment due', 'bad'] };
-  const chipKeys = ['SUBMITTED', 'LOCKED', 'AMEND', 'DRAFT', 'RETURNED'].filter((k) => all.some((r) => r.w.k === k));
+  const ST = { DRAFT: ['Draft', 'kind'], RETURNED: ['Sent back', 'bad'], LOCKED: ['Locked', 'ok'], AMEND: ['Amendment due', 'bad'] };
+  const chipKeys = ['LOCKED', 'AMEND', 'DRAFT', 'RETURNED'].filter((k) => all.some((r) => r.w.k === k));
   const tableRows = rows.map(({ b, w }) => ({
     _key: b.id,
     no: b.doc_no,
     site: b.site_name, br: b.branch_name,
     st: w.k === 'AMEND' ? [`Amendment due · ${b.over_line_count} ${Number(b.over_line_count) === 1 ? 'item' : 'items'}`, 'bad'] : ST[w.k],
-    stSub: w.k === 'SUBMITTED' ? w.hint : w.k === 'RETURNED' ? (b.returned_note ? `“${b.returned_note}”` : w.hint) : '',
+    stSub: w.k === 'RETURNED' ? (b.returned_note ? `“${b.returned_note}”` : w.hint) : '',
     ready: [b.wo_line_count ? Math.round((b.prepared_count / b.wo_line_count) * 100) : 0, `${b.prepared_count} of ${b.wo_line_count}`],
-    past: w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when sent'
+    past: w.k === 'DRAFT' || w.k === 'RETURNED' ? 'set when locked'
       : b.over_allow ? (Number(b.over_pct) ? `Warn, up to ${Number(b.over_pct)}% over the estimate` : 'Warn, no ceiling') : 'Hard stop at the estimate',
     last: b.last_change ? new Date(b.last_change).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—',
     _s_last: b.last_change,
@@ -99,7 +90,7 @@ export function BoqList() {
   return (
     <>
       <PageHead back={{ to: '/', label: 'Home' }} title="BOQs"
-        sub="Estimates for each project and where each one is in approval." />
+        sub="Estimates for each project and where each one stands." />
       <div className="page-body">
         {board.error && <ErrorNote error={board.error} onRetry={reload} />}
         {loading && !data && !board.error ? <Loading what="BOQs" /> : (
@@ -179,7 +170,7 @@ const Frame = ({ page, title, sub, onClose, actions, children }) => (page
 
 const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
-export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, gmName }) {
+export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }) {
   const id = boqId;
   const toast = useToast();
   const ask = useDialog();
@@ -209,9 +200,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
   useEffect(() => {
     if (!data || policy !== null) return;
     const p = data.policy || {};
-    // a draft that has never been sent has no policy yet, only the
-    // column's default; one sent back keeps what was chosen last time
-    const sentBefore = data.status !== 'DRAFT' || data.approval?.status === 'RETURNED';
+    // a draft that was never sent has no policy yet, only the column's
+    // default; one that was sent before keeps what was chosen then
+    const sentBefore = data.status !== 'DRAFT' || Boolean(data.submittedAt);
     if (!sentBefore) return setPolicy('none');
     setPolicy(!p.overAllow ? 'stop' : Number(p.overPct) ? Number(p.overPct) : 'none');
   }, [data, policy]);
@@ -250,7 +241,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
   const sentRef = useRef({});    // line -> the body the server last took
   const queueRef = useRef({});   // line -> its saves, chained
   const [save, setSave] = useState({ status: 'idle' });   // idle | saving | saved | waiting | failed
-  const sheetOpen = !!data && data.status !== 'LOCKED' && data.status !== 'SUBMITTED'
+  const sheetOpen = !!data && data.status !== 'LOCKED'
     && canWrite(`/boq/${id}/submit`);
 
   /** Lines on the sheet whose typing the server does not have yet. */
@@ -356,7 +347,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
 
   // with its approvers it is as closed as locked: changing a line under
   // an approval means the thing approved is not the thing you have
-  const locked = data.status === 'LOCKED' || data.status === 'SUBMITTED';
+  const locked = data.status === 'LOCKED';
   const onSheet = (shown || []);
   const pending = data.woLines.filter((w) => !onSheet.includes(w.wo_line_id));
   const patch = (lid, fn) => setEdit((d) => ({ ...d, [lid]: fn(d[lid]) }));
@@ -424,7 +415,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
       });
       setSubmitOpen(false);
       reload();
-      toast(r.message || `${r.docNo} sent for approval — it locks once the GM and Management both approve`, 'ok');
+      toast(r.message || `${r.docNo} is locked`, 'ok');
     } catch (e) { toast(e.message, 'bad'); }
     finally { setSending(false); }
   };
@@ -435,11 +426,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
   const returned = !locked && data.approval?.status === 'RETURNED'
     ? [...(data.approval.events || [])].reverse().find((e) => e.action === 'RETURNED') : null;
   const k = data.state === 'AMENDMENT_DUE' ? 'AMEND' : data.status === 'LOCKED' ? 'LOCKED'
-    : data.status === 'SUBMITTED' ? 'SUBMITTED' : returned ? 'RETURNED' : 'DRAFT';
+    : returned ? 'RETURNED' : 'DRAFT';
   const words = boqWords({
     state: data.state, status: data.status, worstOverPct: data.worstOverPct,
     approval_status: data.approval?.status, approval_level: data.approval?.level,
-    gm_name: data.approval?.steps?.[0]?.who?.[0], returned_by: returned?.by,
+    returned_by: returned?.by,
   });
   const editable = !locked && canWrite(`/boq/${id}/submit`);
   const POLICIES = [['stop', 'Hard stop'], [10, 'Up to 10% over'], [15, 'Up to 15%'],
@@ -467,9 +458,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
       : dirtyNow ? ['attn', save.status === 'waiting' ? 'Not saved yet' : 'Unsaved changes'] : ['ok', 'Saved'];
   const saveTip = save.status === 'failed' ? `${save.message}. Retrying; click Save to try now` : save.status === 'waiting' ? save.message : save.at ? `All changes saved ${save.at}` : 'Saved as you type';
   const polLabel = !policy || policy === 'none' ? 'No ceiling' : policy === 'stop' ? 'Hard stop' : `Up to ${policy}%`;
-  const gm = personName(data.approval?.steps?.[0]?.who?.[0] || gmName) || '—';
   const pct = data.ofLines ? Math.round((data.prepared / data.ofLines) * 100) : 0;
-  const amendBtn = k !== 'DRAFT' && k !== 'RETURNED' && k !== 'SUBMITTED' && onAmend && canWrite(`/boq/${id}/amendments`)
+  const amendBtn = k !== 'DRAFT' && k !== 'RETURNED' && onAmend && canWrite(`/boq/${id}/amendments`)
     ? <Btn kind="sec" icon="edit" onClick={onAmend}>{data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}</Btn> : null;
   const headActs = (
     <>
@@ -497,12 +487,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
             <Ring parts={[{ v: data.prepared, color: CH[0], name: 'Prepared' }, { v: Math.max(0, data.ofLines - data.prepared), color: CH_MUTED, name: 'To prepare' }]} big={`${pct}%`} small="" size={52} w={5} />
             <div><small>Lines prepared</small><b>{`${data.prepared} of ${data.ofLines}`}</b></div>
             <div><small>Item lines</small><b>{itemLines}</b>{editable && data.ofLines - data.prepared > 0 ? <em className="bq-need">{`${plural(data.ofLines - data.prepared, 'line')} need${data.ofLines - data.prepared === 1 ? 's' : ''} an item`}</em> : null}</div>
-            <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you send'}</b></div>
-            <div><small>Approves first</small><b>{gm}</b></div>
+            <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you lock'}</b></div>
             <span className="bq-info" title="Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference."><Icon name="info" size={17} /></span>
           </div>
           {returned ? (
-            <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and send it again; approval starts again at level 1.'}</span></div>
+            <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and lock it.'}</span></div>
           ) : null}
           <div className="bq-scroll">
               <table className="bq">
@@ -669,7 +658,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
             <span className="sp" />
             {editable && data.ofLines - data.prepared > 0 ? <span className="bq-left">{`${plural(data.ofLines - data.prepared, 'line')} left to prepare`}</span> : null}
             <Btn kind="sec" onClick={close}>Close</Btn>
-            {editable ? <Btn kind="pri" icon="send" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>{returned ? 'Send again' : 'Send for approval'}</Btn> : null}
+            {editable ? <Btn kind="pri" icon="lock" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>Lock BOQ</Btn> : null}
           </footer>
         </section>
       </Frame>
@@ -708,22 +697,22 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel, 
 
       {submitOpen && (
         <Modal
-          title="Send for approval"
+          title="Lock this BOQ"
           sub={`${data.docNo} · ${data.site.name}`}
           onClose={() => setSubmitOpen(false)}
           footer={<>
             <span className="sp" />
             <Btn kind="sec" onClick={() => setSubmitOpen(false)}>Cancel</Btn>
-            <Btn kind="pri" icon="send" disabled={sending} onClick={submit}>{sending ? 'Sending…' : `Send to ${gm === '—' ? 'the GM' : gm.split(' ')[0]}`}</Btn>
+            <Btn kind="pri" icon="lock" disabled={sending} onClick={submit}>{sending ? 'Locking…' : 'Lock BOQ'}</Btn>
           </>}
         >
           <div className="rv-grid" style={{ marginBottom: 16 }}>
-            <div><small>Goes to</small><b>{gm === '—' ? 'The site GM' : `${gm} (GM)`}</b><small>then Management</small></div>
             <div><small>Lines</small><b>{plural(data.ofLines, 'work order line')}</b><small>{plural(itemLines, 'item line')}</small></div>
+            <div><small>Once locked</small><b>The site can raise PRNs</b><small>changes need a work order amendment</small></div>
           </div>
           <span className="fl-l" style={{ fontWeight: 600, color: 'var(--ink)' }}>How far past the estimate a PRN may go</span>
           {policyPicker}
-          <label className="field" style={{ marginTop: 14 }}><span>Note for the approver (optional)</span>
+          <label className="field" style={{ marginTop: 14 }}><span>Note (optional)</span>
             <textarea className="inp" rows={3} maxLength={500} value={sendNote} onChange={(e) => setSendNote(e.target.value)} placeholder="e.g. Changed the earthing electrodes to 3 m" />
           </label>
         </Modal>

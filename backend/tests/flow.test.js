@@ -166,33 +166,19 @@ describe('planning and site', () => {
     assert.equal(back.woLines[0].items.length, 4);
   });
 
-  test('submitting sends it for signature and stores the overspill policy', async (t) => {
+  test('a BOQ locks at once, with no approval, and stores the overspill policy', async (t) => {
     if (!live) return t.skip('no database');
     const r = await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.policy, { overAllow: true, overPct: 10 });
-    // submitting no longer locks it: the BOQ is what every indent on
-    // this site is measured against, so it is signed twice first
-    assert.equal(r.body.status, 'SUBMITTED');
-  });
-
-  test('a BOQ locks on the second signature, not the first', async (t) => {
-    if (!live) return t.skip('no database');
-    const first = await signOnce(api, `/boq/${S.boqId}/decide`);
-    assert.equal(first.status, 200);
-    assert.equal(first.body.done, false, 'one signature is not enough');
-    assert.equal(first.body.status, 'SUBMITTED');
-
-    // the GM on the test sites is a Management login, so level 2 may be
-    // theirs as well as another director's (lib/approvals.js, rule 4)
-    const sheet = (await as(api, GM)(`/approvals/sheet/BOQ/${S.boqId}`)).body;
-    assert.equal(sheet.can, true, 'the first signer, being Management, may sign level 2');
-
-    const second = await as(api, MANAGEMENT)(`/boq/${S.boqId}/decide`,
-      { method: 'POST', body: { action: 'APPROVED' } });
-    assert.equal(second.status, 200);
-    assert.equal(second.body.done, true);
-    assert.equal(second.body.status, 'LOCKED');
+    assert.equal(r.body.status, 'LOCKED');
+    const [chains] = await pool.query(`SELECT id FROM approval_chains WHERE doc_type = 'BOQ' AND doc_id = ?`, [S.boqId]);
+    assert.equal(chains.length, 0, 'nobody is asked to sign it');
+    const [[b]] = await pool.query('SELECT locked_at, locked_by FROM boqs WHERE id = ?', [S.boqId]);
+    assert.ok(b.locked_at && b.locked_by, 'who locked it, and when');
+    const [[a]] = await pool.query(`SELECT COUNT(*) AS n FROM audit_log WHERE entity = 'BOQ' AND entity_id = ? AND action = 'Locked'`, [S.boqId]);
+    assert.equal(Number(a.n), 1);
+    assert.equal((await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: {} })).status, 409, 'locked once');
   });
 
   test('a draft indent holds no quantity', async (t) => {

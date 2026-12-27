@@ -35,7 +35,7 @@ export function WoTab({ site, w, money, canAmend, canEdit, onAmend, docs, amendi
         <span className="wo-acts">
           {docs}
           {canEdit ? <Btn kind="pri" icon="edit" onClick={onAmend}>Amend work order</Btn> : null}
-          {!canEdit && !canAmend && lockedWhy ? <span className="tag info" title={lockedWhy}>BOQ with approval · work order locked</span> : null}
+          {!canEdit && !canAmend && lockedWhy ? <span className="tag info" title={lockedWhy}>Work order locked</span> : null}
           {canAmend && waiting ? <Btn kind="sec" icon="clock" onClick={() => onAmView(waiting.id, ams.indexOf(waiting) + 1)}>{`Amendment ${ams.indexOf(waiting) + 1} with approval`}</Btn> : null}
           {canAmend && !waiting ? <Btn kind="pri" icon="edit" onClick={onAmend}>{ams.some((a) => a.status === 'RETURNED') ? 'Change the amendment' : 'Amend work order'}</Btn> : null}
         </span>
@@ -77,7 +77,7 @@ export function TeamTab({ site, o, board, canTeam, canEdit, onTeam, onSaved }) {
   const sites = board?.sites || [];
   const dp = o.dept || {};
   const stat = {
-    gm: [[sites.filter((s) => s.gm?.id === site.gm?.id && s.boq?.status === 'SUBMITTED').length, 'BOQs to sign'], [sites.filter((s) => s.gm?.id === site.gm?.id).length, 'Sites']],
+    gm: [[sites.filter((s) => s.gm?.id === site.gm?.id).length, 'Sites']],
     pm: [[`${o.pct.rx}%`, 'Received at site'], [sites.filter((s) => site.pm && s.pm?.id === site.pm.id).length, 'Sites']],
     head: [[o.counts.prns, 'PRNs raised'], [dp.prnsWaiting || 0, 'PRNs waiting']],
     keeper: [[`${o.pct.rx}%`, 'Received'], [`${o.pct.consumed}%`, 'Used']],

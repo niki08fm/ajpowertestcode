@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, withBranch, daysFrom, dmy } from '../../api';
-import { personName } from '../../components/ListCard';
 
 /**
  * Where every site stands, for Planning.
  *
- * A site walks five steps: the client's work order is loaded, its BOQ
- * is prepared, the site's GM signs it, Management signs it, and it is
- * ready for PRNs. Every Planning screen — the desk, the lists, the
+ * A site walks three steps: the client's work order is loaded, its BOQ
+ * is prepared and locked by Planning (no approval), and it is ready
+ * for PRNs. Every Planning screen — the desk, the lists, the
  * menu's counts, the bell and the command bar — reads a site's step
  * from here, so no two of them can disagree about it.
  *
@@ -15,7 +14,7 @@ import { personName } from '../../components/ListCard';
  * polled once a minute and refreshed when anything changes.
  */
 
-export const STEPS = ['Work order', 'BOQ', 'GM approval', 'Management', 'Ready'];
+export const STEPS = ['Work order', 'BOQ', 'Ready'];
 
 /** The state of a site's BOQ, one word each. */
 export function stateOf(site, boq) {
@@ -24,7 +23,6 @@ export function stateOf(site, boq) {
   if (!b) return 'NOBOQ';
   if (b.state === 'AMENDMENT_DUE') return 'AMEND';
   if (b.status === 'LOCKED' || b.state === 'LOCKED') return 'LOCKED';
-  if (b.status === 'SUBMITTED') return 'SUBMITTED';
   if ((b.approval?.status || boq?.approval_status) === 'RETURNED') return 'RETURNED';
   return 'DRAFT';
 }
@@ -32,10 +30,9 @@ export function stateOf(site, boq) {
 const LABEL = {
   NOWO: ['attention', 'No work order', 'Load the client\'s work order to start'],
   NOBOQ: ['neutral', 'BOQ not prepared', 'Prepare it before the site can raise PRNs'],
-  DRAFT: ['neutral', 'Draft', 'Being prepared; not sent for approval'],
-  RETURNED: ['stopped', 'Sent back', 'Change it and send it again'],
-  SUBMITTED: ['info', 'Awaiting approval', ''],
-  LOCKED: ['done', 'Approved · locked', 'PRNs are measured against it'],
+  DRAFT: ['neutral', 'Draft', 'Being prepared; not locked yet'],
+  RETURNED: ['stopped', 'Sent back', 'Change it and lock it'],
+  LOCKED: ['done', 'Locked', 'PRNs are measured against it'],
   AMEND: ['attention', 'Amendment due', 'A PRN went past the estimate'],
 };
 
@@ -44,13 +41,8 @@ export function describe(site, boq) {
   const k = stateOf(site, boq);
   const [tone, label0, hint0] = LABEL[k];
   let label = label0;
-  let hint = hint0;
+  const hint = hint0;
   const b = site.boq;
-  if (k === 'SUBMITTED') {
-    hint = Number(b.approval?.level) === 2
-      ? 'With Management · level 2 of 2'
-      : `With ${personName(site.gm) || 'the GM'} (GM) · level 1 of 2`;
-  }
   if (k === 'AMEND') label = `Amendment due · ${Number(b.worstOverPct).toFixed(1)}% over`;
   if (k === 'DRAFT' || k === 'RETURNED') {
     if (k === 'DRAFT') label = `Draft · ${b.prepared || 0} of ${b.ofLines || 0} prepared`;
@@ -58,7 +50,7 @@ export function describe(site, boq) {
   return { k, tone, label, hint };
 }
 
-/** Which of the five steps a site is on, and what the pill there says. */
+/** Which of the three steps a site is on, and what the pill there says. */
 export function position(site, boq) {
   const k = stateOf(site, boq);
   const b = site.boq;
@@ -69,19 +61,16 @@ export function position(site, boq) {
       idx: 1, text: `${b.prepared || 0} of ${b.ofLines || 0} lines`, kind: 'cur',
       prog: b.ofLines ? (b.prepared || 0) / b.ofLines : 0,
     };
-    case 'SUBMITTED': return Number(b.approval?.level) === 2
-      ? { idx: 3, text: 'with Management', kind: 'cur' }
-      : { idx: 2, text: (personName(site.gm) || 'the GM').split(' ')[0], kind: 'cur' };
-    case 'RETURNED': return { idx: Number(b.approval?.level) === 2 ? 3 : 2, text: 'sent back', kind: 'bad' };
-    case 'AMEND': return { idx: 4, text: 'amendment due', kind: 'bad' };
-    default: return { idx: 4, text: 'ready', kind: 'done' };
+    case 'RETURNED': return { idx: 1, text: 'sent back', kind: 'bad' };
+    case 'AMEND': return { idx: 2, text: 'amendment due', kind: 'bad' };
+    default: return { idx: 2, text: 'ready', kind: 'done' };
   }
 }
 
 /** The one thing to do next on a site, as a verb. */
 export const ACT = {
-  NOWO: 'Load work order', NOBOQ: 'Prepare', DRAFT: 'Continue', RETURNED: 'Fix and resend',
-  AMEND: 'Amend', SUBMITTED: 'View', LOCKED: 'Open',
+  NOWO: 'Load work order', NOBOQ: 'Prepare', DRAFT: 'Continue', RETURNED: 'Fix and lock',
+  AMEND: 'Amend', LOCKED: 'Open',
 };
 
 /** Where that verb goes. `prepare` starts a draft and returns its id. */
@@ -114,8 +103,8 @@ export function needsOf(sites, boqs) {
       out.push({
         o: 0, tone: 'r', site: s, k,
         title: `Sent back: ${s.name} BOQ`,
-        sub: `${boq?.returned_by || 'The approver'}: “${boq?.returned_note || 'no reason given'}” Change it and send it again.`,
-        age: 'sent back', act: 'Fix and resend',
+        sub: `${boq?.returned_by || 'The approver'}: “${boq?.returned_note || 'no reason given'}” Change it and lock it.`,
+        age: 'sent back', act: 'Fix and lock',
       });
     }
     if (k === 'AMEND') {
@@ -148,8 +137,8 @@ export function needsOf(sites, boqs) {
   return out.sort((a, b) => a.o - b.o);
 }
 
-/** Order on the desk: being prepared, with approvers, no work order, amendment due. */
-const ORDER = { DRAFT: 0, NOBOQ: 0, SUBMITTED: 1, RETURNED: 1, NOWO: 2, AMEND: 3, LOCKED: 4 };
+/** Order on the desk: being prepared, no work order, amendment due. */
+const ORDER = { DRAFT: 0, NOBOQ: 0, RETURNED: 1, NOWO: 2, AMEND: 3, LOCKED: 4 };
 export const deskOrder = (a, b) => ORDER[a.k] - ORDER[b.k] || b.pos.idx - a.pos.idx;
 
 /* --------------------------------------------------------------- pins

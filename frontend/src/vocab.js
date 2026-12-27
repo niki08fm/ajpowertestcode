@@ -27,7 +27,7 @@ export const GLOSSARY = [
   {
     term: 'PRN',
     long: 'Requirement of materials',
-    means: 'The site\'s request for material, raised against its BOQ. The site\'s project manager approves it — or, when the project manager raised it, the GM first and Management second. The store then sends it from stock or Procurement buys it.',
+    means: 'The site\'s request for material, raised against its BOQ. The site\'s project manager approves it first — the GM when the project manager raised it — and Management second. The store then sends it from stock or Procurement buys it.',
     not: 'Not an indent. On paper the store raises the indent; in this system the store\'s shortfall is Procurement\'s To buy list.',
   },
   {
@@ -73,7 +73,7 @@ export const GLOSSARY = [
   },
   {
     term: 'Approve',
-    means: 'A manager\'s decision on a document. BOQs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management, one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs (a site whose GM is a Management login). An expense claim has three: the GM, Accounts, then Management. A PRN is approved once, by the site\'s project manager, unless the project manager raised it; then it is approved twice like the rest.',
+    means: 'A manager\'s decision on a document. PRNs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management, one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs (a site whose GM is a Management login). An expense claim has three: the GM, Accounts, then Management. A PRN\'s first signature is the project manager\'s, or the GM\'s when the project manager raised it. A BOQ needs no approval: Planning locks it.',
   },
   {
     term: 'Send back',
@@ -157,7 +157,7 @@ export function prnApproval(r) {
       const names = r.approval?.waitingOnNames?.join(' or ');
       if (on === 'PM') {
         return s('info', 'With project manager',
-          `Waiting for ${r.pm_name || names || 'the project manager'} to approve · the only approval it needs`);
+          `Waiting for ${r.pm_name || names || 'the project manager'} to approve · ${Number(r.approval_levels || r.approval?.levels) === 1 ? 'the only approval it needs' : 'level 1 of 2'}`);
       }
       if (on === 'GM') {
         return s('info', 'With GM', `Waiting for ${r.gm_name || r.gmName || names || 'the site GM'} to approve · ${Number(r.approval_levels || r.approval?.levels) === 1 ? 'the only approval it needs' : 'level 1 of 2'}`);
@@ -275,6 +275,7 @@ const EVENT = {
   EDITED: 'Changed',
   SUBMITTED: 'Sent for approval',
   GM_APPROVED: 'Approved · level 1',
+  PM_APPROVED: 'Approved by the project manager',
   APPROVED: 'Approved',
   PART_APPROVED: 'Part-approved',
   RETURNED: 'Sent back',
@@ -291,7 +292,7 @@ const EVENT = {
   AMENDED: 'Amended',
 };
 const EVENT_TONE = {
-  APPROVED: 'done', GM_APPROVED: 'done', PART_APPROVED: 'done', RAISED: 'done', ACCEPTED: 'done',
+  APPROVED: 'done', GM_APPROVED: 'done', PM_APPROVED: 'done', PART_APPROVED: 'done', RAISED: 'done', ACCEPTED: 'done',
   ACKNOWLEDGED: 'done', LOCKED: 'done',
   RETURNED: 'attention', REJECTED: 'stopped', CANCELLED: 'stopped',
 };

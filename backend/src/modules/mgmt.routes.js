@@ -139,10 +139,10 @@ router.get('/projects/:id', wrap(async (req, res) => {
             FROM v_site_expense WHERE site_id = ? AND status <> 'DRAFT' ORDER BY spent_on DESC`, [id]),
     p.boqId ? one(`SELECT b.id, b.doc_no, b.status, b.over_allow, b.over_pct, cu.name AS by_name,
                           (SELECT COUNT(*) FROM boq_amendments a WHERE a.boq_id = b.id) AS amends,
-                          u1.name AS l1, ac.level1_at AS l1_at, u2.name AS l2, ac.level2_at AS l2_at, ac.status AS chain
+                          COALESCE(lu.name, u2.name) AS locked_by_name, b.locked_at, ac.status AS chain
                      FROM boqs b LEFT JOIN users cu ON cu.id = b.created_by
                      LEFT JOIN approval_chains ac ON ac.doc_type = 'BOQ' AND ac.doc_id = b.id
-                     LEFT JOIN users u1 ON u1.id = ac.level1_by LEFT JOIN users u2 ON u2.id = ac.level2_by
+                     LEFT JOIN users u2 ON u2.id = ac.level2_by LEFT JOIN users lu ON lu.id = b.locked_by
                     WHERE b.id = ?`, [p.boqId]) : null,
     one(`SELECT COUNT(*) AS n, SUM(COALESCE(bwl.var_qty, 0) <> 0) AS amended
            FROM work_order_lines wol JOIN work_orders wo ON wo.id = wol.work_order_id
@@ -181,7 +181,7 @@ router.get('/projects/:id', wrap(async (req, res) => {
       status: b.status === 'DRAFT' && b.chain === 'RETURNED' ? 'RETURNED' : b.status })),
     orders: orders.map((o) => ({ id: o.id, docNo: o.doc_no, sup: o.sup, to: o.to_name, status: o.status, stage: o.stage, overdue: !!Number(o.overdue) })),
     expenses: exps.map((e) => ({ id: e.id, docNo: e.doc_no, what: `${e.category} · ${e.description}`, amount: N(e.claimed_amount), approved: e.approved_amount == null ? null : N(e.approved_amount), status: e.status, outcome: e.outcome })),
-    boq: boq ? { id: boq.id, no: boq.doc_no, status: boq.status, chain: boq.chain, by: boq.by_name, l1: boq.l1 ? `${boq.l1} · ${iso(boq.l1_at)}` : null, l2: boq.l2 ? `${boq.l2} · ${iso(boq.l2_at)}` : null,
+    boq: boq ? { id: boq.id, no: boq.doc_no, status: boq.status, chain: boq.chain, by: boq.by_name, lockedBy: boq.locked_by_name, lockedOn: boq.locked_at ? iso(boq.locked_at) : null,
       overAllow: !!boq.over_allow, overPct: N(boq.over_pct), amends: N(boq.amends) } : null,
     wo: { lines: N(woFacts?.n), amended: N(woFacts?.amended), editable },
     money: money ? money.total : null,
@@ -323,7 +323,7 @@ router.get('/depts', validate(z.object({ branchId: ID.optional() }), 'query'), w
   const tone = (list, extra = 0) => (list.some((a) => a.tone === 'stopped') ? ['Needs action', 'stopped'] : list.length || extra ? ['Watch', 'attention'] : ['On track', 'done']);
   const sum = (k) => r2(ps.reduce((a, p) => a + N(p[k]), 0));
   res.json({ cards: [
-    { k: 'PLAN', t: 'Planning', tn: tone([], st('amend') + st('returned')), sub: 'Work orders and BOQs', lines: [['BOQ to prepare', st('noWo') + st('noBoq') + st('boqDraft') + st('returned')], ['BOQ with approval', st('boqAppr')], ['Amendment due', st('amend'), st('amend') ? 'bad-t' : '']] },
+    { k: 'PLAN', t: 'Planning', tn: tone([], st('amend') + st('returned')), sub: 'Work orders and BOQs', lines: [['BOQ to prepare', st('noWo') + st('noBoq') + st('boqDraft') + st('returned')], ['Amendment due', st('amend'), st('amend') ? 'bad-t' : '']] },
     { k: 'SITE', t: 'Site', tn: tone(own('SITE')), sub: 'PRNs, deliveries, expenses', lines: [['PRNs waiting approval', N(prn?.waiting)], ['PRNs sent back', N(prn?.back), N(prn?.back) ? 'warn-t' : ''], ['Deliveries to receive', N(dcs?.to_sign), N(dcs?.to_sign) ? 'warn-t' : '']] },
     { k: 'STORE', t: 'Store', tn: tone(own('STORE')), sub: 'Dispatch, GRN, stock', lines: [['Lines ready to dispatch', N(ready?.n), N(ready?.n) ? 'warn-t' : ''], ['Supplier deliveries due', `${N(due?.n)}${N(due?.late) ? ` · ${N(due.late)} late` : ''}`], ['Short deliveries', N(dcs?.short)]] },
     { k: 'PROC', t: 'Procurement', tn: tone(own('PROC')), sub: 'Buying and stock', lines: [['PRN lines to decide', N(decide?.n)], ['Items short in store', short, short ? 'bad-t' : ''], ['Orders waiting approval', N(poWait?.n)]] },

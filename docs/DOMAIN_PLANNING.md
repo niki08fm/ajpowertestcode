@@ -35,7 +35,7 @@ The atomic unit of work. Every downstream document belongs to a site.
 Requires **five role assignments** (DB-enforced):
 - Branch (commercial entity)
 - Site Head / Project Engineer (`head_user_id`)
-- Project Manager (`pm_user_id`) — optional; if set, that person approves PRNs alone
+- Project Manager (`pm_user_id`) — optional; if set, that person signs PRNs first, then Management
 - Site Storekeeper (`keeper_user_id`)
 - General Manager (`gm_user_id`, `ck_site_gm` constraint)
 
@@ -55,13 +55,11 @@ Technical breakdown: which items make up one unit of each WO line, and how many.
 - `overAllow: true, overPct: 10` — warn up to 10%.
 - `overAllow: true, overPct: 0` — unlimited.
 
-**BOQ lifecycle (two-level approval):**
+**BOQ lifecycle (no approval; Planning locks it):**
 ```
-DRAFT → SUBMITTED → LOCKED
-            ↓
-         RETURNED (with note) → back to DRAFT
+DRAFT → LOCKED
 ```
-Level 1 = GM of the site. Level 2 = any Management user who didn't sign level 1.
+Planning locks it once every work order line is prepared; `locked_at` and `locked_by` keep who and when.
 
 ### BOQ Amendment
 Raised against the **WO line**, not individual items. System recalculates component quantities proportionally. Original contracted qty is preserved. An amendment does not raise the billing ceiling — material still needs to be indented.
@@ -70,7 +68,7 @@ Raised against the **WO line**, not individual items. System recalculates compon
 2,607 pre-seeded electrical items. Duplicate prevention via `norm_key` + `sort_key`. Adding a new item: code is assigned from the category automatically. Store department is the only one who can add items.
 
 ### Planning Board (`pages/planning/board.js`)
-`usePlanningBoard(active, branchId)` — loads site and BOQ state, returns arrays. `stateOf(site)` returns a key (`NOWO`, `NOBOQ`, `DRAFT`, `SUBMITTED`, `RETURNED`, `AMEND`, `LOCKED`). Used for desk badge counts and the bell icon.
+`usePlanningBoard(active, branchId)` — loads site and BOQ state, returns arrays. `stateOf(site)` returns a key (`NOWO`, `NOBOQ`, `DRAFT`, `RETURNED`, `AMEND`, `LOCKED`). Used for desk badge counts and the bell icon.
 
 ---
 
@@ -92,8 +90,7 @@ Raised against the **WO line**, not individual items. System recalculates compon
 | GET | `/work-orders/site/:id` | WO for a site |
 | POST | `/boq/prepare` | Prepare BOQ (create recipe) |
 | PUT | `/boq/:id/wo-line/:woLineId` | Update component recipe |
-| POST | `/boq/:id/submit` | Submit BOQ (opens approval chain) |
-| POST | `/boq/:id/decide` | GM / Management approve or return |
+| POST | `/boq/:id/submit` | Lock the BOQ (no approval) |
 | GET | `/boq/:id/amend-sheet` | Amendment sheet |
 | POST | `/boq/:id/amendments` | Submit amendments |
 | GET | `/items` | Item list (paged, server-side search) |
@@ -105,4 +102,4 @@ Raised against the **WO line**, not individual items. System recalculates compon
 
 ## Current State
 
-✅ Fully built and working. Two-level BOQ approval chain implemented.
+✅ Fully built and working. A BOQ is locked by Planning without approval.

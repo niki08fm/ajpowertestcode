@@ -90,7 +90,6 @@ async function siteWithBoq(name, items, branchId = 1) {
       estQty: Number(w.qty), items: [{ itemId: items[n].itemId, itemQty: 1 }] } });
   }
   await api(`/boq/${prep.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 100 } });
-  await sign(`/boq/${prep.boqId}/decide`);
   const lines = (await api(`/indents/boq/${prep.boqId}/lines`)).body;
   return { id: site.id, lines };
 }

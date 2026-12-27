@@ -254,7 +254,7 @@ function NewSite() {
     return (
       <div className="page-body" style={{ paddingTop: 26 }}>
         <Empty title={`${existing.name} already has its work order`}>
-          Correct its lines from the site page until its BOQ is approved; after that it changes only through an amendment.
+          Correct its lines from the site page until its BOQ is locked; after that it changes only through an amendment.
         </Empty>
       </div>
     );
@@ -353,7 +353,7 @@ function NewSite() {
         <div className="ns-grid wide">
           <section className="sh2-panel ns-wo">
             <header>
-              <div><h3>Work order</h3><small>The lines the client signed. Type them, or upload the filled sheet. They can be corrected until the BOQ goes for approval.</small></div>
+              <div><h3>Work order</h3><small>The lines the client signed. Type them, or upload the filled sheet. They can be corrected until the BOQ is locked.</small></div>
               <Btn kind="sec" icon="down" onClick={downloadWoTemplate}>Blank sheet</Btn>
             </header>
             <div className="ns-wo-top">

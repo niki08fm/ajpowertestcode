@@ -83,7 +83,7 @@ describe('consumables PRN', () => {
     await pool.query('DELETE FROM item_makes WHERE item_id = ?', [I.tie]);
   });
 
-  test('the project manager alone signs it, and may correct it first', async (t) => {
+  test('the project manager signs it first, and may correct it; then Management', async (t) => {
     if (!live) return t.skip('no database');
     assert.equal((await post(U.gm, `/indents/${S.prn}/decide`, { action: 'APPROVED' })).status, 409);
     const inbox = (await as(U.pm)('/approvals')).body;
@@ -91,26 +91,28 @@ describe('consumables PRN', () => {
     assert.equal((await as(U.pm)(`/approvals/sheet/PRN/${S.prn}`)).status, 200);
     const e = await as(U.pm)(`/indents/${S.prn}`, { method: 'PUT', body: { lines: [{ itemId: I.tape, qty: 12 }, { itemId: I.tie, qty: 5 }] } });
     assert.equal(e.status, 200, JSON.stringify(e.body));
-    const a = await post(U.pm, `/indents/${S.prn}/decide`, { action: 'APPROVED' });
+    assert.equal((await post(U.pm, `/indents/${S.prn}/decide`, { action: 'APPROVED' })).body.status, 'SUBMITTED');
+    const a = await post(U.mgmt, `/indents/${S.prn}/decide`, { action: 'APPROVED' });
     assert.equal(a.body.status, 'APPROVED', JSON.stringify(a.body));
     const d = (await as(U.site)(`/indents/${S.prn}`)).body;
     assert.match(d.events.find((x) => x.action === 'EDITED').note, /CNS-0204 20 → 12/);
     assert.equal(d.flow.length, 2);
   });
 
-  test('raised by the project manager, or with none on the site: the GM alone, never themselves', async (t) => {
+  test('raised by the project manager, or with none on the site: the GM first, never themselves', async (t) => {
     if (!live) return t.skip('no database');
     for (const [who, site] of [[U.pm, S.pm], [U.site, S.noPm]]) {
       const r = await raise(who, site, [{ itemId: I.tape, qty: 1 }]);
       assert.equal(r.status, 201, JSON.stringify(r.body));
       const ap = (await as(U.gm)(`/indents/${r.body.id}`)).body.approval;
-      assert.equal(ap.waitingOn, 'GM'); assert.equal(ap.steps.length, 1); assert.equal(ap.steps[0].role, 'General Manager');
+      assert.equal(ap.waitingOn, 'GM'); assert.deepEqual(ap.steps.map((x) => x.role), ['General Manager', 'Management']);
       assert.equal((await post(U.pm, `/indents/${r.body.id}/decide`, { action: 'APPROVED' })).status >= 400, true);
       const back = await post(U.gm, `/indents/${r.body.id}/decide`, { action: 'RETURNED', note: 'Too many' });
       assert.equal(back.body.status, 'RETURNED');
       assert.equal((await as(who)(`/indents/${r.body.id}`, { method: 'PUT', body: { lines: [{ itemId: I.tape, qty: 2 }] } })).status, 200);
       assert.equal((await post(who, `/indents/${r.body.id}/submit`)).status, 200);
-      assert.equal((await post(U.gm, `/indents/${r.body.id}/decide`, { action: 'APPROVED' })).body.status, 'APPROVED');
+      assert.equal((await post(U.gm, `/indents/${r.body.id}/decide`, { action: 'APPROVED' })).body.status, 'SUBMITTED');
+      assert.equal((await post(U.mgmt, `/indents/${r.body.id}/decide`, { action: 'APPROVED' })).body.status, 'APPROVED');
     }
   });
 
@@ -141,7 +143,6 @@ describe('consumables PRN', () => {
     const sheet = (await as(U.gm)(`/boq/${b}`)).body;
     await as(U.gm)(`/boq/${b}/wo-line/${sheet.woLines[0].wo_line_id}`, { method: 'PUT', body: { estQty: 10, items: [{ itemId: I.saddle, itemQty: 1 }] } });
     await post(U.gm, `/boq/${b}/submit`);
-    for (const who of [U.gm, U.mgmt]) assert.equal((await post(who, `/boq/${b}/decide`, { action: 'APPROVED' })).status, 200);
     assert.equal((await as(U.site)(`/indents/consumables?siteId=${S.noPm}&q=25mm%20base%20saddle`)).body[0].onBoq, true);
     assert.equal((await raise(U.site, S.noPm, [{ itemId: I.saddle, qty: 1 }])).status, 400);
     // and nothing on a CPRN reached the BOQ

@@ -108,8 +108,7 @@ describe('rate only lines', () => {
     S.raLine = raItem.boq_line_id;
     S.qtyLine = sheet.woLines[0].items[0].boq_line_id;
 
-    await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
-    const done = await signOff(api, `/boq/${S.boqId}/decide`);
+    const done = await api(`/boq/${S.boqId}/submit`, { method: 'POST', body: { overAllow: true, overPct: 10 } });
     assert.equal(done.body.status, 'LOCKED');
   });
 

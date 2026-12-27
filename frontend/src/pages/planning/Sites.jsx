@@ -18,11 +18,10 @@ export const STAGE = {
   NOBOQ: ['BOQ not started', 'warn'],
   DRAFT: ['Draft', 'kind'],
   RETURNED: ['Sent back', 'bad'],
-  SUBMITTED: ['With approval', 'info'],
-  LOCKED: ['Approved · live', 'ok'],
+  LOCKED: ['Live', 'ok'],
   AMEND: ['Amendment due', 'warn'],
 };
-const ORDER = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'SUBMITTED', 'LOCKED', 'AMEND'];
+const ORDER = ['NOWO', 'NOBOQ', 'DRAFT', 'RETURNED', 'LOCKED', 'AMEND'];
 const short = (d) => (d ? dmy(d).replace(/ \d{2}(\d{2})$/, ' $1') : '—');
 
 export default function Sites() {
@@ -64,12 +63,12 @@ export default function Sites() {
             head={[{ label: 'Site', w: '24%' }, { label: 'Stage', w: '19%' }, { label: 'BOQ lines ready', w: '16%' }, { label: 'GM', w: '14%' }, { label: 'Engineer', w: '15%' }, { label: 'Start', w: '12%' }]}
             row={({ s, k }) => {
               const lines = s.workOrder?.lineCount || 0;
-              const ready = k === 'LOCKED' || k === 'AMEND' || k === 'SUBMITTED' ? lines : (s.boq?.prepared || 0);
+              const ready = k === 'LOCKED' || k === 'AMEND' ? lines : (s.boq?.prepared || 0);
               const st = STAGE[k] || [k, 'kind'];
               return (
                 <tr key={s.id} className="go" tabIndex={0} onClick={() => nav(`/sites/${s.id}`)} onKeyDown={(e) => e.key === 'Enter' && nav(`/sites/${s.id}`)}>
                   <td title={`${s.name}\n${s.client?.name || ''}`}><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
-                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : k === 'SUBMITTED' ? (Number(s.boq?.approval?.level) === 2 ? 'With Management' : `With ${(personName(s.gm) || 'the GM').split(' ')[0]} (GM)`) : st[0]}</span></td>
+                  <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : st[0]}</span></td>
                   <td>{lines ? <span className="lt-prog"><span className="bar"><i style={{ width: `${Math.round((ready / lines) * 100)}%` }} /></span>{`${ready} of ${lines}`}</span> : <span className="sub">no work order</span>}</td>
                   <td title={[s.gm?.name, s.pm?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.gm) || '—'}</span><span className="sub">{s.pm ? `PM ${personName(s.pm)}` : 'no PM'}</span></td>
                   <td title={[s.head?.name, s.keeper?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.head) || 'no engineer'}</span><span className="sub">{s.keeper ? `keeper ${personName(s.keeper)}` : 'no keeper'}</span></td>

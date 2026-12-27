@@ -52,11 +52,11 @@
 - `setup.js` gives every passwordless active user the trial password (`ajpower@123`) on startup.
 
 ### Two-Level Approvals (`/approvals`, `lib/approvals.js`)
-- **7 document types** handled in the Approvals inbox: BOQ, PRN, COMPARISON, PO, BILL (5 chained) + EXPENSE, TRANSFER (2 single-signature, not chained).
+- **7 document types** handled in the Approvals inbox: PRN, COMPARISON, PO, BILL, AMENDMENT (5 chained) + EXPENSE, TRANSFER (2 single-signature, not chained).
 - Five chained types go through `lib/approvals.js`. Two unchained types route to their own decision endpoints.
 - The `/approvals` module has NO `/decide` endpoint — the frontend maps each type to its own document endpoint (`/indents/:id/decide`, `/expenses/:id/decide`, etc.).
 - Level 1: GM of the site. Level 2: any Management user who did not sign level 1.
-- **PRN exception**: if raised by someone other than the site's Project Manager, goes to PM only (1 level). Raised by the PM themselves → full GM + Management chain.
+- **PRN**: the site's Project Manager signs first (the GM when the PM raised it or the site has none), then Management.
 - Sending back resets the chain to level 1 on resubmit.
 - `GET /approvals` — documents on the signed-in user's desk (returns `{rows, totals: {waiting, byType, overTwoDays, oldestDays, value}}`).
 - `GET /approvals/count` — just the badge number (polled every minute by the bell).
@@ -69,7 +69,7 @@
 - Work Order upload from Excel/CSV.
 - BOQ preparation: item recipes per WO line, overrun policies.
 - BOQ amendments with proportional quantity recalculation.
-- BOQ approval via two-level chain (DRAFT → SUBMITTED → LOCKED).
+- BOQ locked by Planning, no approval (DRAFT → LOCKED).
 - Item master — 2,607 pre-seeded electrical items.
 - Planning Desk with board state (NOWO, NOBOQ, DRAFT, RETURNED, AMEND, LOCKED).
 
@@ -142,7 +142,7 @@
 | Management | management1@, management2@ | Every dept, view-only. Signs level 2. Makes logins. |
 | General Manager | generalmanager@ | Same, but only their GM sites. Signs level 1. |
 | Planning | planning@ | Sites, BOQ, clients, stores, item master. |
-| Project Manager | projectmanager@ | Site dept on their projects. Approves PRNs raised there (sole approver). |
+| Project Manager | projectmanager@ | Site dept on their projects. Approves PRNs raised there (first signature; Management second). |
 | Site | site1@, site2@ | Their own sites. Issue material only as store keeper. |
 | Store | store@ | PRNs, GRNs, challans, stock, movement. |
 | Procurement | procurement1@, procurement2@ | To buy, comparisons, orders, suppliers. |

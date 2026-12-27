@@ -5,8 +5,9 @@ const { conflict, badRequest } = require('./errors');
 /**
  * The approval chain: GM first, then Management.
  *
- * Five documents pass through it — the BOQ, the PRN, the rate
- * comparison, the purchase order and the bill — and they all pass
+ * The PRN, the rate comparison, the purchase order, the work order
+ * amendment and the bill pass through it. (The BOQ did until 27 Dec
+ * 2026; now Planning locks it, and its old chains are only read.) They all pass
  * through it the same way, which is why it is written once here rather
  * than five times in five modules.
  *
@@ -16,15 +17,14 @@ const { conflict, badRequest } = require('./errors');
  * 2. Level 1 is the GM of the document's site. A comparison belongs to
  *    a branch rather than a site, so its first level is Management too.
  * 3. Level 2 is Management.
- * 3a. The PRN is the exception. Raised by anybody but the site's
- *    project manager, it is the project manager's to approve and
- *    nobody else's: one level, and that is the end of it. Raised by
- *    the project manager themselves, or on a site that has none, it
- *    goes the GM and then Management like everything else — so nobody
- *    approves their own. The route is fixed when it is sent.
- * 3b. The consumables PRN (CPRN, migration 053) always needs one
- *    signature: the project manager's, or — raised by the project
- *    manager, or on a site that has none — the GM's alone (gm_only).
+ * 3a. A PRN's first signature is the site's project manager's
+ *    (pm_first); the GM's when the project manager raised it or the
+ *    site has none, so nobody approves their own. Management signs
+ *    second, always (migration 054). Consumables PRNs are the same.
+ *    The route is fixed when it is sent.
+ * 3b. Before 27 Dec 2026 a PRN could need one signature only: the
+ *    project manager's, or the GM's (gm_only). Those that were
+ *    approved so keep levels = 1 and still read that way.
  * 4. Serial (28 Nov 2026): each level sees a document only once the
  *    level below has signed; Management never signs over the GM's head.
  *    One person signs both levels at once only when both are theirs —
@@ -60,27 +60,12 @@ const LEVELS = 2;
 const management = () =>
   many(`SELECT id, name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`);
 
-/**
- * How many levels a document gets, decided when it is sent (rule 3a).
- * Only a PRN ever gets one: raised on a site with a project manager, by
- * somebody who is not that project manager.
- */
-async function levelsFor(docType, siteId, raisedBy) {
-  if (docType !== 'PRN' || !siteId) return LEVELS;
+/** Does the site's project manager sign this PRN first? Not one they raised (rule 3a). */
+async function pmSignsFirst(docType, siteId, raisedBy) {
+  if (docType !== 'PRN' || !siteId) return false;
   const site = await one(`SELECT pm_user_id FROM sites WHERE id = ?`, [siteId]);
-  return site?.pm_user_id && Number(site.pm_user_id) !== Number(raisedBy) ? 1 : LEVELS;
+  return Boolean(site?.pm_user_id) && Number(site.pm_user_id) !== Number(raisedBy);
 }
-
-/** The one signature of a consumables PRN: is it the GM's? Nobody approves their own. */
-async function gmAlone(siteId, raisedBy) {
-  const site = await one(`SELECT pm_user_id FROM sites WHERE id = ?`, [siteId]);
-  return !site?.pm_user_id || Number(site.pm_user_id) === Number(raisedBy);
-}
-
-/** The one-level chain: a PRN that needs one signature. */
-const oneSignature = (chain) => chain.doc_type === 'PRN' && Number(chain.levels) === 1;
-/** … and it is the project manager's. */
-const toProjectManager = (chain) => oneSignature(chain) && !Number(chain.gm_only);
 
 /**
  * Whose desk the chain is on now — 'PM', 'GM' or 'MANAGEMENT' — and
@@ -96,13 +81,11 @@ async function route(chain) {
     ? await one(`SELECT pm_user_id, gm_user_id FROM sites WHERE id = ?`, [chain.site_id])
     : null;
 
-  if (toProjectManager(chain) && site?.pm_user_id) {
+  if (Number(chain.level) === 1 && Number(chain.pm_first) && site?.pm_user_id) {
     return { desk: 'PM', ids: [Number(site.pm_user_id)] };
   }
-  // a PRN sent to a project manager the site no longer has goes to its
-  // GM — still the one signature it was sent for
-  if ((oneSignature(chain) || (Number(chain.level) === 1 && type.firstLevel === 'GM'))
-      && site?.gm_user_id) {
+  // a PRN sent to a project manager the site no longer has goes to its GM
+  if (Number(chain.level) === 1 && type.firstLevel === 'GM' && site?.gm_user_id) {
     return { desk: 'GM', ids: [Number(site.gm_user_id)] };
   }
   // No GM behind it — a central store has none, and a site may be
@@ -135,13 +118,13 @@ const chainOf = (docType, docId) =>
  * signed. It is the same row so that "this document's chain" stays one
  * thing, and the event log keeps every attempt.
  */
-async function open(conn, { docType, docId, docNo, branchId, siteId, userId, raisedBy, note, consumable = false }) {
+async function open(conn, { docType, docId, docNo, branchId, siteId, userId, raisedBy, note }) {
   if (!TYPES[docType]) throw badRequest(`${docType} does not go through approval`);
   const existing = await chainOf(docType, docId);
   // who raised it decides a PRN's route, so it is worked out afresh
   // every time it is sent — the site may have a new project manager
-  const levels = consumable ? 1 : await levelsFor(docType, siteId, raisedBy ?? userId);
-  const gmOnly = consumable && await gmAlone(siteId, raisedBy ?? userId) ? 1 : 0;
+  const levels = LEVELS;
+  const pmFirst = await pmSignsFirst(docType, siteId, raisedBy ?? userId) ? 1 : 0;
 
   if (existing) {
     if (existing.status === 'PENDING') {
@@ -152,20 +135,20 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
     }
     await run(
       `UPDATE approval_chains
-          SET levels = ?, gm_only = ?, level = 1, status = 'PENDING', level1_by = NULL, level1_at = NULL,
+          SET levels = ?, gm_only = 0, pm_first = ?, level = 1, status = 'PENDING', level1_by = NULL, level1_at = NULL,
               level2_by = NULL, level2_at = NULL, waiting_since = NOW(), raised_by = ?
-        WHERE id = ?`, [levels, gmOnly, userId || null, existing.id], conn);
+        WHERE id = ?`, [levels, pmFirst, userId || null, existing.id], conn);
     await run(
       `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
        VALUES (?, 1, 'SUBMITTED', ?, ?)`, [existing.id, userId || null, note || null], conn);
-    return { ...existing, levels, gm_only: gmOnly, level: 1, status: 'PENDING' };
+    return { ...existing, levels, gm_only: 0, pm_first: pmFirst, level: 1, status: 'PENDING' };
   }
 
   const r = await run(
     `INSERT INTO approval_chains
-       (doc_type, doc_id, doc_no, branch_id, site_id, levels, gm_only, level, raised_by)
+       (doc_type, doc_id, doc_no, branch_id, site_id, levels, pm_first, level, raised_by)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    [docType, docId, docNo, branchId, siteId || null, levels, gmOnly, userId || null], conn);
+    [docType, docId, docNo, branchId, siteId || null, levels, pmFirst, userId || null], conn);
   await run(
     `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
      VALUES (?, 1, 'SUBMITTED', ?, ?)`, [r.insertId, userId || null, note || null], conn);
@@ -251,7 +234,8 @@ async function decide(conn, { docType, docId, action, userId, note, enforce = tr
  */
 async function trail(docType, docId, userId) {
   const chain = await chainOf(docType, docId);
-  if (!chain) return null;
+  // closed without a decision: a BOQ that was waiting when BOQs stopped needing approval
+  if (!chain || chain.status === 'CLOSED') return null;
   const events = await many(
     `SELECT e.level, e.action, e.note, e.created_at, u.name AS by_name
        FROM approval_chain_events e LEFT JOIN users u ON u.id = e.user_id
@@ -294,8 +278,8 @@ async function trail(docType, docId, userId) {
     const by = chain[`level${lv}_by`];
     const at = chain[`level${lv}_at`];
     // the same desks route() sends it to, named
-    const pm = toProjectManager(chain) && people?.pm_name;
-    const gm = !pm && (oneSignature(chain) || (lv === 1 && firstIsGm)) && people?.gm_name;
+    const pm = lv === 1 && Number(chain.pm_first) && people?.pm_name;
+    const gm = !pm && lv === 1 && firstIsGm && people?.gm_name;
     const role = pm ? 'Project Manager' : gm ? 'General Manager' : 'Management';
     const who = pm ? [people.pm_name] : gm ? [people.gm_name]
       : await names(mgmt);
