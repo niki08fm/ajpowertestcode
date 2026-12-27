@@ -156,13 +156,13 @@ export function WoAmendEdit({ boqId, woNo, nextNo, onCancel, onItems, onSent }) 
           <label className="field"><span>Why the change</span>
             <input className="inp" value={d.reason} placeholder="e.g. Client added 4 flood lights for the parking area, letter dated 22 Dec" onChange={(e) => set({ reason: e.target.value })} /></label>
         </div>
-        <div className="am-warn"><Icon name="info" size={16} /><span>{`${sheet.docNo} is locked. ${d.adds.length ? 'Saving asks you to add the BOQ items for the new lines, then it goes to the GM and Management.' : 'Saving sends the change to the GM, then Management. The BOQ follows once they approve.'}`}</span></div>
+        <div className="am-warn"><Icon name="info" size={16} /><span>{`${sheet.docNo} is locked. ${d.adds.length ? 'Saving asks you to add the BOQ items for the new lines, then it goes for approval.' : 'Saving sends the change for approval. The BOQ follows once it is approved.'}`}</span></div>
       </section>
       <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={() => { dropDraft(boqId); onCancel(); }}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>{`Save amendment ${amNo}`}</Btn></div>
       {ask ? (
         <Modal title="Add the new lines to the BOQ" sub={`Amendment ${amNo} · ${woNo}`} onClose={() => setAsk(false)}
           footer={<><span className="sp" /><Btn kind="sec" onClick={() => setAsk(false)}>Not yet</Btn><Btn kind="pri" icon="list" onClick={() => { setAsk(false); onItems(); }}>Update the BOQ</Btn></>}>
-          <p style={{ margin: 0 }}>{`The work order gets ${plural(added.length, 'new line')}. Each one needs the items it takes in ${sheet.docNo} before the amendment goes to the GM.`}</p>
+          <p style={{ margin: 0 }}>{`The work order gets ${plural(added.length, 'new line')}. Each one needs the items it takes in ${sheet.docNo} before the amendment goes for approval.`}</p>
           <div className="dv-rows" style={{ padding: 0 }}>{added.map((l, n) => (
             <div key={n} className="dv-rw" style={{ cursor: 'default' }}><span className="t"><b>{`${firstSno + n}. ${l.description}`}</b><small>{`${num(l.qty || 0)} ${l.uom}`}</small></span><span className="tag warn">Needs items</span></div>))}</div>
           {changed.length ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{changed.length === 1 ? 'The quantity change goes with it. Its items follow on their own.' : `The ${changed.length} quantity changes go with it. Their items follow on their own.`}</p> : null}
@@ -227,8 +227,7 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
             <div><small>New lines</small><b>{`${ready} of ${d.adds.length} ready`}</b></div>
             <div><small>Items added</small><b>{itemsIn}</b></div>
             <div><small>Quantities changed</small><b>{changed.length}</b></div>
-            <div><small>Approves first</small><b>The site's GM</b></div>
-            <span className="bq-info" title="Only the new lines need items. Lines whose quantity changed keep their items, and their BOQ quantities follow. Nothing changes until both approve."><Icon name="info" size={17} /></span>
+            <span className="bq-info" title="Only the new lines need items. Lines whose quantity changed keep their items, and their BOQ quantities follow. Nothing changes until it is approved."><Icon name="info" size={17} /></span>
           </div>
           <div className="bq-note info"><Icon name="info" size={16} /><span><b>{`Why: ${d.reason}`}</b>{changed.length ? ` · also ${changed.map((w) => `line ${w.sno} ${num(w.effective_qty)} → ${num(d.to[w.boq_wo_line_id])}`).join(', ')}` : ''}</span></div>
           <div className="bq-scroll">
@@ -305,7 +304,7 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
 }
 
 const STATUS = {
-  SUBMITTED: (a) => [a.chain?.level === 2 ? 'With Management' : 'With the GM', 'info'],
+  SUBMITTED: (a) => [a.chain?.level === 2 || a.chain?.levels === 1 ? 'With Management' : 'With the GM', 'info'],
   RETURNED: () => ['Sent back', 'bad'],
   APPROVED: () => ['Approved, in the BOQ', 'ok'],
   REJECTED: () => ['Rejected', 'bad'],
@@ -352,7 +351,7 @@ export function AmendDialog({ amId, n, woNo, siteName, money = true, onClose, on
                   <tr key={l.id}><td className="wrap">{l.description}</td><td className="r">{`${num(l.qty)} ${l.uom}`}</td><td className="r">{l.items?.length || 0}</td>
                     {money ? <td className="r">{inr(l.qty * ((l.supplyRate || 0) + (l.instRate || 0)))}</td> : null}</tr>))}</tbody></table>
             </div>) : null}
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>{a.status === 'APPROVED' ? 'The work order and the BOQ carry these changes. PRNs are measured against them.' : 'Nothing on the work order or the BOQ changes until the GM and Management approve it.'}</p>
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>{a.status === 'APPROVED' ? 'The work order and the BOQ carry these changes. PRNs are measured against them.' : 'Nothing on the work order or the BOQ changes until it is approved.'}</p>
         </>
       )}
     </Modal>

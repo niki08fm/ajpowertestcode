@@ -77,7 +77,7 @@ export function TeamTab({ site, o, board, canTeam, canEdit, onTeam, onSaved }) {
   const sites = board?.sites || [];
   const dp = o.dept || {};
   const stat = {
-    gm: [[sites.filter((s) => s.gm?.id === site.gm?.id).length, 'Sites']],
+    gm: [[sites.filter((s) => site.gm && s.gm?.id === site.gm.id).length, 'Sites']],
     pm: [[`${o.pct.rx}%`, 'Received at site'], [sites.filter((s) => site.pm && s.pm?.id === site.pm.id).length, 'Sites']],
     head: [[o.counts.prns, 'PRNs raised'], [dp.prnsWaiting || 0, 'PRNs waiting']],
     keeper: [[`${o.pct.rx}%`, 'Received'], [`${o.pct.consumed}%`, 'Used']],
@@ -96,12 +96,13 @@ export function TeamTab({ site, o, board, canTeam, canEdit, onTeam, onSaved }) {
     <section className="sh2-panel"><header><div><h3>Site team</h3></div>{canTeam ? <Btn kind="sec" icon="users" onClick={onTeam}>Change the team</Btn> : null}</header>
       <div className="tm-grid">{ROLES.map(([k, r], i) => {
         const u = site[k];
+        const none = !u && (k === 'gm' || k === 'pm');   // the project has none: its approvals skip that level
         return (
           <div key={k} className="tm-card">
             <div className="tm-h"><span className={`tm-av ${TONE[i]}`}>{u ? personName(u).split(/\s+/).filter(Boolean).map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span>
-              <div title={u?.name || ''}><b>{u ? personName(u) : 'Not named'}</b><small>{r}</small></div></div>
-            <div className="tm-s">{stat[k].map(([v, l]) => <div key={l}><b>{v}</b><small>{l}</small></div>)}</div>
-            <div className="tm-f"><span><Icon name="person" size={14} />{u?.email || r}</span>{u?.email ? <a href={`mailto:${u.email}`}>Contact</a> : null}</div>
+              <div title={u?.name || ''}><b>{u ? personName(u) : none ? 'None' : 'Not named'}</b><small>{r}</small></div></div>
+            {none ? null : <div className="tm-s">{stat[k].map(([v, l]) => <div key={l}><b>{v}</b><small>{l}</small></div>)}</div>}
+            {none ? null : <div className="tm-f"><span><Icon name="person" size={14} />{u?.email || r}</span>{u?.email ? <a href={`mailto:${u.email}`}>Contact</a> : null}</div>}
           </div>
         );
       })}</div>

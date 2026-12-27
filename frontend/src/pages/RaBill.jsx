@@ -154,8 +154,12 @@ function RaDoc({ sh, reload }) {
     try { toast((await api.del(`/rabills/${sh.bill.id}`)).message, 'ok'); nav(-1); } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
 
-  const order = ['SITE', 'BILLING', 'GM', 'MGMT'];
-  const at = isNew ? -1 : stage === 'DONE' ? 4 : order.indexOf(stage);
+  // a project with no GM: Billing sends it straight to Management
+  const noGm = !sh.project.gm;
+  const backTo = stage === 'MGMT' && noGm ? 'Billing' : BACK_TO[stage];
+  const nextOf = (s) => (s === 'BILLING' && noGm ? 'Approve · send to Management' : NEXT[s]);
+  const order = ['SITE', 'BILLING', 'GM', 'MGMT'].filter((s) => s !== 'GM' || !noGm || stage === 'GM');
+  const at = isNew ? -1 : stage === 'DONE' ? order.length : order.indexOf(stage);
   const steps = [...order.map((s, i) => ({ label: STEP[s], cls: at > i ? 'done' : at === i ? 'now' : '' })), { label: 'Raised', cls: stage === 'DONE' ? 'done' : '' }];
   const lastBack = sh.lastBack && sh.lastBack.toStep === stage ? sh.lastBack : null;
   const title = isNew ? `RA-${sh.ra} · new` : `${sh.bill.docNo}`;
@@ -166,7 +170,7 @@ function RaDoc({ sh, reload }) {
       <div className="page-body">
         {!isNew ? <div className="gap"><Tag tone={(WHERE[stage] || [])[1]}>{(WHERE[stage] || [stage])[0]}</Tag><span className="muted">{`RA-${sh.ra}`}</span></div> : null}
         <DocTop items={[['Project', sh.project.name], ['RA', `RA-${sh.ra}`, sh.prev ? `after ${sh.prev.docNo}` : 'the first bill'],
-          ['Lines on it', `${on}`, `of ${sh.lines.length}`], sh.money ? ['This bill', inr(total)] : null, ['PM · GM', `${sh.project.pm || '—'} · ${sh.project.gm || '—'}`]]} steps={steps} />
+          ['Lines on it', `${on}`, `of ${sh.lines.length}`], sh.money ? ['This bill', inr(total)] : null, ['PM · GM', `${sh.project.pm || 'None'} · ${sh.project.gm || 'None'}`]]} steps={steps} />
         {lastBack ? <Banner tone="bad"><b>{`Sent back by ${lastBack.by || '—'} (${STEP[lastBack.step]}): `}</b>{`“${lastBack.note}”`}</Banner> : null}
         {isNew && edit ? <Banner tone="info">Every line starts at what is left to bill: received in complete sets, less billed till date. Change what you need, then save or send.</Banner> : null}
         {!isNew && !edit && stage !== 'DONE' ? <Banner tone="info">{`This bill is ${(WHERE[stage] || [''])[0].toLowerCase()}. You can read it; it is theirs to change.`}</Banner> : null}
@@ -180,14 +184,14 @@ function RaDoc({ sh, reload }) {
         {edit ? (
           <div className="gap ask-foot">
             <span className="rb-tot"><small>{`RA-${sh.ra} · ${on} ${on === 1 ? 'line' : 'lines'}`}</small>{total != null ? <b>{inr(total)}</b> : null}</span>
-            {past.length ? <span className="warn-t">{`${past.length} ${past.length === 1 ? 'line goes' : 'lines go'} past what is left to bill — allowed, and shown to everyone after you`}</span> : <span className="muted">{isNew ? (sh.money ? 'Goes to the GM, then Management' : 'Goes to Billing, then the GM and Management') : ''}</span>}
+            {past.length ? <span className="warn-t">{`${past.length} ${past.length === 1 ? 'line goes' : 'lines go'} past what is left to bill — allowed, and shown to everyone after you`}</span> : <span className="muted">{isNew ? (noGm ? (sh.money ? 'Goes to Management' : 'Goes to Billing, then Management') : sh.money ? 'Goes to the GM, then Management' : 'Goes to Billing, then the GM and Management') : ''}</span>}
             <span className="sp" />
             {sh.can.remove ? <Btn kind="ghost" disabled={busy} onClick={remove}>Delete draft</Btn> : null}
-            {sh.can.back ? <Btn disabled={busy} onClick={() => setBack('')}>{`Send back to ${BACK_TO[stage]}`}</Btn> : null}
+            {sh.can.back ? <Btn disabled={busy} onClick={() => setBack('')}>{`Send back to ${backTo}`}</Btn> : null}
             <Btn disabled={busy || !on || (!isNew && !dirty)} onClick={() => go('save')}>{isNew ? 'Save draft' : 'Save'}</Btn>
             {sh.can.both ? <Btn disabled={busy || !on} onClick={() => go('both')}>Approve both levels · raise</Btn> : null}
-            {isNew ? <Btn kind="pri" icon="send" disabled={busy || !on} onClick={() => go(sh.money ? 'approve' : 'send')}>{sh.money ? NEXT.BILLING : NEXT.SITE}</Btn>
-              : sh.can.send || sh.can.approve ? <Btn kind="pri" icon="send" disabled={busy || !on} onClick={() => go(sh.can.send ? 'send' : 'approve')}>{NEXT[stage]}</Btn> : null}
+            {isNew ? <Btn kind="pri" icon="send" disabled={busy || !on} onClick={() => go(sh.money ? 'approve' : 'send')}>{nextOf(sh.money ? 'BILLING' : 'SITE')}</Btn>
+              : sh.can.send || sh.can.approve ? <Btn kind="pri" icon="send" disabled={busy || !on} onClick={() => go(sh.can.send ? 'send' : 'approve')}>{nextOf(stage)}</Btn> : null}
           </div>
         ) : null}
         {stage === 'DONE' && access?.role === 'Billing' ? (
@@ -199,7 +203,7 @@ function RaDoc({ sh, reload }) {
         {!isNew ? <Card title="History" sub="Every change, send-back and approval, oldest first"><History list={sh.history} /></Card> : null}
       </div>
       {back != null ? (
-        <Modal title={`Send ${sh.bill.docNo} back to ${BACK_TO[stage]}`} sub="Say what to fix; it shows on the bill and in its history" onClose={() => setBack(null)}
+        <Modal title={`Send ${sh.bill.docNo} back to ${backTo}`} sub="Say what to fix; it shows on the bill and in its history" onClose={() => setBack(null)}
           footer={<><span className="sp" /><Btn onClick={() => setBack(null)}>Keep it</Btn><Btn kind="bad" disabled={busy || back.trim().length < 5} onClick={() => go('back')}>Send back</Btn></>}>
           <textarea className="inp" rows={4} style={{ width: '100%' }} placeholder="What needs to change" value={back} onChange={(e) => setBack(e.target.value)} />
         </Modal>

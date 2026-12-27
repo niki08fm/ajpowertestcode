@@ -37,7 +37,7 @@ export function PortfolioTiles({ ps, gm }) {
 export function ProjTable({ ps, title, sub }) {
   const nav = useNavigate();
   const rows = ps.map((x) => ({
-    name: x.name, client: `${x.client || '—'} · GM ${x.gm || '—'}`, h: [x.health.label, x.health.tone], stage: x.stageLabel,
+    name: x.name, client: `${x.client || '—'} · GM ${x.gm || 'none'}`, h: [x.health.label, x.health.tone], stage: x.stageLabel,
     ind: x.live ? [x.indPct, `${x.indPct}% of BOQ indented · ${x.sitePct}% at site`] : [0, 'BOQ not approved yet'],
     bill: x.live ? [pct(x.billed, x.contract), `${M(x.billed)} of ${M(x.contract)}`] : [0, `${M(x.contract)} · nothing billed`],
     margin: x.live ? M(x.margin) : '—', mp: x.live ? `${pct(x.margin, x.billed)}% of billed` : '', marginTone: x.margin < 0 ? 'bad' : 'good',
@@ -158,7 +158,7 @@ export function Project() {
 
   return (
     <>
-      {head0(x.name, `${x.client || '—'} · GM ${x.gm || '—'}${x.pm ? ` · PM ${x.pm}` : ''}`)}
+      {head0(x.name, `${x.client || '—'} · GM ${x.gm || 'none'}${x.pm ? ` · PM ${x.pm}` : ''}`)}
       <div className="page-body">
         <section className="pj-hero">
           <div className="pj-meta"><Tag tone={x.health.tone}>{x.health.label}</Tag>

@@ -221,11 +221,11 @@ function ReconDoc({ id, back, onChange }) {
   const steps = [
     { label: 'Raised', sub: `${d.raisedBy || 'Billing'} · ${D(d.raisedOn)}`, cls: 'done' },
     { label: 'Counted', sub: d.counts.count ? `${d.counts.items - d.counts.count} of ${d.counts.items}` : 'every item', cls: d.counts.count ? 'now' : 'done' },
-    { label: 'PM', sub: d.counts.pm ? `${d.counts.pm} to check` : '', cls: d.counts.pm ? 'now' : d.counts.count ? '' : 'done' },
-    { label: 'GM', sub: d.counts.gm ? `${d.counts.gm} to sign` : '', cls: d.counts.gm ? 'now' : d.counts.count || d.counts.pm ? '' : 'done' },
+    (d.pm || d.counts.pm) && { label: 'PM', sub: d.counts.pm ? `${d.counts.pm} to check` : '', cls: d.counts.pm ? 'now' : d.counts.count ? '' : 'done' },
+    (d.gm || d.counts.gm) && { label: 'GM', sub: d.counts.gm ? `${d.counts.gm} to sign` : '', cls: d.counts.gm ? 'now' : d.counts.count || d.counts.pm ? '' : 'done' },
     { label: 'Management', sub: d.counts.mgmt ? `${d.counts.mgmt} to sign` : '', cls: d.counts.mgmt ? 'now' : d.status === 'CLOSED' ? 'done' : '' },
     { label: 'Closed', sub: d.status === 'CLOSED' ? D(String(d.closedAt).slice(0, 10)) : '', cls: d.status === 'CLOSED' ? 'done' : '' },
-  ];
+  ].filter(Boolean);
   const chips = [['ALL', 'All items', lines.length], ['COUNT', 'To count', d.counts.count], ['PM', 'With the PM', d.counts.pm], ['GM', 'With the GM', d.counts.gm],
     ['MGMT', 'With Management', d.counts.mgmt], ['DONE', 'Done', d.counts.done]].filter(([k, , n]) => k === 'ALL' || n);
   const rowsOf = lines.filter((l) => view === 'ALL' || l.stage === view);
@@ -314,7 +314,7 @@ function ReconDoc({ id, back, onChange }) {
       <div className="page-body">
         <div className="gap"><Tag tone={st[1]}>{st[0]}</Tag>{d.round > 1 ? <span className="muted">{`Round ${d.round}`}</span> : null}</div>
         <DocTop items={[['Site', d.site.name], ['After bill', d.bill.docNo, D(d.bill.date, true)], ['Raised by', d.raisedBy || '—', D(d.raisedOn)],
-          ['Items', `${d.counts.items}`, `${d.counts.done} settled`], ['Differences', `${d.counts.differences}`], ['PM · GM', `${d.pm || '—'} · ${d.gm || '—'}`]]} steps={steps} />
+          ['Items', `${d.counts.items}`, `${d.counts.done} settled`], ['Differences', `${d.counts.differences}`], ['PM · GM', `${d.pm || 'None'} · ${d.gm || 'None'}`]]} steps={steps} />
         {mode === 'count' ? <Banner tone="info">{`Count every item physically and type what is there. Books = received − billed − sent to other sites − back to store + received from other sites. Consumed over bill = books − system; Missing = system − counted. Anything that does not agree needs a reason, and anything consumed over the bill needs a clear written explanation; it goes to the ${d.pm ? 'project manager' : 'GM'}, then up to Management.`}</Banner> : null}
         {mode === 'sign' ? <Banner tone="info">{`${mine.length} ${mine.length === 1 ? 'difference waits' : 'differences wait'} for you. Accept passes an item on${signing === 'MGMT' ? ' and writes it off' : ''}; Send back returns it to the site to count again.`}</Banner> : null}
         {d.note ? <Banner tone="info">{`Billing: “${d.note}”`}</Banner> : null}

@@ -66,7 +66,7 @@ export default function MgmtHome() {
   );
   const projMini = () => (
     <MiniList title={gm ? 'My projects' : 'Projects'} sub="Worst first · opens the project" all={() => nav('/mgmt/projects')}
-      rows={projects.slice().sort((a, c) => SEV[a.health.tone] - SEV[c.health.tone]).map((x) => ({ k: x.id, t: x.name, s: `${x.stageLabel}${x.live ? ` · ${x.indPct}% of BOQ indented` : ''} · GM ${x.gm || '—'}`, r: [x.health.label, x.health.tone], go: () => nav(`/mgmt/projects/${x.id}`) }))} />
+      rows={projects.slice().sort((a, c) => SEV[a.health.tone] - SEV[c.health.tone]).map((x) => ({ k: x.id, t: x.name, s: `${x.stageLabel}${x.live ? ` · ${x.indPct}% of BOQ indented` : ''} · GM ${x.gm || 'none'}`, r: [x.health.label, x.health.tone], go: () => nav(`/mgmt/projects/${x.id}`) }))} />
   );
   const attention = () => (
     <MiniList title="Needs attention" sub={iss.length ? 'Worked out live from the documents' : ''} all={() => nav('/alerts')} total={iss.length} empty="No open issues"

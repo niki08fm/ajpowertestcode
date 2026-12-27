@@ -46,6 +46,7 @@ DRAFT → SUBMITTED → APPROVED → FULFILLED
 
 **Approval routing** (decided when submitted, fixed until the next resubmit):
 - Level 1: the site's **Project Manager**; the **GM** when the project manager raised it or the site has none (so nobody approves their own).
+- With neither a project manager to sign nor a GM on the project, that level is skipped and Management's is the only signature.
 - Level 2: **Management**, always. Consumables PRNs are the same.
 
 Pre-check (`POST /indents/evaluate`): classifies each item as `none` / `warn` / `bad` (stock availability check).

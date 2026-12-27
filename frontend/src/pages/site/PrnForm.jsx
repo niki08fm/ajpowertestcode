@@ -118,7 +118,7 @@ export default function PrnForm({ keep, onChange }) {
   // the project manager a sent PRN is waiting on may correct it, then approve it
   const byPm = !!(id && ex.data && ex.data.status === 'SUBMITTED' && ex.data.approval?.canApprove && ex.data.approval.waitingOn === 'PM');
   if (id && ex.data && !byPm && !['DRAFT', 'RETURNED'].includes(ex.data.status)) return body(<Banner tone="info">{`${ex.data.docNo} has been sent, so it cannot be changed here.`}</Banner>);
-  if (!id && !ready.length) return body(<Banner tone="warn">No site of yours has an approved, locked BOQ yet, and a PRN is always raised against one. Planning prepares it; the GM and Management approve it.</Banner>);
+  if (!id && !ready.length) return body(<Banner tone="warn">No site of yours has an approved, locked BOQ yet, and a PRN is always raised against one. Planning prepares it and locks it.</Banner>);
 
   // before a new PRN: finish a draft, or be sure another PRN is wanted
   if (!id && !go && mine.data) {

@@ -287,7 +287,7 @@ router.post('/', validate(createBody), wrap(async (req, res) => {
 
     await log(conn, {
       entity: 'PO', entityId: po.insertId, docNo,
-      action: b.submit ? 'Sent to the GM' : 'Drafted',
+      action: b.submit ? 'Sent for approval' : 'Drafted',
       detail: `${plural(b.lines.length, 'line')} · ${plural(ids.length, 'PRN')} · to ${dest.name}`,
       user: req.user,
     });
@@ -332,7 +332,7 @@ router.post('/:id/submit', wrap(async (req, res) => {
     await chain.open(conn, { docType: 'PO', docId: po.id, docNo: po.doc_no,
       branchId: po.branch_id, siteId: po.deliver_to_id, userId: req.user?.id });
     await log(conn, { entity: 'PO', entityId: po.id, docNo: po.doc_no,
-      action: 'Sent to the GM', user: req.user });
+      action: 'Sent for approval', user: req.user });
   });
   res.json({ ok: true, status: 'SUBMITTED' });
 }));

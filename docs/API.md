@@ -87,6 +87,8 @@ be a `Project Manager` login, or the request is a `400`. Reads return
 them as `head`, `pm`, `keeper` and `gm`. A store has none of them but
 the keeper.
 
+`gmUserId` must be given and may be `null` (the project has none); `pmUserId` may be `null` too. Their approvals are skipped.
+
 ## Work orders
 | | |
 |---|---|

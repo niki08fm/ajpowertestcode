@@ -139,7 +139,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
       onClose={onClose}
       footer={waiting ? <><span className="sp" /><button className="btn" onClick={onClose}>Close</button></> : <>
         <span style={{ color: 'var(--muted)', fontSize: 12.5, marginRight: 'auto' }}>
-          {parts.length ? `${parts.join(' · ')} · goes to the site's GM, then Management` : 'Change a quantity, or add a new line'}
+          {parts.length ? `${parts.join(' · ')} · goes for approval` : 'Change a quantity, or add a new line'}
         </span>
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn pri" disabled={busy || nothing} onClick={save}>
@@ -151,7 +151,7 @@ export function AmendSheet({ boqId, onClose, onDone }) {
       {waiting ? (
         <>
           <Banner kind="info">
-            <b>{open.docNo}</b> is with {open.chain?.level === 2 ? 'Management' : 'the site’s GM'} (level {open.chain?.level || 1} of {open.chain?.levels || 2}).
+            <b>{open.docNo}</b> is with {open.chain?.level === 2 || open.chain?.levels === 1 ? 'Management' : 'the site’s GM'}{open.chain?.levels === 1 ? '' : ` (level ${open.chain?.level || 1} of ${open.chain?.levels || 2})`}.
             Nothing on the work order or the BOQ changes until it is approved. Another amendment can be raised once this one is decided.
           </Banner>
           <AmendmentView am={open} />
@@ -160,14 +160,14 @@ export function AmendSheet({ boqId, onClose, onDone }) {
         <>
       {open?.status === 'RETURNED' && (
         <Banner kind="bad">
-          <b>Sent back by {open.returned?.by || 'the approver'}.</b> Change it and send it again; approval starts again with the GM.
+          <b>Sent back by {open.returned?.by || 'the approver'}.</b> Change it and send it again; approval starts again.
           {open.returned?.note && <div style={{ marginTop: 4 }}>“{open.returned.note}”</div>}
         </Banner>
       )}
       <Banner kind="info">
         Two kinds of change, sent for approval together: a <b>quantity change</b> on a work-order line (a plus to add, a minus to cut —
         the BOQ items under it recompute on their own), and a <b>new line</b> the client added, with its BOQ items. Nothing changes
-        until the site&apos;s GM and Management approve it.
+        until it is approved.
       </Banner>
 
       {data.state === 'AMENDMENT_DUE' && (

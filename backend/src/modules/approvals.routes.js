@@ -301,6 +301,9 @@ const DAMAGE = {
 
 const QUERIES = { ...CHAINED, ...SINGLE, ...DAMAGE };
 
+/** Waiting with one signature to go in all: a project with nobody before Management. */
+const onlyManagement = (r) => Boolean(chain.TYPES[r.type]) && Number(r.levels) === 1;
+
 /**
  * Is this row routed to this person, at the level it is waiting at?
  *
@@ -334,7 +337,7 @@ function mine(row, me) {
   // level 1 of a site document is its GM — unless there is no GM
   // behind it (a central store has none), in which case it falls
   // through to Management exactly as the chain itself does
-  if (level === 1 && firstIsGm && row.approver_id) {
+  if (level === 1 && firstIsGm && !onlyManagement(row) && row.approver_id) {
     return Number(row.approver_id) === Number(me.id);
   }
   // a Management level: anyone in Management
@@ -345,8 +348,10 @@ const shape = (r) => {
   // measured by the database, on the same clock that stamped it; doing
   // the subtraction in Node puts the server's timezone offset into it
   const days = Math.max(0, Math.floor(Number(r.hours_waiting || 0) / 24));
-  const level = Number(r.level || 1);
-  const levels = Number(r.levels || 1);
+  // an expense claim on a project with no GM: Accounts is the first of two
+  const skipped = r.type === 'EXPENSE' && !r.approver_id && Number(r.level) > 1 ? 1 : 0;
+  const level = Number(r.level || 1) - skipped;
+  const levels = Number(r.levels || 1) - skipped;
   return {
     type: r.type, id: r.id, docNo: r.doc_no,
     site: { id: r.site_id, name: r.site_name, code: r.site_code },
@@ -388,7 +393,7 @@ function withWhom(r, users) {
   if (r.type === 'EXPENSE' && level === 2) return { role: 'Accounts', who: users.filter((u) => u.department === 'Accounts').map((u) => u.name) };
   const firstIsGm = chain.TYPES[r.type] ? chain.TYPES[r.type].firstLevel === 'GM' : true;
   if (r.type === 'PRN' && level === 1 && Number(r.pm_first)) return { role: 'Project Manager', who: [name(r.approver_id) || 'the project manager'] };
-  if (level === 1 && firstIsGm && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
+  if (level === 1 && firstIsGm && !onlyManagement(r) && r.approver_id) return { role: 'General Manager', who: [name(r.approver_id)] };
   return { role: 'Management', who: users.filter((u) => u.department === 'Management').map((u) => u.name) };
 }
 

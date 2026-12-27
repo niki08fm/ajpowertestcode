@@ -264,8 +264,8 @@ router.post('/:id/submit', validate(countBody.partial()), wrap(async (req, res) 
     if (!ls.length) throw conflict('Nothing is waiting to be counted');
     const blank = ls.filter((l) => l.counted_qty == null);
     if (blank.length) throw badRequest(`${blank.length} ${blank.length === 1 ? 'item is' : 'items are'} not counted yet: ${blank.slice(0, 3).map((l) => l.name).join(', ')}${blank.length > 3 ? '…' : ''}`);
-    // the PM checks a count, unless the PM made it, or the site has no PM
-    const next = r.pm_user_id && Number(r.pm_user_id) !== Number(req.user?.id) ? 'PM' : 'GM';
+    // the PM checks a count, unless the PM made it, or the site has no PM; with no GM either it goes to Management
+    const next = r.pm_user_id && Number(r.pm_user_id) !== Number(req.user?.id) ? 'PM' : r.gm_user_id ? 'GM' : 'MGMT';
     // the books and the system, taken again as the count is handed in
     const bk = new Map((await books(r.site_id, conn)).map((x) => [x.itemId, x]));
     let agree = 0; let differ = 0;
@@ -296,7 +296,7 @@ router.post('/:id/submit', validate(countBody.partial()), wrap(async (req, res) 
     return { agree, differ, next };
   });
   res.json({ ...(await full(r.id, req)),
-    message: result.differ ? `Count handed in. ${result.agree} agree; ${result.differ} ${result.differ === 1 ? 'difference goes' : 'differences go'} to the ${result.next === 'PM' ? 'project manager' : 'GM'}.`
+    message: result.differ ? `Count handed in. ${result.agree} agree; ${result.differ} ${result.differ === 1 ? 'difference goes' : 'differences go'} to ${result.next === 'MGMT' ? '' : 'the '}${result.next === 'PM' ? 'project manager' : result.next === 'GM' ? 'GM' : 'Management'}.`
       : 'Count handed in. Every item agrees with the books and the system.' });
 }));
 
@@ -312,8 +312,9 @@ router.post('/:id/decide',
     const { stage } = req.body;
     if (!canAct(req.user, r, stage)) throw forbidden(`These items are with the ${{ PM: 'project manager', GM: 'GM', MGMT: 'Management' }[stage]}`);
     // where an accepted item goes next: the stage after this one, and on past every stage that is this same person's too
+    // (or that the project has nobody for)
     let reach = NEXT[stage];
-    while (req.user && reach !== 'DONE' && canAct(req.user, r, reach)) reach = NEXT[reach];
+    while (reach !== 'DONE' && ((reach === 'GM' && !r.gm_user_id) || (req.user && canAct(req.user, r, reach)))) reach = NEXT[reach];
     const both = stage !== 'MGMT' && reach === 'DONE';
     const out = await tx(async (conn) => {
       let ok = 0; let back = 0;

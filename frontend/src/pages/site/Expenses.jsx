@@ -19,7 +19,9 @@ export function expState(e) {
   // three desks: the site's GM, Accounts, then Management
   if (e.status === 'SUBMITTED') {
     const lv = Number(e.level);
-    return lv >= 3 ? ['With Management · level 3 of 3', 'info'] : lv === 2 ? ['With Accounts · level 2 of 3', 'info'] : [`With ${e.gm_name || 'the GM'} · level 1 of 3`, 'info'];
+    // no GM on the project: Accounts is the first of two
+    const n = e.gm_name ? 3 : 2; const at = lv - (3 - n);
+    return lv >= 3 ? [`With Management · level ${at} of ${n}`, 'info'] : lv === 2 ? [`With Accounts · level ${at} of ${n}`, 'info'] : [`With ${e.gm_name || 'the GM'} · level 1 of 3`, 'info'];
   }
   if (e.status === 'RETURNED') return ['Sent back', 'stopped'];
   if (e.status === 'REJECTED') return ['Refused', 'stopped'];
@@ -113,7 +115,7 @@ function ExpenseForm({ f, set, sites, cats, onSaved }) {
       } else {
         doc = (await api.post('/expenses', { ...body, siteId: Number(f.site), send })).docNo;
       }
-      toast(`${doc}${send ? ' sent for approval: the GM first, then Accounts, then Management.' : ' saved as a draft.'}`, 'ok');
+      toast(`${doc}${send ? ' sent for approval.' : ' saved as a draft.'}`, 'ok');
       onSaved();
     } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
   };
@@ -183,7 +185,7 @@ function ExpenseCard({ id, edit, onClose, onChanged }) {
         { label: 'Disallowed', value: allowed == null ? '—' : inr(claimed - allowed) },
       ]} />
       {e.status === 'SUBMITTED' ? <Banner tone="info">{lv === 1 ? `With ${e.gm_name || 'the GM'} first, then Accounts, then Management. Until Management decides it is not a cost.`
-        : `${lv === 3 ? 'Approved by the GM and Accounts' : `Approved by ${e.level1_by_name || 'the GM'}`}${allowedSoFar != null && Number(allowedSoFar) < claimed ? `, allowing ${M(allowedSoFar)} so far` : ''}. Now with ${lv === 3 ? 'Management' : 'Accounts'}${lv === 2 ? ', then Management' : ''}. Until Management decides it is not a cost.`}</Banner>
+        : `${!e.level1_by_name ? (lv === 3 ? 'Approved by Accounts' : 'Sent for approval') : lv === 3 ? 'Approved by the GM and Accounts' : `Approved by ${e.level1_by_name}`}${allowedSoFar != null && Number(allowedSoFar) < claimed ? `, allowing ${M(allowedSoFar)} so far` : ''}. Now with ${lv === 3 ? 'Management' : 'Accounts'}${lv === 2 ? ', then Management' : ''}. Until Management decides it is not a cost.`}</Banner>
         : e.status === 'DRAFT' ? <Banner tone="info">A draft — not sent for approval.</Banner>
           : (e.status === 'RETURNED' || e.status === 'REJECTED' || e.outcome === 'PART_APPROVED') && e.decision_note
             ? <Banner tone={e.status === 'REJECTED' ? 'bad' : 'warn'}><b>{st[0]}.</b> “{e.decision_note}”</Banner> : null}

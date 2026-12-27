@@ -362,7 +362,8 @@ router.post('/:id/raise', wrap(async (req, res) => {
   const v = await one(`SELECT * FROM v_bill_status WHERE bill_id = ?`, [bill.id]);
   res.json({
     ok: true, status: 'SUBMITTED', value: Number(v.bill_value),
-    message: `${bill.doc_no} is with the site GM; it goes to the client once Management approves too`,
+    message: (await chain.trail('BILL', bill.id))?.levels === 1 ? `${bill.doc_no} is with Management; it goes to the client once they approve`
+      : `${bill.doc_no} is with the site GM; it goes to the client once Management approves too`,
   });
 }));
 

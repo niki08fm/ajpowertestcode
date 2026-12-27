@@ -70,7 +70,7 @@ export default function Sites() {
                   <td title={`${s.name}\n${s.client?.name || ''}`}><span className="nm">{s.name}</span><span className="sub">{`${s.client?.name || 'no client'} · ${s.branch?.name || ''}`}</span></td>
                   <td><span className={`tag ${st[1]}`}>{k === 'DRAFT' ? `Draft · ${ready} of ${lines}` : k === 'AMEND' ? `Amendment due · ${Number(s.boq?.worstOverPct || 0) > 999 ? `${s.boq?.overLines || 0} lines` : `${Number(s.boq?.worstOverPct || 0).toFixed(1)}% over`}` : st[0]}</span></td>
                   <td>{lines ? <span className="lt-prog"><span className="bar"><i style={{ width: `${Math.round((ready / lines) * 100)}%` }} /></span>{`${ready} of ${lines}`}</span> : <span className="sub">no work order</span>}</td>
-                  <td title={[s.gm?.name, s.pm?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.gm) || '—'}</span><span className="sub">{s.pm ? `PM ${personName(s.pm)}` : 'no PM'}</span></td>
+                  <td title={[s.gm?.name, s.pm?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.gm) || 'None'}</span><span className="sub">{s.pm ? `PM ${personName(s.pm)}` : 'no PM'}</span></td>
                   <td title={[s.head?.name, s.keeper?.name].filter(Boolean).join('\n')}><span className="nm1">{personName(s.head) || 'no engineer'}</span><span className="sub">{s.keeper ? `keeper ${personName(s.keeper)}` : 'no keeper'}</span></td>
                   <td className="nw">{short(s.startDate)}<span className="sub">{`to ${short(s.targetCompletion)}`}</span></td>
                 </tr>

@@ -33,6 +33,9 @@ const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','
 const D = (v, yr) => { const [y, m, d] = String(v).split('-'); return y && m ? `${+d} ${MON[+m - 1]}${yr ? ` ${y.slice(2)}` : ''}` : ''; };
 const UNITS = ['m', 'nos', 'set', 'kg', 'lot', 'sqm', 'cum', 'ls'];
 
+/** A project may have no GM or no project manager: chosen as None, never left blank. */
+const NONE = 'none';
+const idOr = (v) => (v && v !== NONE ? Number(v) : null);
 const blankLine = (uom) => ({ description: '', uom, qty: '', supplyRate: '', instRate: '' });
 // RA, rate only: the client agreed a rate and no quantity. Typed as
 // "RA" or as 0; saved as 0. A blank quantity is not RA, it is missing.
@@ -167,7 +170,8 @@ function NewSite() {
     if (!p.clientId) return 'Pick the client this site belongs to';
     if (!p.headUserId) return 'Choose the project engineer';
     if (!p.keeperUserId) return 'Choose the site store keeper';
-    if (!p.gmUserId) return 'Choose the general manager';
+    if (!p.gmUserId) return 'Choose the general manager, or None';
+    if (!p.pmUserId) return 'Choose the project manager, or None';
     if (endBad) return 'Completion cannot be before the start date';
     return null;
   };
@@ -178,8 +182,8 @@ function NewSite() {
     try {
       const site = await api.post('/sites', {
         name: p.name.trim(), branchId, clientId: Number(p.clientId),
-        headUserId: Number(p.headUserId), ...(p.pmUserId ? { pmUserId: Number(p.pmUserId) } : {}),
-        keeperUserId: Number(p.keeperUserId), gmUserId: Number(p.gmUserId),
+        headUserId: Number(p.headUserId), pmUserId: idOr(p.pmUserId),
+        keeperUserId: Number(p.keeperUserId), gmUserId: idOr(p.gmUserId),
         location: p.location || undefined, billingAddress: p.billingAddress || undefined,
         startDate: p.startDate || undefined, targetCompletion: p.targetCompletion || undefined,
         team: p.team,
@@ -224,8 +228,8 @@ function NewSite() {
     try {
       const site = existing || await api.post('/sites', {
         name: p.name.trim(), branchId, clientId: Number(p.clientId),
-        headUserId: Number(p.headUserId), pmUserId: Number(p.pmUserId),
-        keeperUserId: Number(p.keeperUserId), gmUserId: Number(p.gmUserId),
+        headUserId: Number(p.headUserId), pmUserId: idOr(p.pmUserId),
+        keeperUserId: Number(p.keeperUserId), gmUserId: idOr(p.gmUserId),
         location: p.location || undefined, billingAddress: p.billingAddress || undefined,
         startDate: p.startDate || undefined, targetCompletion: p.targetCompletion || undefined,
         team: p.team,
@@ -297,10 +301,10 @@ function NewSite() {
                 </Field>
                 <div className="full ns-sub">Site team</div>
                 <Field label="General manager">
-                  <Sel blank="Pick the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms)} />
+                  <Sel blank="Pick the GM" value={p.gmUserId} onChange={(v) => setP((x) => ({ ...x, gmUserId: v }))} options={opts(gms).concat([[NONE, 'None']])} />
                 </Field>
                 <Field label="Project manager">
-                  <Sel blank="Pick the PM" value={p.pmUserId} onChange={(v) => setP((x) => ({ ...x, pmUserId: v }))} options={opts(pms)} />
+                  <Sel blank="Pick the PM" value={p.pmUserId} onChange={(v) => setP((x) => ({ ...x, pmUserId: v }))} options={opts(pms).concat([[NONE, 'None']])} />
                 </Field>
                 <Field label="Project engineer">
                   <Sel blank="Pick the engineer" value={p.headUserId} onChange={(v) => setP((x) => ({ ...x, headUserId: v }))} options={opts(siteUsers)} />
@@ -316,12 +320,13 @@ function NewSite() {
                 <div><b>{p.name.trim() || 'Site name'}</b><small>{`${(clients || []).find((c) => String(c.id) === p.clientId)?.name || 'Client'} · ${(branches || []).find((b) => String(b.id) === String(pickedBranch))?.name || 'Branch'}`}</small></div></div>
               <div className="rv-grid">
                 <div><small>Dates</small><b>{p.startDate ? `${D(p.startDate)}${p.targetCompletion ? ` to ${D(p.targetCompletion, true)}` : ''}` : '—'}</b></div>
-                <div><small>GM</small><b>{personName(gms.find((u) => String(u.id) === p.gmUserId)) || '—'}</b></div>
+                <div><small>GM</small><b>{p.gmUserId === NONE ? 'None' : personName(gms.find((u) => String(u.id) === p.gmUserId)) || '—'}</b></div>
+                <div><small>PM</small><b>{p.pmUserId === NONE ? 'None' : personName(pms.find((u) => String(u.id) === p.pmUserId)) || '—'}</b></div>
                 <div><small>Work order</small><b>{p.clientWoNo || 'none yet'}</b></div>
                 <div><small>Value</small><b>—</b></div>
               </div>
               <small className="ns-cap">Ready to create</small>
-              <ul className="ns-check">{[['Site name', p.name.trim().length >= 3 && !dup], ['Client', !!p.clientId], ['General manager', !!p.gmUserId], ['Project engineer', !!p.headUserId], ['Work order lines', false]].map(([l, ok]) => (
+              <ul className="ns-check">{[['Site name', p.name.trim().length >= 3 && !dup], ['Client', !!p.clientId], ['General manager', !!p.gmUserId], ['Project manager', !!p.pmUserId], ['Project engineer', !!p.headUserId], ['Work order lines', false]].map(([l, ok]) => (
                 <li key={l} className={ok ? 'ok' : ''}><span>{ok ? <Icon name="check" size={12} /> : null}</span>{l}</li>))}</ul>
             </aside>
           </div>
@@ -399,12 +404,12 @@ function NewSite() {
               <div><b>{existing.name}</b><small>{`${existing.client?.name || 'Client'} · ${existing.branch?.name || ''}`}</small></div></div>
             <div className="rv-grid">
               <div><small>Dates</small><b>{existing.startDate ? `${D(existing.startDate)}${existing.targetCompletion ? ` to ${D(existing.targetCompletion, true)}` : ''}` : '—'}</b></div>
-              <div><small>GM</small><b>{personName(existing.gm) || '—'}</b></div>
+              <div><small>GM</small><b>{personName(existing.gm) || 'None'}</b></div>
               <div><small>Work order</small><b>{p.clientWoNo || 'none yet'}</b></div>
               <div><small>Value</small><b>{totals.supply + totals.inst ? `₹${Math.round(totals.supply + totals.inst).toLocaleString('en-IN')}` : '—'}</b></div>
             </div>
             <small className="ns-cap">Ready to create</small>
-            <ul className="ns-check">{[['Site name', true], ['Client', !!existing.client], ['General manager', !!existing.gm], ['Project engineer', !!existing.head], ['Work order lines', filled > 0]].map(([l, ok]) => (
+            <ul className="ns-check">{[['Site name', true], ['Client', !!existing.client], ['Project engineer', !!existing.head], ['Work order lines', filled > 0]].map(([l, ok]) => (
               <li key={l} className={ok ? 'ok' : ''}><span>{ok ? <Icon name="check" size={12} /> : null}</span>{l}</li>))}</ul>
           </aside>
         </div>

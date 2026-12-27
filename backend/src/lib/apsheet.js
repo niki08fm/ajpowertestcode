@@ -148,7 +148,7 @@ async function sheet(type, id, user) {
       const ch = await one(`SELECT level, levels FROM approval_chains WHERE doc_type = 'COMPARISON' AND doc_id = ?`, [id]);
       out.plan = { title: 'The order your signature places',
         sub: ch && Number(ch.level) < Number(ch.levels) ? `After the second Management signature the order to ${c.chosen} is placed on its own` : `Signing places the order to ${c.chosen} now`,
-        places, note: `Delivers in about ${plan.days || 7} days. The order then goes to the GM of the project it serves, then Management, before the supplier can deliver.${plan.notes ? ` Note to supplier: “${plan.notes}”` : ''}` };
+        places, note: `Delivers in about ${plan.days || 7} days. The order then goes to the GM of the project it serves (if it has one), then Management, before the supplier can deliver.${plan.notes ? ` Note to supplier: “${plan.notes}”` : ''}` };
     }
     out.open = `/comparisons/${id}`;
   } else if (type === 'PO') {
@@ -203,7 +203,9 @@ async function sheet(type, id, user) {
     can = pending && ((lv === 1 && (e.gm_user_id ? Number(e.gm_user_id) === me : user?.department === 'Management'))
       || (lv === 2 && user?.department === 'Accounts') || (lv >= 3 && user?.department === 'Management'));
     waiting = !pending ? [] : lv === 1 ? [e.gm || 'the GM'] : lv === 2 ? acc.map((u) => u.name) : mgmt.map((u) => u.name);
-    out.level = lv; out.levels = 3;
+    // a project with no GM: the claim starts at Accounts, and two desks decide it
+    const noGm = !e.gm_user_id && !e.level1_at && lv > 1;
+    out.level = noGm ? lv - 1 : lv; out.levels = noGm ? 2 : 3;
     out.next = lv === 1 ? 'Accounts' : lv === 2 ? 'Management' : null;
     const fin = e.status === 'APPROVED' || e.status === 'REJECTED';
     const stepState = (n) => (lv > n || (e.status === 'APPROVED' && n <= 3) ? 'APPROVED' : pending && lv === n ? 'WAITING'
@@ -213,7 +215,7 @@ async function sheet(type, id, user) {
       { level: 2, role: 'Accounts', by: e.level2_by_name || acc.map((u) => u.name).join(' or ') || 'Accounts', state: e.level2_at ? 'APPROVED' : stepState(2), at: e.level2_at },
       { level: 3, role: 'Management', by: fin ? (e.decided_by_name || 'Management') : mgmt.map((u) => u.name).join(' or '),
         state: e.status === 'APPROVED' ? 'APPROVED' : e.status === 'REJECTED' && lv === 3 ? 'REJECTED' : pending && lv === 3 ? 'WAITING' : 'NOT_YET', at: fin ? e.decided_at : null },
-    ];
+    ].slice(noGm ? 1 : 0).map((x, n) => ({ ...x, level: n + 1 }));
     out.trail = { waitingSince: lv === 3 ? (e.level2_at || e.level1_at) : lv === 2 ? (e.level1_at || e.submitted_at) : e.submitted_at, status: e.status };
     // every figure on the way, so the next desk starts from the last one allowed
     out.steps = [

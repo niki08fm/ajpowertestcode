@@ -248,7 +248,7 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn, on
         </section>) : null}
       <section className="sh2-panel"><header><div><h3>Site team</h3></div></header>
         <div className="so-people">{[['General manager', x.gm], ['Project manager', x.pm], ['Project engineer', x.head], ['Site store keeper', x.keeper]].map(([r, u]) => (
-          <div key={r}><span className="av">{u ? personName(u).split(' ').map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span><div title={u?.name || ''}><b>{u ? personName(u) : 'Not named'}</b><small>{r}</small></div></div>))}</div>
+          <div key={r}><span className="av">{u ? personName(u).split(' ').map((y) => y[0]).slice(0, 2).join('').toUpperCase() : '—'}</span><div title={u?.name || ''}><b>{u ? personName(u) : /manager$/.test(r) ? 'None' : 'Not named'}</b><small>{r}</small></div></div>))}</div>
       </section>
     </div>
     {!wo && x ? <div><button type="button" className="btn pri" onClick={() => nav(`/sites/new?site=${x.id}`)}>{o.draft ? 'Continue the work order' : 'Enter the work order'}</button></div> : null}
@@ -359,16 +359,16 @@ function TeamModal({ site, plan, onClose, onSaved }) {
     setBusy(true);
     try {
       const body = { reason: f.why.trim() };
-      changed.forEach((k) => { body[k] = Number(f[k]); });
+      changed.forEach((k) => { body[k] = f[k] ? Number(f[k]) : null; });
       if (teamChanged) body.team = f.team;
       await api.patch(`/sites/${site.id}`, body);
       toast('The team is changed.', 'ok');
       onSaved();
     } catch (e) { toast(e.message, 'bad'); setBusy(false); }
   };
-  const sel = (k, list, blank) => (
+  const sel = (k, list, blank, always) => (
     <select className="inp" value={f[k]} onChange={set(k)} disabled={k === 'gmUserId' && !plan}>
-      {blank && !was[k] ? <option value="">{blank}</option> : null}
+      {blank && (always || !was[k]) ? <option value="">{blank}</option> : null}
       {list.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
     </select>
   );
@@ -381,8 +381,8 @@ function TeamModal({ site, plan, onClose, onSaved }) {
         <Btn kind="pri" disabled={busy || (!changed.length && !teamChanged) || f.why.trim().length < 4} onClick={save}>Save the change</Btn>
       </>}>
       <div className="form">
-        <Field label="General manager" hint={plan ? '' : 'Only Planning can change this'}>{sel('gmUserId', of('General Manager', 'Management'))}</Field>
-        <Field label="Project manager">{sel('pmUserId', of('Project Manager'), 'No PM')}</Field>
+        <Field label="General manager" hint={plan ? '' : 'Only Planning can change this'}>{sel('gmUserId', of('General Manager', 'Management'), 'None', true)}</Field>
+        <Field label="Project manager">{sel('pmUserId', of('Project Manager'), 'None', true)}</Field>
         <Field label="Project engineer">{sel('headUserId', siteUsers, 'Not named')}</Field>
         <Field label="Site store keeper">{sel('keeperUserId', siteUsers, 'Not named')}</Field>
       </div>

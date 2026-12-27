@@ -113,7 +113,7 @@ const AGE = [[0, 2, 'Up to 2 days'], [3, 7, '3 to 7 days'], [8, 14, '8 to 14 day
 function waitingOn(c, site, mgmt) {
   if (!c) return '';
   if (c.doc_type === 'PRN' && Number(c.level) === 1 && Number(c.pm_first)) return site?.pm || site?.gm || 'Project manager';
-  const gmFirst = c.doc_type !== 'COMPARISON';
+  const gmFirst = c.doc_type !== 'COMPARISON' && Number(c.levels) !== 1;
   if (Number(c.level) === 1 && gmFirst && site?.gm) return site.gm;
   return mgmt.map((u) => u.name).join(' or ') || 'Management';
 }

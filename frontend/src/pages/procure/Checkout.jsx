@@ -79,8 +79,8 @@ function CheckoutBody({ data }) {
       <div className="page-body"><div className="pack-done">
         <div className="pd-ic"><Icon name="check" size={34} /></div>
         <h2>{done.po ? `${done.id} ${done.id.includes(' and ') ? 'are' : 'is'} placed` : `${done.id} is sent for approval`}</h2>
-        <p className="muted">{done.po ? `${done.id.includes(' and ') ? 'They are' : 'It is'} with the GM of the project it serves, then Management, to sign. Once signed, ${name(f.chosen)} can deliver.`
-          : `Management checks the rates first: two levels, which one Management person may sign together. When both have signed, the order to ${name(f.chosen)} is placed on its own and goes to the GM of the project it serves, then Management.`}</p>
+        <p className="muted">{done.po ? `${done.id.includes(' and ') ? 'They are' : 'It is'} sent to be signed: the GM of the project it serves, if it has one, then Management. Once signed, ${name(f.chosen)} can deliver.`
+          : `Management checks the rates first: two levels, which one Management person may sign together. When both have signed, the order to ${name(f.chosen)} is placed on its own and goes to the GM of the project it serves, if it has one, then Management.`}</p>
         <div className="gap" style={{ justifyContent: 'center' }}><Btn kind="pri" onClick={() => nav('/procure/orders')}>Track it in Orders</Btn><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn></div></div></div>
     );
   }
@@ -264,7 +264,7 @@ function CheckoutBody({ data }) {
     const servedBy = new Set();
     places.forEach((pl) => { if (Number(pl) !== store?.id) servedBy.add(Number(pl)); else Object.keys(split[pl].for).forEach((k) => { groups.forEach((g) => g.parts.forEach((pt) => { if (pt.prn === k && pt.siteId) servedBy.add(pt.siteId); })); }); });
     const gms = [...new Set([...servedBy].map((id) => sites.find((x) => x.id === id)?.gm).filter(Boolean))];
-    const poWho = gms.length === 1 ? `${gms[0]} (GM of the project it serves), then Management` : 'Management, then a second Management signer';
+    const poWho = gms.length === 1 ? `${gms[0]} (GM of the project it serves), then Management` : servedBy.size === 1 ? 'Management' : 'Management, then a second Management signer';
     const send = async () => {
       setBusy(true);
       try {

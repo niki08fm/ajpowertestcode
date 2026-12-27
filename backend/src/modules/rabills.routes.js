@@ -61,8 +61,9 @@ async function stageOf(bill, conn) {
   if (bill.status === 'RAISED') return 'DONE';
   if (bill.status === 'CANCELLED') return 'CANCELLED';
   if (bill.status === 'SUBMITTED') {
-    const c = await one(`SELECT level FROM approval_chains WHERE doc_type = 'BILL' AND doc_id = ?`, [bill.id], conn);
-    return Number(c?.level) === 2 ? 'MGMT' : 'GM';
+    const c = await one(`SELECT level, levels FROM approval_chains WHERE doc_type = 'BILL' AND doc_id = ?`, [bill.id], conn);
+    // a project with no GM: Management's is the only signature
+    return Number(c?.level) === 2 || Number(c?.levels) === 1 ? 'MGMT' : 'GM';
   }
   return bill.desk || 'BILLING';
 }
@@ -381,8 +382,9 @@ router.post('/:id/back', validate(z.object({ note: z.string().trim().min(5, 'Say
       await run(`UPDATE bills SET status = 'DRAFT', desk = 'BILLING' WHERE id = ?`, [bill.id], conn);
       to = 'BILLING';
     } else if (stage === 'MGMT') {
-      await chain.stepBack(conn, { docType: 'BILL', docId: bill.id, userId: req.user?.id, note: req.body.note });
-      to = 'GM';
+      const st = await chain.stepBack(conn, { docType: 'BILL', docId: bill.id, userId: req.user?.id, note: req.body.note });
+      if (st.returned) await run(`UPDATE bills SET status = 'DRAFT', desk = 'BILLING' WHERE id = ?`, [bill.id], conn);
+      to = st.returned ? 'BILLING' : 'GM';
     } else throw conflict('There is no step before this one to send it back to');
     await event(conn, bill.id, { action: 'SENT_BACK', step: stage, toStep: to, note: req.body.note, user: req.user });
     await log(conn, { entity: 'RA', entityId: bill.id, docNo: bill.doc_no, action: `Sent back to ${STEP_NAME[to]}`, detail: req.body.note, user: req.user });

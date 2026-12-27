@@ -6,7 +6,8 @@ const { validate, wrap } = require('../middleware/validate');
 const { normKey, sortKey } = require('../lib/normKey');
 const { nextSiteCode } = require('../lib/docNo');
 const { log } = require('../lib/audit');
-const { conflict, notFound, badRequest } = require('../lib/errors');
+const { conflict, notFound, badRequest, forbidden } = require('../lib/errors');
+const { skipMissing } = require('../lib/approvals');
 const { ROLES } = require('../lib/access');
 
 /**
@@ -211,11 +212,10 @@ const siteFields = z.object({
   branchId: z.coerce.number().int().positive(),
   clientId: z.coerce.number().int().positive(),
   headUserId: z.coerce.number().int().positive(),
-  // the screen asks for one; the API does not insist, because a site
-  // without one simply keeps its PRNs going the GM and Management
-  pmUserId: z.coerce.number().int().positive().optional(),
+  // null: the project has none, and its approvals skip that level
+  pmUserId: z.coerce.number().int().positive().nullable().optional(),
   keeperUserId: z.coerce.number().int().positive(),
-  gmUserId: z.coerce.number().int().positive(),
+  gmUserId: z.coerce.number().int().positive().nullable(),
   location: z.string().trim().max(300).optional(),
   billingAddress: z.string().trim().max(500).optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -265,7 +265,7 @@ router.post('/', validate(siteBody), wrap(async (req, res) => {
                           start_date, target_completion, created_by)
        VALUES (?, ?, ?, ?, 'SITE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [code, b.name, key, sortKey(b.name), b.branchId, b.clientId, b.headUserId, b.pmUserId || null,
-       b.keeperUserId, b.gmUserId, b.location || null, b.billingAddress || null, b.startDate || null,
+       b.keeperUserId, b.gmUserId || null, b.location || null, b.billingAddress || null, b.startDate || null,
        b.targetCompletion || null, req.user?.id || null], conn
     );
     for (const uid of new Set(b.team)) {
@@ -287,20 +287,24 @@ router.patch('/:id', validate(sitePatch), wrap(async (req, res) => {
     if (clash) throw conflict(`Already on the list as ${clash.code}`);
   }
   await mustBeProjectManager(b.pmUserId);
+  if (b.gmUserId !== undefined && Number(b.gmUserId || 0) !== Number(site.gm_user_id || 0) && req.user?.department === ROLES.GM) {
+    throw forbidden('Only Planning can change the GM');
+  }
   await tx(async (conn) => {
     await run(
       `UPDATE sites SET name = COALESCE(?, name), norm_key = COALESCE(?, norm_key), sort_key = COALESCE(?, sort_key),
               client_id = COALESCE(?, client_id), head_user_id = COALESCE(?, head_user_id),
-              pm_user_id = COALESCE(?, pm_user_id),
-              keeper_user_id = COALESCE(?, keeper_user_id), gm_user_id = COALESCE(?, gm_user_id),
+              pm_user_id = IF(?, ?, pm_user_id),
+              keeper_user_id = COALESCE(?, keeper_user_id), gm_user_id = IF(?, ?, gm_user_id),
               location = COALESCE(?, location),
               billing_address = COALESCE(?, billing_address), start_date = COALESCE(?, start_date),
               target_completion = COALESCE(?, target_completion)
         WHERE id = ?`,
       [b.name ?? null, b.name ? normKey(b.name) : null, b.name ? sortKey(b.name) : null,
-       b.clientId ?? null, b.headUserId ?? null, b.pmUserId ?? null, b.keeperUserId ?? null, b.gmUserId ?? null, b.location ?? null,
+       b.clientId ?? null, b.headUserId ?? null, b.pmUserId === undefined ? 0 : 1, b.pmUserId ?? null, b.keeperUserId ?? null, b.gmUserId === undefined ? 0 : 1, b.gmUserId ?? null, b.location ?? null,
        b.billingAddress ?? null, b.startDate ?? null, b.targetCompletion ?? null, site.id], conn
     );
+    if (b.pmUserId === null || b.gmUserId === null) await skipMissing(conn, site.id);
     if (b.team) {
       await run(`DELETE FROM site_team WHERE site_id = ?`, [site.id], conn);
       for (const uid of new Set(b.team)) {

@@ -656,15 +656,15 @@ router.post('/:id/amendments', validate(amendBody), wrap(async (req, res) => {
           [id, k, it.itemId, it.itemQty, it.estQty ?? null, JSON.stringify([...new Set(it.makeIds || [])])], conn);
       }
     }
-    await chain.open(conn, { docType: 'AMENDMENT', docId: amId, docNo, branchId: boq.branch_id, siteId: boq.site_id, userId: req.user?.id });
+    const opened = await chain.open(conn, { docType: 'AMENDMENT', docId: amId, docNo, branchId: boq.branch_id, siteId: boq.site_id, userId: req.user?.id });
     const what = [b.lines.length ? plural(b.lines.length, 'quantity change') : null, b.newLines.length ? plural(b.newLines.length, 'new line') : null].filter(Boolean).join(' · ');
     await log(conn, { entity: 'BOQ', entityId: boq.id, docNo: boq.doc_no, action: open ? 'Amendment sent again' : 'Amendment sent for approval',
       detail: `${docNo} · ${what} · ${b.reason}`, user: req.user });
-    return { id: amId, docNo, again: !!open };
+    return { id: amId, docNo, again: !!open, mgmtOnly: chain.managementOnly(opened) };
   });
   res.status(201).json({
     ok: true, amendmentId: out.id, docNo: out.docNo, status: 'SUBMITTED',
-    message: `${out.docNo} ${out.again ? 'sent again' : 'sent for approval'} — the site's GM, then Management. Nothing changes until both approve.`,
+    message: `${out.docNo} ${out.again ? 'sent again' : 'sent for approval'} — ${out.mgmtOnly ? 'to Management. Nothing changes until they approve.' : "the site's GM, then Management. Nothing changes until both approve."}`,
   });
 }));
 

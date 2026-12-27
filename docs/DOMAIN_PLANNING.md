@@ -35,7 +35,7 @@ The atomic unit of work. Every downstream document belongs to a site.
 Requires **five role assignments** (DB-enforced):
 - Branch (commercial entity)
 - Site Head / Project Engineer (`head_user_id`)
-- Project Manager (`pm_user_id`) — optional; if set, that person signs PRNs first, then Management
+- Project Manager (`pm_user_id`) — optional; if set, that person signs PRNs first, then Management. The GM (`gm_user_id`) may be None too; whoever is None is skipped in every approval
 - Site Storekeeper (`keeper_user_id`)
 - General Manager (`gm_user_id`, `ck_site_gm` constraint)
 

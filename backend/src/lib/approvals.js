@@ -22,6 +22,12 @@ const { conflict, badRequest } = require('./errors');
  *    site has none, so nobody approves their own. Management signs
  *    second, always (migration 054). Consumables PRNs are the same.
  *    The route is fixed when it is sent.
+ * 3c. A project may have no GM (migration 055). Whoever it does not have
+ *    is skipped and the next level signs directly: with neither a
+ *    project manager to sign nor a GM, Management's is the only
+ *    signature (levels = 1, pm_first = 0). Taken off the project while
+ *    something waits on them, it moves on the same way (skipMissing).
+ *    A central store never has a GM; its orders keep two signatures.
  * 3b. Before 27 Dec 2026 a PRN could need one signature only: the
  *    project manager's, or the GM's (gm_only). Those that were
  *    approved so keep levels = 1 and still read that way.
@@ -60,6 +66,16 @@ const LEVELS = 2;
 const management = () =>
   many(`SELECT id, name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`);
 
+/** The one signature is Management's: nobody on the project to sign before them (rule 3c). */
+const managementOnly = (c) => Number(c.levels) === 1 && !Number(c.pm_first) && !Number(c.gm_only);
+
+/** A project with no GM: level 1 is skipped. A store has none by nature, and is not a project. */
+async function gmMissing(docType, siteId, conn) {
+  if (TYPES[docType].firstLevel !== 'GM' || !siteId) return false;
+  const site = await one(`SELECT site_type, gm_user_id FROM sites WHERE id = ?`, [siteId], conn);
+  return site?.site_type === 'SITE' && !site.gm_user_id;
+}
+
 /** Does the site's project manager sign this PRN first? Not one they raised (rule 3a). */
 async function pmSignsFirst(docType, siteId, raisedBy) {
   if (docType !== 'PRN' || !siteId) return false;
@@ -85,7 +101,7 @@ async function route(chain) {
     return { desk: 'PM', ids: [Number(site.pm_user_id)] };
   }
   // a PRN sent to a project manager the site no longer has goes to its GM
-  if (Number(chain.level) === 1 && type.firstLevel === 'GM' && site?.gm_user_id) {
+  if (Number(chain.level) === 1 && type.firstLevel === 'GM' && !managementOnly(chain) && site?.gm_user_id) {
     return { desk: 'GM', ids: [Number(site.gm_user_id)] };
   }
   // No GM behind it — a central store has none, and a site may be
@@ -107,8 +123,8 @@ async function canSign(chain, userId) {
   return (await approvers(chain)).includes(Number(userId));
 }
 
-const chainOf = (docType, docId) =>
-  one(`SELECT * FROM approval_chains WHERE doc_type = ? AND doc_id = ?`, [docType, docId]);
+const chainOf = (docType, docId, conn) =>
+  one(`SELECT * FROM approval_chains WHERE doc_type = ? AND doc_id = ?`, [docType, docId], conn);
 
 /**
  * Open a chain, or reopen one that was sent back.
@@ -123,8 +139,8 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
   const existing = await chainOf(docType, docId);
   // who raised it decides a PRN's route, so it is worked out afresh
   // every time it is sent — the site may have a new project manager
-  const levels = LEVELS;
   const pmFirst = await pmSignsFirst(docType, siteId, raisedBy ?? userId) ? 1 : 0;
+  const levels = !pmFirst && await gmMissing(docType, siteId, conn) ? 1 : LEVELS;
 
   if (existing) {
     if (existing.status === 'PENDING') {
@@ -152,7 +168,7 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
   await run(
     `INSERT INTO approval_chain_events (chain_id, level, action, user_id, note)
      VALUES (?, 1, 'SUBMITTED', ?, ?)`, [r.insertId, userId || null, note || null], conn);
-  return chainOf(docType, docId);
+  return chainOf(docType, docId, conn);
 }
 
 /**
@@ -264,7 +280,7 @@ async function trail(docType, docId, userId) {
   const names = async (ids) => (ids.length
     ? (await many(`SELECT name FROM users WHERE id IN (?) ORDER BY name`, [ids])).map((u) => u.name)
     : []);
-  const signer = async (id) => (id ? (await one(`SELECT name FROM users WHERE id = ?`, [id]))?.name : null);
+  const signer = async (id) => (id ? one(`SELECT name, department FROM users WHERE id = ?`, [id]) : null);
   const firstIsGm = TYPES[chain.doc_type].firstLevel === 'GM';
   const people = chain.site_id
     ? await one(
@@ -279,8 +295,11 @@ async function trail(docType, docId, userId) {
     const at = chain[`level${lv}_at`];
     // the same desks route() sends it to, named
     const pm = lv === 1 && Number(chain.pm_first) && people?.pm_name;
-    const gm = !pm && lv === 1 && firstIsGm && people?.gm_name;
-    const role = pm ? 'Project Manager' : gm ? 'General Manager' : 'Management';
+    const gm = !pm && lv === 1 && firstIsGm && !managementOnly(chain) && people?.gm_name;
+    // signed by somebody the project no longer has: it still reads as theirs
+    const s = await signer(by);
+    const role = lv === 1 && ['Project Manager', 'General Manager'].includes(s?.department) ? s.department
+      : pm ? 'Project Manager' : gm ? 'General Manager' : 'Management';
     const who = pm ? [people.pm_name] : gm ? [people.gm_name]
       : await names(mgmt);
     steps.push({
@@ -288,7 +307,7 @@ async function trail(docType, docId, userId) {
       state: by ? 'APPROVED'
         : chain.status === 'RETURNED' && Number(chain.level) === lv ? 'RETURNED'
           : pending && Number(chain.level) === lv ? 'WAITING' : 'LATER',
-      by: await signer(by), at,
+      by: s?.name || null, at,
     });
   }
 
@@ -322,7 +341,7 @@ async function stepBack(conn, { docType, docId, userId, note }) {
   const chain = await chainOf(docType, docId);
   if (!chain || chain.status !== 'PENDING') throw conflict('This document is not waiting for approval');
   if (!(await canSign(chain, userId))) throw conflict('This is not yours to send back at this level');
-  if (Number(chain.level) < 2) return decide(conn, { docType, docId, action: 'RETURNED', userId, note });
+  if (Number(chain.level) < 2 || await gmMissing(docType, chain.site_id, conn)) return decide(conn, { docType, docId, action: 'RETURNED', userId, note });
   await run(
     `UPDATE approval_chains SET level = 1, level1_by = NULL, level1_at = NULL, waiting_since = NOW() WHERE id = ?`,
     [chain.id], conn);
@@ -332,8 +351,35 @@ async function stepBack(conn, { docType, docId, userId, note }) {
   return { done: false, returned: false, back: true, level: 2, levels: Number(chain.levels) };
 }
 
+/**
+ * A project lost its project manager or its GM: whatever was waiting on
+ * them moves to the next one who signs — approval chains, expense claims
+ * (Accounts comes after the GM) and the items of a stock audit.
+ */
+async function skipMissing(conn, siteId) {
+  const site = await one(`SELECT site_type, pm_user_id, gm_user_id FROM sites WHERE id = ?`, [siteId], conn);
+  if (site?.site_type !== 'SITE') return;
+  const waiting = await many(
+    `SELECT * FROM approval_chains WHERE site_id = ? AND status = 'PENDING' AND level = 1 AND levels = 2`, [siteId], conn);
+  for (const c of waiting) {
+    if (TYPES[c.doc_type].firstLevel !== 'GM') continue;
+    const pmFirst = Number(c.pm_first) && site.pm_user_id ? 1 : 0;
+    const levels = !pmFirst && !site.gm_user_id ? 1 : 2;
+    if (pmFirst === Number(c.pm_first) && levels === 2) continue;
+    await run(`UPDATE approval_chains SET pm_first = ?, levels = ?, waiting_since = NOW() WHERE id = ?`, [pmFirst, levels, c.id], conn);
+  }
+  const lines = (from, to) => run(
+    `UPDATE site_recon_lines l JOIN site_recons r ON r.id = l.recon_id SET l.stage = ?
+      WHERE r.site_id = ? AND r.status = 'OPEN' AND l.stage = ?`, [to, siteId, from], conn);
+  if (!site.pm_user_id) await lines('PM', 'GM');
+  if (!site.gm_user_id) {
+    await lines('GM', 'MGMT');
+    await run(`UPDATE site_expenses SET level = 2 WHERE site_id = ? AND status = 'SUBMITTED' AND level = 1`, [siteId], conn);
+  }
+}
+
 /** Has this document cleared both levels? */
 const isApproved = async (docType, docId) =>
   (await chainOf(docType, docId))?.status === 'APPROVED';
 
-module.exports = { TYPES, LEVELS, open, decide, stepBack, chainOf, canSign, approvers, trail, isApproved };
+module.exports = { TYPES, LEVELS, open, decide, stepBack, chainOf, canSign, approvers, trail, isApproved, skipMissing, managementOnly };

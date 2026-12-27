@@ -577,7 +577,7 @@ router.get('/',
       // routes it: the project manager or the GM first, then Management
       waiting_on: r.status !== 'SUBMITTED' ? null
         : Number(r.approval_level) === 1 && Number(r.pm_first) && r.pm_name ? 'PM'
-          : Number(r.approval_level) === 1 && r.gm_name ? 'GM'
+          : Number(r.approval_level) === 1 && Number(r.approval_levels) > 1 && r.gm_name ? 'GM'
             : 'MANAGEMENT',
     });
     res.json({
