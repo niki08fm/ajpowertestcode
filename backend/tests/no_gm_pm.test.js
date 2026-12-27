@@ -166,6 +166,20 @@ describe('a project with no GM or no project manager', () => {
     assert.equal((await post(U.mgmt, `/boq/amendments/${am.body.amendmentId}/decide`, { action: 'APPROVED' })).body.done, true);
   });
 
+  test('an order for the project delivered to the store, sent back and sent again, still needs Management once', async (t) => {
+    if (!live) return t.skip('no database');
+    const chain = require('../src/lib/approvals'); const { tx } = require('../src/config/db');
+    const st = await post(U.plan, '/sites/stores', { name: 'Store for no GM', branchId: 1, keeperUserId: U.site });
+    const doc = { docType: 'PO', docId: 990001, docNo: 'PO/TEST', branchId: 1, userId: U.plan };
+    const levels = async () => { const c = await chain.trail('PO', 990001); return [c.levels, c.waitingOn]; };
+    await tx((conn) => chain.open(conn, { ...doc, siteId: S.none }));
+    assert.deepEqual(await levels(), [1, 'MANAGEMENT']);
+    await tx((conn) => chain.decide(conn, { docType: 'PO', docId: 990001, action: 'RETURNED', userId: U.mgmt, note: 'too dear' }));
+    await tx((conn) => chain.open(conn, { ...doc, siteId: st.body.id }));
+    assert.deepEqual(await levels(), [1, 'MANAGEMENT']);
+    await pool.query(`DELETE FROM approval_chains WHERE doc_type = 'PO' AND doc_id = 990001`);
+  });
+
   test('a GM cannot take themselves off; only Planning changes the GM', async (t) => {
     if (!live) return t.skip('no database');
     const r = await as(U.gm)(`/sites/${S.gmOnly}`, { method: 'PATCH', body: { gmUserId: null } });

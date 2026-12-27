@@ -256,15 +256,12 @@ router.post('/', validate(createBody), wrap(async (req, res) => {
   const dest = await checkDestination(indents, b.deliverToId);
 
   // A rate comparison is the evidence for the rate on this order, and
-  // evidence nobody signed is not evidence. If the buyer cites one, it
-  // has to have cleared both levels first.
+  // it has to have a supplier chosen on it.
   if (b.comparisonId) {
     const cmp = await one(`SELECT doc_no, status FROM comparisons WHERE id = ?`, [b.comparisonId]);
     if (!cmp) throw badRequest('That rate comparison does not exist');
     if (cmp.status !== 'APPROVED') {
-      throw conflict(cmp.status === 'DECIDED'
-        ? `${cmp.doc_no} is still waiting for approval — an order cannot be raised from it yet`
-        : `${cmp.doc_no} has not been decided`);
+      throw conflict(`${cmp.doc_no} has no supplier chosen yet`);
     }
   }
 
@@ -389,6 +386,43 @@ router.post('/:id/decide',
   })
 );
 
+/**
+ * New rates on an order that is the buyer's again (sent back, or a
+ * draft): the rate or GST of its lines and nothing else, so what each
+ * line is bought for stays as it is. Another supplier is another order:
+ * cancel this one, and its items are Procurement's to buy again.
+ */
+router.put('/:id/rates',
+  validate(z.object({ lines: z.array(z.object({
+    poLineId: z.coerce.number().int().positive(),
+    rate: z.coerce.number().positive('Every line needs a rate'),
+    gstRate: z.coerce.number().min(0).max(28).optional(),
+  })).min(1).max(300) })),
+  wrap(async (req, res) => {
+    const po = await one(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
+    if (!po) throw notFound('No such purchase order');
+    if (!EDITABLE.includes(po.status)) throw conflict(`This order is ${po.status.toLowerCase()} and its rates cannot be changed`);
+    const n = await tx(async (conn) => {
+      const have = await many(`SELECT l.id, l.rate, l.gst_rate, it.name FROM purchase_order_lines l JOIN items it ON it.id = l.item_id WHERE l.po_id = ?`, [po.id], conn);
+      const said = [];
+      for (const l of req.body.lines) {
+        const was = have.find((x) => Number(x.id) === l.poLineId);
+        if (!was) throw badRequest('That line is not on this order');
+        const rate = Math.round(l.rate * 100) / 100; const gst = l.gstRate ?? Number(was.gst_rate);
+        if (Math.abs(rate - Number(was.rate)) < 0.005 && gst === Number(was.gst_rate)) continue;
+        await run(`UPDATE purchase_order_lines SET rate = ?, gst_rate = ? WHERE id = ?`, [rate, gst, was.id], conn);
+        said.push(`${was.name} ₹${Number(was.rate)} → ₹${rate}${gst !== Number(was.gst_rate) ? `, GST ${Number(was.gst_rate)}% → ${gst}%` : ''}`);
+      }
+      if (said.length) {
+        await run(`INSERT INTO po_events (po_id, action, user_id, note) VALUES (?, 'EDITED', ?, ?)`, [po.id, req.user?.id || null, said.join(' · ').slice(0, 400)], conn);
+        await log(conn, { entity: 'PO', entityId: po.id, docNo: po.doc_no, action: 'Rates changed', detail: said.join(' · '), user: req.user });
+      }
+      return said.length;
+    });
+    res.json({ ok: true, changed: n });
+  })
+);
+
 /** Edit while it is the buyer's: a draft, or one sent back. */
 router.put('/:id', validate(editBody), wrap(async (req, res) => {
   const po = await one(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
@@ -445,6 +479,11 @@ router.post('/:id/cancel',
         [po.id, req.user?.id || null, req.body.note], conn);
       await log(conn, { entity: 'PO', entityId: po.id, docNo: po.doc_no,
         action: 'Cancelled', detail: req.body.note, user: req.user });
+      // the request it was placed from is over with its last order: what it was for is to be decided again
+      if (po.comparison_id) {
+        await run(`UPDATE comparisons c SET c.status = 'CANCELLED' WHERE c.id = ? AND c.plan_json IS NOT NULL
+                     AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.comparison_id = c.id AND p.status <> 'CANCELLED')`, [po.comparison_id], conn);
+      }
     });
     res.json({ ok: true, status: 'CANCELLED' });
   })

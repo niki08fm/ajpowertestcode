@@ -31,7 +31,7 @@ backend/src/
 │   └── setup.js        ← Boot-time migration + seed runner (idempotent, --fresh flag)
 ├── lib/
 │   ├── access.js       ← Role write rules + site scope enforcement + filterBody
-│   ├── approvals.js    ← Two-level approval chain engine (BOQ/PRN/PO/BILL/COMPARISON)
+│   ├── approvals.js    ← Two-level approval chain engine (PRN/PO/BILL/AMENDMENT)
 │   ├── audit.js        ← Append-only audit_log writer
 │   ├── docNo.js        ← Document number generator (FY-aware, row-locked)
 │   ├── errors.js       ← HTTP error helpers: conflict, notFound, badRequest, forbidden, unauthorized
@@ -144,7 +144,7 @@ Three things enforced on every request:
 
 ## Two-Level Approval Chain (`lib/approvals.js`)
 
-Five document types pass through it: `PRN`, `PO`, `BILL`, `COMPARISON`, `AMENDMENT`. A BOQ needs no approval; its old chains are only read. Two more types (`EXPENSE`, `TRANSFER`) use single-signature routing through their own modules — they do NOT go through `lib/approvals.js`.
+Four document types pass through it: `PRN`, `PO`, `BILL`, `AMENDMENT`. A BOQ and a rate comparison need no approval; their old chains are only read. Two more types (`EXPENSE`, `TRANSFER`) use single-signature routing through their own modules — they do NOT go through `lib/approvals.js`.
 
 ```js
 const { open, decide, trail, isApproved, canSign } = require('../lib/approvals');
@@ -166,7 +166,6 @@ const t = await trail('PRN', indentId, req.user.id);
 - Site has a PM and raiser is NOT the PM → 1 level (PM only).
 - Otherwise → 2 levels (GM → Management).
 
-**COMPARISON routing**: no site behind it → both levels go to Management (any two different Management users).
 
 The module that owns the document calls `open()` on submit and `decide()` on approve/return, then checks `result.done` and sets its own status. The chain never writes document status.
 
@@ -175,7 +174,6 @@ The module that owns the document calls `open()` on submit and `decide()` on app
 const ENDPOINT = {
   PRN: (id) => `/indents/${id}/decide`,
   BOQ: (id) => `/boq/${id}/decide`,
-  COMPARISON: (id) => `/comparisons/${id}/decide-approval`,
   PO: (id) => `/purchase-orders/${id}/decide`,
   BILL: (id) => `/bills/${id}/decide`,
   EXPENSE: (id) => `/expenses/${id}/decide`,

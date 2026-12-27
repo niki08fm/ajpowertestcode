@@ -73,7 +73,7 @@ export const GLOSSARY = [
   },
   {
     term: 'Approve',
-    means: 'A manager\'s decision on a document. PRNs, rate comparisons, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management, one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs (a site whose GM is a Management login). An expense claim has three: the GM, Accounts, then Management. A PRN\'s first signature is the project manager\'s, or the GM\'s when the project manager raised it. A BOQ needs no approval: Planning locks it.',
+    means: 'A manager\'s decision on a document. PRNs, purchase orders and bills are approved twice: level 1 by the site\'s GM, level 2 by Management, one after the other: Management sees it only once the GM has signed. One person signs both levels at once only when both are theirs (a site whose GM is a Management login). An expense claim has three: the GM, Accounts, then Management. A PRN\'s first signature is the project manager\'s, or the GM\'s when the project manager raised it. A BOQ and a rate comparison need no approval.',
   },
   {
     term: 'Send back',

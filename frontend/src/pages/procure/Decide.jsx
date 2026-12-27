@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PageHead, useApp } from '../../App';
 import { api } from '../../api';
+import DataTable from '../../components/DataTable';
 import { useApi, Loading, ErrorNote, useToast, Modal } from '../../components/ui';
 import { Btn, Card, Chips, Empty, Field, Area, Sel, KV, Avatar, useFold, FoldHead, Tag } from '../../components/proto';
 import { D, num, inr, todayIso } from '../../lib/fmt';
@@ -28,7 +29,7 @@ export default function Decide() {
   const head = <PageHead title="PRNs" sub="Decide each approved PRN line — the store sends it, or you buy it — and follow every decided PRN until it is at site. Store indents are here too." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the PRNs" /></div></>;
-  const { todo, sr, prog } = r.data;
+  const { todo, sr, prog, appr = [] } = r.data;
   const words = wordsOf(find);
   const hay = (p, ls) => `${p.docNo} ${p.site} ${p.by || ''} ${ls.map((l) => `${l.code} ${l.name}`).join(' ')}`;
   const srOpen = sr.filter((x) => x.lines.some((l) => l.left > 0.0005)).length;
@@ -111,6 +112,7 @@ export default function Decide() {
     );
   };
   const shown = tab === 'todo' ? todo.filter((x) => match(words, hay(x.prn, x.lines)))
+    : tab === 'appr' ? appr.filter((x) => match(words, `${x.docNo} ${x.site} ${x.by || ''}`))
     : tab === 'sr' ? sr.filter((x) => match(words, `${x.docNo} ${x.forWhom} ${x.lines.map((l) => `${l.code} ${l.name}`).join(' ')}`))
       : prog.filter((x) => match(words, hay(x.prn, x.fill.lines)));
   const keys = shown.map((x) => (x.prn ? x.prn.docNo : x.docNo));
@@ -118,17 +120,25 @@ export default function Decide() {
     <>
       {head}
       <div className="page-body">
-        <div className="st-tools"><SearchBox value={find} set={setFind} ph="Find a PRN, site or item" />{fold.btn(keys)}<span className="sp" style={{ flex: 1 }} />
+        <div className="st-tools"><SearchBox value={find} set={setFind} ph="Find a PRN, site or item" />{tab === 'appr' ? null : fold.btn(keys)}<span className="sp" style={{ flex: 1 }} />
           {todo.length > 1 && tab === 'todo' ? <Btn disabled={busy} onClick={() => act(() => api.post('/procure/prns/suggested', branchId ? { branchId } : {}))}>Use every suggestion</Btn> : null}
           <Btn icon="cart" onClick={() => nav('/procure/cart')}>Cart</Btn></div>
-        <Chips items={[chip('todo', 'To decide', todo.length), chip('sr', 'Store indents', srOpen || sr.length), chip('prog', 'Decided · on the way', prog.length)]} />
+        <Chips items={[chip('todo', 'To decide', todo.length), chip('appr', 'Under approval', appr.length), chip('sr', 'Store indents', srOpen || sr.length), chip('prog', 'Decided · on the way', prog.length)]} />
         {tab === 'todo' ? <Tip n="✓" title="For each line: the store sends it, or you buy it.">The suggestion takes free stock first, for the PRN needed soonest. Use it as it is, or decide line by line.</Tip> : null}
         {tab === 'prog' ? <Tip n="%" title="Everything decided, until it reaches the site.">Green is what the store sent from its own stock, blue is what was bought. Dark is at site; light is still on its way. A PRN leaves this list once all of it is at site.</Tip> : null}
+        {tab === 'appr' && shown.length ? (
+          <Card flush>
+            <DataTable tools={false} minw={720} cols={[{ k: 'id', label: 'PRN', kind: 'code', sub: 'by' }, { k: 'site', label: 'Site', sub: 'items' }, { k: 'need', label: 'Needed by' },
+              { k: 'ok', label: 'Approved by', sub: 'on' }, { k: 'w', label: 'Waiting for' }, { k: 'd', label: 'Waiting', al: 'r' }]}
+              rows={shown.map((x) => ({ id: x.docNo, by: x.by || '', site: x.site, items: `${plural(x.items, 'item')}${x.consumable ? ' · consumables' : ''}`, need: D(x.need) || '—', _s_need: x.need || '9',
+                ok: x.signedBy || '—', on: x.signedOn ? D(x.signedOn) : '', w: x.with, d: x.days ? plural(x.days, 'day') : 'today', _s_d: x.days, dTone: x.days >= 2 ? 'bad' : '', _key: x.id, onClick: () => nav(`/indents/${x.id}`) }))} />
+          </Card>
+        ) : null}
         <div className="fp-list">
-          {tab === 'todo' ? shown.map(todoCard) : tab === 'sr' ? shown.map(srCard) : shown.map(progCard)}
+          {tab === 'appr' ? null : tab === 'todo' ? shown.map(todoCard) : tab === 'sr' ? shown.map(srCard) : shown.map(progCard)}
           {!shown.length ? (
-            <Card><Empty title={words.length ? `Nothing matches “${find}”` : tab === 'todo' ? 'Every approved PRN is decided' : tab === 'sr' ? 'No store indents' : 'Nothing on the way'}>
-              {tab === 'todo' ? 'New PRNs show here once their approval is done.' : tab === 'sr' ? 'When the store asks for stock it shows here.' : 'Decided PRNs show here until all of it is at site.'}</Empty></Card>
+            <Card><Empty title={words.length ? `Nothing matches “${find}”` : tab === 'todo' ? 'Every approved PRN is decided' : tab === 'appr' ? 'No PRN is waiting for Management' : tab === 'sr' ? 'No store indents' : 'Nothing on the way'}>
+              {tab === 'todo' ? 'New PRNs show here once their approval is done.' : tab === 'appr' ? 'A PRN shows here once the project manager or the GM has approved it.' : tab === 'sr' ? 'When the store asks for stock it shows here.' : 'Decided PRNs show here until all of it is at site.'}</Empty></Card>
           ) : null}
         </div>
       </div>

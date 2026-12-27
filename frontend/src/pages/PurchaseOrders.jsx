@@ -30,18 +30,18 @@ function poNext(data) {
   switch (data.status) {
     case 'DRAFT':
       return { tone: 'neutral', icon: 'draft', now: 'Draft — not sent for approval',
-        then: 'Nothing is held for these PRNs until it is sent. It needs two approvals before it can go to the supplier.' };
+        then: 'Nothing is held for these PRNs until it is sent. It is approved before it can go to the supplier.' };
     case 'SUBMITTED':
       return { tone: 'info', icon: 'clock',
         now: `With ${w?.who || 'the approvers'} for approval${w ? ` · level ${w.level} of ${w.levels}` : ''}`,
         then: w?.level === 2
           ? 'Level 1 is approved. Once Management approves, the order can go to the supplier.'
-          : 'It holds the quantity so the same PRN cannot be ordered twice, but nothing goes to the supplier and nothing can be received until both approvals are done.' };
+          : 'It holds the quantity so the same PRN cannot be ordered twice, but nothing goes to the supplier and nothing can be received until it is approved.' };
     case 'RETURNED':
       return { tone: 'attention', icon: 'alert',
         now: `Sent back${back?.user_name ? ` by ${back.user_name}` : ''}${back?.created_at ? ` on ${dmy(back.created_at)}` : ''}`,
         quote: back?.note || undefined,
-        then: 'Change it and send it for approval again, or cancel it. Approval starts again at level 1.' };
+        then: 'Correct the rates and send it for approval again. To buy from another supplier, cancel it and order again.' };
     case 'APPROVED':
       return Number(data.pending_qty) > 0
         ? { tone: Number(data.overdue) === 1 ? 'stopped' : Number(data.received_qty) > 0 ? 'attention' : 'neutral', icon: 'truck',
@@ -71,6 +71,7 @@ export function PurchaseOrderDetail() {
   const [note, setNote] = useState('');
   const [receiving, setReceiving] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [rates, setRates] = useState({});       // po line id -> { rate, gst } while the order is Procurement's to fix
   const docs = useStatusDocs(toast);
   const role = useApp().access?.role;
   const seesMoney = ['Management', 'General Manager', 'Procurement'].includes(role);
@@ -94,8 +95,18 @@ export function PurchaseOrderDetail() {
     setBusy(false);
   };
 
+  const fixing = data.canEdit && canWrite('/purchase-orders');
+  const rateOf = (l) => rates[l.po_line_id]?.rate ?? String(Number(l.rate));
+  const gstOf = (l) => rates[l.po_line_id]?.gst ?? String(Number(l.gst_rate));
+  const setLine = (l, o) => setRates((r) => ({ ...r, [l.po_line_id]: { rate: rateOf(l), gst: gstOf(l), ...o } }));
+  const amount = (l) => Number(l.ordered_qty) * (Number(rateOf(l)) || 0) * (1 + (Number(gstOf(l)) || 0) / 100);
+  const noRate = fixing && data.lines.some((l) => !(Number(rateOf(l)) > 0));
   const submit = async () => {
     try {
+      if (Object.keys(rates).length) {
+        await api.put(`/purchase-orders/${id}/rates`, { lines: data.lines.map((l) => ({ poLineId: l.po_line_id, rate: Number(rateOf(l)), gstRate: Number(gstOf(l)) })) });
+        setRates({});
+      }
       await api.post(`/purchase-orders/${id}/submit`);
       toast(`${data.doc_no} sent for approval`, 'ok');
       reload();
@@ -122,7 +133,7 @@ export function PurchaseOrderDetail() {
               <button className="btn bad" onClick={() => setSign('CANCELLED')}>Cancel order</button>
             )}
             {data.canEdit && canWrite('/purchase-orders') && (
-              <button className="btn pri" onClick={submit}><Icon name="send" />Send for approval</button>
+              <button className="btn pri" disabled={noRate} onClick={submit}><Icon name="send" />Send for approval</button>
             )}
             {mayDecide && (
               <>
@@ -167,7 +178,10 @@ export function PurchaseOrderDetail() {
                     <td className="rt mono">{qty(l.ordered_qty)}</td>
                     <td className="rt mono">{Number(l.received_qty) ? qty(l.received_qty) : '—'}</td>
                     <td className="rt mono"><b>{Number(l.pending_qty) ? qty(l.pending_qty) : '—'}</b></td>
-                    {noMoney ? null : <><td className="rt mono">{money(l.rate)}<small>{l.gst_rate}% GST</small></td>
+                    {noMoney ? null : fixing ? <><td className="rt"><span className="gap" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                      <input className="inp" style={{ width: 96, textAlign: 'right' }} inputMode="decimal" aria-label={`Rate of ${l.item_name}`} value={rateOf(l)} onChange={(e) => setLine(l, { rate: e.target.value.replace(/[^\d.]/g, '') })} />
+                      <select className="inp" style={{ width: 78 }} aria-label={`GST on ${l.item_name}`} value={gstOf(l)} onChange={(e) => setLine(l, { gst: e.target.value })}>{[...new Set(['0', '5', '12', '18', '28', String(Number(l.gst_rate))])].map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select></span></td>
+                    <td className="rt mono">{money(amount(l))}</td></> : <><td className="rt mono">{money(l.rate)}<small>{l.gst_rate}% GST</small></td>
                     <td className="rt mono">{money(l.total)}</td></>}
                   </tr>
                 ))}
@@ -175,7 +189,7 @@ export function PurchaseOrderDetail() {
               {noMoney ? null : (<tfoot>
                 <tr>
                   <th colSpan={7} className="rt">Order value incl. GST</th>
-                  <th className="rt mono">{money(data.po_value)}</th>
+                  <th className="rt mono">{money(fixing ? data.lines.reduce((a, l) => a + amount(l), 0) : data.po_value)}</th>
                 </tr>
               </tfoot>)}
             </table>
@@ -206,12 +220,12 @@ export function PurchaseOrderDetail() {
           </>}>
           <p className="consequence">
             {sign === 'APPROVED'
-              ? (level === 1
+              ? (level === 1 && data.approval?.levels !== 1
                 ? 'This is level 1 of 2. It then goes to Management for level 2; the supplier gets it after both.'
                 : 'This is the final approval. The order can go to the supplier, and the store can receive against it.')
               : sign === 'RETURNED'
                 ? 'It goes back to Procurement with your reason. They change it and send it again; approval starts again at level 1.'
-                : 'The order is cancelled. Nothing can be received against it, and its PRNs go back on To buy.'}
+                : 'The order is cancelled. Nothing can be received against it, and its items are to be decided again under PRNs.'}
           </p>
           {sign === 'APPROVED' && (
             <Banner kind="info">

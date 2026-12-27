@@ -24,8 +24,6 @@ const ENDPOINT = {
   BOQ: (id) => `/boq/${id}/decide`,
   AMENDMENT: (id) => `/boq/amendments/${id}/decide`,
   PRN: (id) => `/indents/${id}/decide`,
-  // the comparison's own /decide picks the winner; this approves that choice
-  COMPARISON: (id) => `/comparisons/${id}/decide-approval`,
   PO: (id) => `/purchase-orders/${id}/decide`,
   BILL: (id) => `/bills/${id}/decide`,
   EXPENSE: (id) => `/expenses/${id}/decide`,

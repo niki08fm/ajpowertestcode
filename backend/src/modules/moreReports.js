@@ -774,7 +774,7 @@ const MORE_REPORTS = [
            FROM comparisons c JOIN v_comparison_status cs ON cs.comparison_id = c.id
            LEFT JOIN approval_chains ac ON ac.doc_type = 'COMPARISON' AND ac.doc_id = c.id
           WHERE c.status <> 'CANCELLED' ${f.branchId ? 'AND c.branch_id = ?' : ''} ORDER BY c.id DESC`, f.branchId ? [f.branchId] : []);
-      const st = (c) => (c.status === 'APPROVED' ? ['Approved', 'done'] : c.chain === 'RETURNED' ? ['Sent back', 'stopped'] : c.chain === 'PENDING' ? ['With Management', 'info']
+      const st = (c) => (c.status === 'APPROVED' ? ['Supplier chosen', 'done'] : c.chain === 'RETURNED' ? ['Sent back', 'stopped'] : c.chain === 'PENDING' ? ['With Management', 'info']
         : c.status === 'DECIDED' ? ['Decided', 'info'] : ['Being filled in', 'neutral']);
       return {
         cols: [col('id', 'Comparison', { kind: 'code' }), col('items', 'Items'), col('chosen', 'Chosen'), col('landed', 'Landed', { al: 'r', money: 'purchase' }),

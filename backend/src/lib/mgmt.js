@@ -188,9 +188,9 @@ async function tracker(user, { branchId, siteId } = {}) {
   for (const x of cmps) {
     const c = chainOf.get(`COMPARISON:${x.id}`);
     const base = { type: 'CMP', id: x.doc_no, key: `CMP${x.id}`, where: 'Buying', value: x.v, since: x.created_at, go: `/comparisons/${x.id}` };
-    if (x.po_no) { push({ ...base, open: false, closed: x.decided_at || x.created_at, stage: `Approved · ${x.po_no} placed`, tone: 'done' }); continue; }
+    if (x.po_no) { push({ ...base, open: false, closed: x.decided_at || x.created_at, stage: `${x.po_no} placed`, tone: 'done' }); continue; }
     const back = x.status === 'DRAFT' && x.plan_json;
-    push({ ...base, open: true, stage: x.status === 'DECIDED' ? 'Waiting for approval' : back ? 'Sent back to Procurement' : x.status === 'APPROVED' ? 'Approved · order to be placed' : 'Draft',
+    push({ ...base, open: true, stage: x.status === 'DECIDED' ? 'Waiting for approval' : back ? 'Sent back to Procurement' : x.status === 'APPROVED' ? 'Order to be placed' : 'Draft',
       tone: back ? 'stopped' : 'info', who: x.status === 'DECIDED' ? waitingOn(c, null, mgmt) : 'Procurement', since: c && x.status === 'DECIDED' ? c.waiting_since : x.created_at });
   }
   for (const x of pos) {

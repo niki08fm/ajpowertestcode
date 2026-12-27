@@ -35,14 +35,14 @@ const landedOf = (items, quotes, t) => {
 
 /**
  * Checkout (design/prototype: SCR.Checkout). Compare quotes, choose
- * where it goes, then review and send for approval.
+ * where it goes, then review and send the order for approval.
  */
 export default function Checkout() {
   const [params] = useSearchParams();
   const keys = params.get('keys') || ''; const cmp = params.get('cmp') || '';
   const r = useApi(`/procure/checkout?${cmp ? `cmp=${cmp}` : `keys=${encodeURIComponent(keys)}`}`, [keys, cmp]);
   const title = r.data?.old ? (r.data.old.status === 'RETURNED' ? `Fix and resend ${r.data.old.docNo}` : `Place the order from ${r.data.old.docNo}`) : 'Place an order';
-  const head = <PageHead back={{ to: '/procure/cart', label: 'Cart' }} title={title} sub="Compare quotes, choose where it goes, then review and send for approval." />;
+  const head = <PageHead back={{ to: '/procure/cart', label: 'Cart' }} title={title} sub="Compare quotes, choose where it goes, then review and send the order for approval." />;
   if (r.error) return <>{head}<div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
   if (!r.data) return <>{head}<div className="page-body"><Loading what="the order" /></div></>;
   return <>{head}<CheckoutBody key={keys + cmp} data={r.data} /></>;
@@ -78,9 +78,8 @@ function CheckoutBody({ data }) {
     return (
       <div className="page-body"><div className="pack-done">
         <div className="pd-ic"><Icon name="check" size={34} /></div>
-        <h2>{done.po ? `${done.id} ${done.id.includes(' and ') ? 'are' : 'is'} placed` : `${done.id} is sent for approval`}</h2>
-        <p className="muted">{done.po ? `${done.id.includes(' and ') ? 'They are' : 'It is'} sent to be signed: the GM of the project it serves, if it has one, then Management. Once signed, ${name(f.chosen)} can deliver.`
-          : `Management checks the rates first: two levels, which one Management person may sign together. When both have signed, the order to ${name(f.chosen)} is placed on its own and goes to the GM of the project it serves, if it has one, then Management.`}</p>
+        <h2>{`${done.id} ${done.id.includes(' and ') ? 'are' : 'is'} sent for approval`}</h2>
+        <p className="muted">{`Once it is approved, ${name(f.chosen)} can deliver.`}</p>
         <div className="gap" style={{ justifyContent: 'center' }}><Btn kind="pri" onClick={() => nav('/procure/orders')}>Track it in Orders</Btn><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn></div></div></div>
     );
   }
@@ -189,7 +188,7 @@ function CheckoutBody({ data }) {
               <td key={s} className={on ? 'on' : ''}><button type="button" className={`ck-pick${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} title={on ? 'Click again to undo the choice' : undefined} onClick={() => setF({ chosen: on ? '' : s })}><span className="box" aria-hidden="true">{on ? '✓' : ''}</span>{on ? 'Chosen' : 'Choose'}</button></td>); })}</tr>
           </tbody></table></div>{f.sups.length ? null : <div className="ck-none">No supplier in the comparison. Add one above — type its name.</div>}</div>
         {chosenFull && best && best !== Number(f.chosen) ? (
-          <Field label={`Why ${name(f.chosen)} and not ${name(best)}, which lands ${M(land(f.chosen).landed - land(best).landed)} cheaper? Management reads this.`}><Area value={f.reason} onChange={(v) => setF({ reason: v })} /></Field>
+          <Field label={`Why ${name(f.chosen)} and not ${name(best)}, which lands ${M(land(f.chosen).landed - land(best).landed)} cheaper? Whoever approves the order reads this.`}><Area value={f.reason} onChange={(v) => setF({ reason: v })} /></Field>
         ) : null}
         <small className="muted">Ordering more than the cart holds? The extra comes to the central store as stock. Ordering less leaves the rest in the cart.</small>
         <div className="pk-bar"><Btn onClick={() => nav('/procure/cart')}>Back to the cart</Btn><span className="sp" /><span className={cmpBlock ? 'warn-t' : 'good-t'}>{cmpBlock || `${name(f.chosen)} chosen`}</span>{chosenOk ? <Btn kind="sm" onClick={() => setF({ chosen: '', reason: '' })}>Clear choice</Btn> : null}<Btn kind="pri" disabled={!!cmpBlock} onClick={() => go('del')}>Next: delivery</Btn></div>
@@ -270,7 +269,7 @@ function CheckoutBody({ data }) {
       try {
         if (legacy) {
           const out = await api.post(`/procure/orders/${old.id}/place`, { direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList });
-          toast(out.message, 'ok'); setDone({ id: out.placed.map((p) => p.docNo).join(' and '), po: true });
+          toast(out.message, 'ok'); setDone({ id: out.placed.map((p) => p.docNo).join(' and ') });
         } else {
           const out = await api.post('/procure/orders', {
             cmpId: old ? old.id : undefined,
@@ -279,13 +278,13 @@ function CheckoutBody({ data }) {
               rates: Object.fromEntries(items.filter((it) => N(f.quotes[s][it.key]) > 0).map((it) => [it.key, N(f.quotes[s][it.key])])) })),
             chosen: Number(f.chosen), reason: f.reason, direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList,
           });
-          toast(out.message, 'ok'); setDone({ id: out.docNo });
+          toast(out.message, 'ok'); setDone({ id: out.placed.map((p) => p.docNo).join(' and ') });
         }
       } catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
     };
     return (
       <>
-        <Tip n={legacy ? 3 : 4} title={legacy ? 'Check the order and place it' : 'Check the order and send it for approval'}>{legacy ? `The rates are already approved. The order goes to ${poWho}.` : `Management signs the rates; the order then places itself and goes to ${poWho}.`}</Tip>
+        <Tip n={legacy ? 3 : 4} title={legacy ? 'Check the order and place it' : 'Check the order and send it for approval'}>{`The order goes to ${poWho}.`}</Tip>
         <div className="ck-rev">
           <div className="ck-main">
             <Card title={sup.name || '—'} sub={`${sup.city || ''}${sup.gstin ? ` · GSTIN ${sup.gstin}` : ''}`}>
@@ -313,7 +312,7 @@ function CheckoutBody({ data }) {
             <div className="ck-row"><span>Supplier</span><b>{sup.name}</b></div>
             <div className="ck-row"><span>Deliveries</span><b>{places.length}</b></div>
             <Btn kind="pri" icon="send" disabled={busy || !!tcBad} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn>
-            <ol className="ck-next">{legacy ? null : <li><b>Management checks the rates</b><small>both levels, by one or two people</small></li>}<li><b>The order is placed</b><small>{`and goes to ${poWho}`}</small></li><li><b>{`${sup.name} delivers`}</b><small>the store and the sites receive it</small></li></ol>
+            <ol className="ck-next"><li><b>The order is approved</b><small>{`by ${poWho}`}</small></li><li><b>{`${sup.name} delivers`}</b><small>the store and the sites receive it</small></li></ol>
           </aside>
         </div>
         <div className="pk-bar"><Btn onClick={() => go('tc')}>Back</Btn><span className="sp" /><Btn kind="pri" icon="send" disabled={busy || !!tcBad} onClick={send}>{legacy ? 'Place the order' : 'Send for approval'}</Btn></div>

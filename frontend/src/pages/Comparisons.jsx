@@ -7,7 +7,6 @@ import {
   DocHead, NextStep,
 } from '../components/ui';
 import { Icon } from '../components/icons';
-import { withWhom } from '../vocab';
 
 /**
  * Rate comparison.
@@ -17,16 +16,12 @@ import { withWhom } from '../vocab';
  * cheapest to buy from. This sheet reports both, and says so plainly
  * when they differ — which is the only reason it exists.
  *
- * Choosing a supplier is not the end: the choice is approved twice
- * (Management, both levels) before an order can be raised from it.
- * Trial 1 offered "Raise the order" the moment a supplier was chosen,
- * which the server then refused, and hid it once the sheet was
- * approved. Here the button appears exactly when it will work.
+ * Choosing a supplier needs no approval: the purchase order raised
+ * from it is what the GM and Management sign, with these quotes on it.
  */
 const STATUS = {
   DRAFT: { tone: 'neutral', icon: 'draft', label: 'Comparing', hint: 'Quotes are being entered. No supplier chosen yet.' },
-  DECIDED: { tone: 'info', icon: 'clock', label: 'Supplier chosen · awaiting approval', hint: 'An order can be raised once both approvals are done.' },
-  APPROVED: { tone: 'done', icon: 'check', label: 'Approved', hint: 'An order can be raised from it.' },
+  APPROVED: { tone: 'done', icon: 'check', label: 'Supplier chosen', hint: 'An order can be raised from it.' },
 };
 const cmpStatus = (s) => STATUS[s] || { tone: 'neutral', label: s };
 
@@ -201,7 +196,6 @@ export function ComparisonDetail() {
 
   const free = (suppliers || []).filter((s) =>
     !data.suppliers.some((x) => x.supplier_id === s.id));
-  const w = withWhom(data.approval);
   const edit = data.canEdit && canWrite('/comparisons');
   const needsWhy = deciding && bestLanded && deciding.comparison_supplier_id !== bestLanded.comparison_supplier_id;
   const isBest = (t) => bestLanded && t.comparison_supplier_id === bestLanded.comparison_supplier_id;
@@ -226,15 +220,9 @@ export function ComparisonDetail() {
         } />
 
       <div className="page-body">
-        {data.status === 'DECIDED' && (
-          <NextStep tone="info" icon="clock"
-            now={`${data.chosen_supplier_name} selected — with ${w?.who || 'Management'} for approval${w ? ` · level ${w.level} of ${w.levels}` : ''}`}
-            quote={data.decided_note || undefined}
-            then="A purchase order can be raised from this comparison once both approvals are done." />
-        )}
         {data.status === 'APPROVED' && (
           <NextStep tone="done" icon="check"
-            now={`Approved — ${data.chosen_supplier_name}${data.decided_at ? `, selected on ${dmy(data.decided_at)}` : ''}`}
+            now={`${data.chosen_supplier_name} chosen${data.decided_at ? ` on ${dmy(data.decided_at)}` : ''}`}
             quote={data.decided_note || undefined}
             then="Raise the purchase order from it; the rates carry over." />
         )}
@@ -464,7 +452,7 @@ export function ComparisonDetail() {
               placeholder="e.g. lowest landed cost, 45 days credit, delivers in 7 days" />
           </Field>
           <p style={{ color: 'var(--muted)', fontSize: 12.5, margin: 0 }}>
-            It then goes for two approvals; the purchase order can be raised once both are done.
+            The purchase order raised from it goes for approval.
           </p>
         </Modal>
       )}

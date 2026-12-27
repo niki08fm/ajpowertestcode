@@ -33,7 +33,7 @@ const LANES = [
     who: 'Procurement',
     docs: [
       { name: 'Decide and buy', note: 'What the store cannot send goes to the cart', to: '/procure/prns' },
-      { name: 'Rate comparison', note: 'Landed cost · approved twice', to: '/procure/orders' },
+      { name: 'Rate comparison', note: 'Landed cost · no approval, the order is signed', to: '/procure/orders' },
       { name: 'Purchase order (PO)', note: 'Approved twice, then to the supplier', to: '/procure/orders' },
     ],
   },

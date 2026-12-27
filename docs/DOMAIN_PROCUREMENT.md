@@ -37,8 +37,8 @@ Landed Cost  = Basic Amount − (Basic Amount × Discount%) + Freight
 ```
 Selecting a non-lowest supplier requires an explicit justification (stored in audit trail).
 
-### Rate Comparison Approval
-A comparison belongs to a **branch** rather than a single site, so its first approval level is Management directly (not GM). This is the one case where level 1 is Management, not the site GM. See `lib/approvals.js` — `COMPARISON` type has `firstLevel: 'MANAGEMENT'`.
+### Rate comparison: no approval
+A comparison needs no approval (27 Dec 2026). Sending an order (`POST /procure/orders`) keeps the comparison and places the purchase orders at once; the GM and Management sign the order, and its approval sheet shows the quotes and why this supplier. Sent back: `PUT /purchase-orders/:id/rates`, then submit again; another supplier means cancelling it.
 
 ### PO Lifecycle (two-level approval)
 ```
@@ -64,9 +64,8 @@ DRAFT → SUBMITTED → APPROVED
 | GET | `/comparisons/:id` | Comparison detail |
 | PUT | `/comparisons/:id/quotes` | Update supplier quotes |
 | POST | `/comparisons/:id/decide` | Select supplier + justification if needed |
-| POST | `/comparisons/:id/decide-approval` | GM/Management approve comparison |
 | GET | `/purchase-orders?branchId=&status=` | PO list |
-| POST | `/purchase-orders` | Create PO from approved comparison |
+| POST | `/purchase-orders` | Create PO from a decided comparison |
 | GET | `/purchase-orders/:id` | PO detail |
 | POST | `/purchase-orders/:id/decide` | GM / Management approve or return |
 | GET | `/suppliers` | Supplier list |

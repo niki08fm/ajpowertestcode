@@ -174,7 +174,7 @@ describe('procurement', () => {
     assert.equal((await call(U.buyer)('/procure/cart/part', { method: 'PUT', body: { indentId: S.prn, itemId: S.b, qty: 20 } })).status, 200);
   });
 
-  test('an order request goes for approval; once both have signed, the orders place themselves', async (t) => {
+  test('sending the order places it at once: only the purchase order goes for approval', async (t) => {
     if (!live) return t.skip('no database');
     const s1 = (await call(U.buyer)('/suppliers', { method: 'POST', body: { name: 'Deccan Electricals Buy', termsDays: 45 } })).body;
     const s2 = (await call(U.buyer)('/suppliers', { method: 'POST', body: { name: 'Sri Balaji Cables Buy', termsDays: 30 } })).body;
@@ -195,14 +195,16 @@ describe('procurement', () => {
     const r = await call(U.buyer)('/procure/orders', { method: 'POST', body: { ...body, reason: 'Delivers in two days' } });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     S.cmp = r.body.id;
-    const locked = (await call(U.buyer)('/procure/cart')).body;
-    assert.ok(locked.groups.every((g) => g.avail === 0), 'what is in the request is locked in the cart');
-    assert.equal(locked.reqs.length, 1);
-    await sign(`/comparisons/${S.cmp}/decide-approval`);
+    assert.equal(r.body.placed.length, 1);
+    assert.match(r.body.message, /^PO\/.* to Deccan Electricals Buy sent for approval/);
+    const [chains] = await pool.query(`SELECT id FROM approval_chains WHERE doc_type = 'COMPARISON' AND doc_id = ?`, [S.cmp]);
+    assert.equal(chains.length, 0, 'nobody is asked to sign the rates');
+    assert.equal((await call(U.buyer)('/procure/cart')).body.reqs.length, 0);
     const [pos] = await pool.query(`SELECT id, deliver_to_id, status FROM purchase_orders WHERE comparison_id = ?`, [S.cmp]);
     assert.equal(pos.length, 1, 'everything was for one site, sent straight there');
     assert.equal(pos[0].deliver_to_id, S.site.id);
     assert.equal(pos[0].status, 'SUBMITTED');
+    S.po = pos[0].id;
     // the order's paper: the terms written on it, the supplier, the branch, and every location
     const paper = (await call(U.buyer)(`/procure/orders/C${S.cmp}/paper`)).body;
     assert.deepEqual(paper.terms.map((x) => x.title), ['Payment', 'Delivery schedule']);
@@ -222,6 +224,12 @@ describe('procurement', () => {
     // the PRNs it supplies, each with how much of it is on this order
     assert.ok(Array.isArray(d.body.prns) && d.body.prns.length >= 1, 'the order lists its PRNs');
     for (const x of d.body.prns) assert.ok(x.docNo && x.onOrder > 0, 'each PRN has its number and its quantity on this order');
+    assert.deepEqual(d.body.steps.map((x) => x.k), ['sent', 'order', 'del'], 'no step for the rates');
+    // the approval sheet carries the quotes and why this supplier, dearer than the other
+    const sh = (await call(U.gm || U.mgmt)(`/approvals/sheet/PO/${S.po}`)).body;
+    assert.equal(sh.tables.find((x) => x.title === 'Quotes').rows.length, 2);
+    assert.ok(sh.kv.some(([k, v]) => k === 'Why this supplier' && v === 'Delivers in two days'));
+    assert.ok(sh.kv.some(([k, v]) => k === 'Lowest landed' && v === 'Sri Balaji Cables Buy'));
     // its history: oldest first, and the last line says what it waits for
     const h = d.body.history;
     assert.ok(h.length >= 2, 'the order has a history');
@@ -229,6 +237,56 @@ describe('procurement', () => {
     assert.equal(h[h.length - 1].kind, 'next');
     assert.ok(h[h.length - 1].sub, 'the last line says where it stands');
     for (let i = 2; i < h.length - 1; i++) assert.ok(new Date(h[i].at) >= new Date(h[i - 1].at), 'in the order it happened');
+  });
+
+  test('sent back, Procurement corrects the rates and sends it again; cancelled, its items are to be decided again', async (t) => {
+    if (!live) return t.skip('no database');
+    const lines = (await call(U.buyer)(`/purchase-orders/${S.po}`)).body.lines;
+    const put = (body) => call(U.buyer)(`/purchase-orders/${S.po}/rates`, { method: 'PUT', body });
+    assert.equal((await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 80 }] })).status, 409, 'not while it is being signed');
+    const [[c]] = await pool.query(`SELECT * FROM approval_chains WHERE doc_type = 'PO' AND doc_id = ?`, [S.po]);
+    const who = (await require('../src/lib/approvals').approvers(c))[0];
+    assert.equal((await call(who)(`/purchase-orders/${S.po}/decide`, { method: 'POST', body: { action: 'RETURNED', note: 'Rate is too high' } })).status, 200);
+    const before = await pool.query('SELECT COUNT(*) AS n FROM po_line_indents WHERE po_line_id IN (?)', [lines.map((l) => l.po_line_id)]);
+    assert.equal((await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 0 }] })).status, 400);
+    assert.equal((await put({ lines: [{ poLineId: 999999, rate: 5 }] })).status, 400);
+    const ok = await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 80.5, gstRate: 12 }] });
+    assert.equal(ok.body.changed, 1);
+    const now = (await call(U.buyer)(`/purchase-orders/${S.po}`)).body;
+    assert.equal(Number(now.lines.find((l) => l.po_line_id === lines[0].po_line_id).rate), 80.5);
+    assert.ok(now.events.some((e) => e.action === 'EDITED' && /₹100 → ₹80.5, GST 18% → 12%/.test(e.note)), 'the change is in its history');
+    const after2 = await pool.query('SELECT COUNT(*) AS n FROM po_line_indents WHERE po_line_id IN (?)', [lines.map((l) => l.po_line_id)]);
+    assert.equal(after2[0][0].n, before[0][0].n, 'still for the same PRNs');
+    assert.equal((await call(U.buyer)(`/purchase-orders/${S.po}/submit`, { method: 'POST' })).status, 200);
+
+    // the other supplier after all: cancelled, and Procurement decides the items again
+    assert.equal((await call(U.buyer)(`/purchase-orders/${S.po}/cancel`, { method: 'POST', body: { note: 'Buying elsewhere' } })).status, 200);
+    const p = (await call(U.buyer)('/procure/prns')).body;
+    assert.ok(p.todo.some((x) => x.prn.id === S.prn), 'the PRN is to be decided again');
+    const o = (await call(U.buyer)('/procure/orders')).body;
+    assert.ok(!o.some((x) => x.key === `C${S.cmp}`), 'the old request does not come back as an order to place');
+    assert.equal((await call(U.buyer)('/procure/cart')).body.reqs.length, 0);
+  });
+
+  test('a PRN signed once shows Procurement as under approval, until Management signs', async (t) => {
+    if (!live) return t.skip('no database');
+    const [[tape]] = await pool.query(`SELECT id FROM items WHERE code = 'CNS-0204'`);
+    const r = await call(U.site)('/indents', { method: 'POST', body: { kind: 'CONSUMABLE', siteId: S.site.id, indentDate: today(), lines: [{ itemId: tape.id, qty: 3 }], send: true } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    const list = async () => (await call(U.buyer)('/procure/home')).body.underApproval.find((x) => x.id === r.body.id);
+    assert.equal(await list(), undefined, 'not before the first signature');
+    const sign1 = async () => {
+      const [[c]] = await pool.query(`SELECT * FROM approval_chains WHERE doc_type = 'PRN' AND doc_id = ?`, [r.body.id]);
+      const ids = await require('../src/lib/approvals').approvers(c);
+      return call(ids[ids.length - 1])(`/indents/${r.body.id}/decide`, { method: 'POST', body: { action: 'APPROVED' } });
+    };
+    assert.equal((await sign1()).body.status, 'SUBMITTED');
+    const row = await list();
+    assert.ok(row && row.signedBy && row.with, 'who approved it, and who it waits for');
+    assert.ok((await call(U.buyer)('/procure/prns')).body.appr.some((x) => x.id === r.body.id));
+    assert.equal((await sign1()).body.status, 'APPROVED');
+    assert.equal(await list(), undefined, 'approved: it is to be decided now');
+    assert.ok((await call(U.buyer)('/procure/prns')).body.todo.some((x) => x.prn.id === r.body.id));
   });
 
   test('one central store serves a branch with no store of its own: order, the store\'s list, the challan', async (t) => {
@@ -256,7 +314,6 @@ describe('procurement', () => {
       items: co.items.map((it) => ({ key: it.key, qty: it.qty })), sups: [{ supplierId: sup.id, rates: { [key]: 50 } }],
       chosen: sup.id, direct: {}, gst: {} } });
     assert.equal(r.status, 201, JSON.stringify(r.body));
-    await sign(`/comparisons/${r.body.id}/decide-approval`);
     const [pos] = await pool.query(`SELECT deliver_to_id FROM purchase_orders WHERE comparison_id = ?`, [r.body.id]);
     assert.deepEqual(pos.map((p) => p.deliver_to_id), [S.store]);
 

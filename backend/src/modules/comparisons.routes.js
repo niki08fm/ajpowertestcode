@@ -377,87 +377,23 @@ router.post('/:id/decide',
       );
     }
 
-    // Choosing the supplier is the buyer's decision and it is recorded
-    // as theirs; it is not the company's until it has been signed.
-    // Until then no order may be raised off this sheet, which is the
-    // point of comparing rates in front of somebody.
-    //
-    // A comparison belongs to a branch rather than a site — the buy
-    // list it came from can span several — so there is no site GM to
-    // sign it. Both levels are Management, and the chain's rule that
-    // one person may not sign twice keeps it two real signatures.
+    // Choosing the supplier needs no approval (client, 27 Dec 2026): the
+    // purchase order raised from it is what is signed.
     await tx(async (conn) => {
       await run(
-        `UPDATE comparisons SET status = 'DECIDED', chosen_supplier_id = ?,
+        `UPDATE comparisons SET status = 'APPROVED', chosen_supplier_id = ?,
                 decided_note = ?, decided_at = NOW() WHERE id = ?`,
         [req.body.supplierId, req.body.note || null, c.id], conn);
-      await chain.open(conn, { docType: 'COMPARISON', docId: c.id, docNo: c.doc_no,
-        branchId: c.branch_id, userId: req.user?.id, note: req.body.note });
+      await run(`UPDATE approval_chains SET status = 'CLOSED' WHERE doc_type = 'COMPARISON' AND doc_id = ? AND status <> 'APPROVED'`, [c.id], conn);
       await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no,
-        action: 'Decided, sent for approval',
+        action: 'Supplier chosen',
         detail: `${onSheet.supplier_name}${dearer ? ' (not the cheapest)' : ''}`
           + (req.body.note ? ` · ${req.body.note}` : ''), user: req.user });
     });
     res.json({
       ok: true, supplierId: req.body.supplierId, supplierName: onSheet.supplier_name,
-      landed: onSheet.landed, wasCheapest: !dearer, status: 'DECIDED',
-      message: `${onSheet.supplier_name} chosen — ${c.doc_no} now needs two approvals `
-        + 'before an order can be raised from it',
-    });
-  })
-);
-
-/**
- * Sign the chosen rate, or send the sheet back to the buyer.
- *
- * Returning it reopens the comparison for a different choice rather
- * than killing it — the quotes on it are still good.
- */
-router.post('/:id/decide-approval',
-  validate(z.object({
-    action: z.enum(['APPROVED', 'RETURNED']), both: z.boolean().optional(),
-    note: z.string().trim().max(500).optional(),
-  })),
-  wrap(async (req, res) => {
-    const c = await one(`SELECT * FROM comparisons WHERE id = ?`, [req.params.id]);
-    if (!c) throw notFound('No such comparison');
-    if (c.status !== 'DECIDED') {
-      throw conflict(`This comparison is ${c.status.toLowerCase()}, not waiting for approval`);
-    }
-    if (req.body.action === 'RETURNED' && (req.body.note || '').trim().length < 5) {
-      throw badRequest('Say why it is going back');
-    }
-    let step;
-    let placed = [];
-    await tx(async (conn) => {
-      step = await chain.decide(conn, { docType: 'COMPARISON', docId: c.id,
-        action: req.body.action, userId: req.user?.id, note: req.body.note, both: req.body.both });
-      if (req.body.action === 'RETURNED') {
-        // an order request keeps its quotes and choice, to be fixed and sent again
-        await run(c.plan_json
-          ? `UPDATE comparisons SET status = 'DRAFT' WHERE id = ?`
-          : `UPDATE comparisons SET status = 'DRAFT', chosen_supplier_id = NULL,
-                  decided_note = NULL, decided_at = NULL WHERE id = ?`, [c.id], conn);
-      } else if (step.done) {
-        await run(`UPDATE comparisons SET status = 'APPROVED' WHERE id = ?`, [c.id], conn);
-        // an order request places its orders the moment the rates are signed
-        if (c.plan_json) placed = await placeOrders(conn, c.id, req.user);
-      }
-      await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no,
-        action: req.body.action === 'RETURNED' ? 'Returned to the buyer'
-          : step.done ? 'Approved' : 'Signed once',
-        detail: req.body.note, user: req.user });
-    });
-    res.json({
-      ok: true,
-      status: req.body.action === 'RETURNED' ? 'DRAFT' : step.done ? 'APPROVED' : 'DECIDED',
-      level: step.level, levels: step.levels, done: step.done,
-      message: req.body.action === 'RETURNED'
-        ? `${c.doc_no} is back with the buyer to choose again`
-        : step.done
-          ? (placed.length ? `${c.doc_no} approved. ${placed.map((p) => p.docNo).join(' and ')} placed and sent to be signed`
-            : `${c.doc_no} is approved — an order can be raised from it`)
-          : `${c.doc_no} is approved at level 1 and is now with Management`,
+      landed: onSheet.landed, wasCheapest: !dearer, status: 'APPROVED',
+      message: `${onSheet.supplier_name} chosen — an order can be raised from ${c.doc_no}`,
     });
   })
 );

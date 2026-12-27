@@ -202,9 +202,9 @@ async function cartGroups(conn, { branchId } = {}) {
 }
 
 /**
- * Order requests not yet placed: sent for approval, sent back, or
- * approved and waiting to be placed (a comparison approved before it
- * carried a delivery plan). What they hold is locked in the cart.
+ * Order requests not yet placed. Since 27 Dec 2026 an order is placed
+ * the moment it is sent, so these are only older ones: sent back by
+ * Management then, or ready to be placed. What they hold is locked in the cart.
  */
 async function openRequests(conn, { branchId } = {}) {
   const rows = await many(
@@ -224,7 +224,7 @@ async function openRequests(conn, { branchId } = {}) {
       WHERE ci.comparison_id IN (?) ORDER BY it.name`, [rows.map((r) => r.id)], conn);
   return rows.map((r) => {
     const back = r.status === 'DRAFT';
-    const st = back ? ['Sent back · fix and resend', 'stopped'] : r.status === 'APPROVED' ? ['Rates approved · choose delivery and place', 'attention']
+    const st = back ? ['Sent back · fix and resend', 'stopped'] : r.status === 'APPROVED' ? ['Ready · choose delivery and place', 'attention']
       : ['Rates with Management', 'info'];
     return { id: r.id, docNo: r.doc_no, branchId: r.branch_id, status: back ? 'RETURNED' : r.status, supplier: r.supplier, supplierId: r.chosen_supplier_id,
       reason: r.decided_note, plan: typeof r.plan_json === 'string' ? JSON.parse(r.plan_json) : r.plan_json, stage: st,
@@ -276,7 +276,7 @@ function planSplit(groups, qty, direct, storeId) {
 }
 
 /**
- * The order request is approved: place the orders. One purchase order
+ * Place the orders of an order request. One purchase order
  * per delivery address, each signed by the GM of the project it serves
  * (Management when it serves stock or more than one project), then
  * Management. What each order is bought for comes out of the cart.

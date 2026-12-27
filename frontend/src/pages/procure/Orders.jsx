@@ -115,7 +115,7 @@ export default function Orders() {
       <><Btn kind="sm" disabled={busy} onClick={async () => { if (await ask({ title: `Cancel ${c.docNo}?`, consequence: 'Its items are free in the cart again.', confirm: 'Cancel the request', tone: 'bad' }) !== null) act(() => api.post(`/procure/orders/${c.id}/cancel`, {})); }}>Cancel the request</Btn>
         <Btn kind="sm pri" onClick={() => nav(`/procure/checkout?cmp=${c.id}`)}>Fix and resend</Btn></>)
       : proc && !o.pos.length && c && c.status === 'APPROVED' ? <Btn kind="sm pri" onClick={() => nav(`/procure/checkout?cmp=${c.id}`)}>Choose delivery and place</Btn>
-        : proc && o.pos.some((p) => p.status === 'RETURNED') ? <Btn kind="sm pri" disabled={busy} onClick={() => act(async () => { for (const p of o.pos.filter((x) => x.status === 'RETURNED')) await api.post(`/purchase-orders/${p.id}/submit`, {}); return { message: 'Sent again for approval.' }; })}>Send again</Btn> : null;
+        : proc && o.pos.some((p) => p.status === 'RETURNED') ? <Btn kind="sm pri" onClick={() => nav(`/purchase-orders/${o.pos.find((p) => p.status === 'RETURNED').id}`)}>Fix and resend</Btn> : null;
     return (
       <article key={o.key} className={`od-card${op ? ' open' : ''}`}>
         <header className="od-h"><button type="button" className="od-tg" aria-expanded={op ? 'true' : 'false'} onClick={() => fold.flip(o.key)}><span className="pc-chev" aria-hidden="true"><Icon name="chevr" size={16} /></span>
@@ -123,7 +123,7 @@ export default function Orders() {
           {o.value ? <span className="od-v">{M(o.value)}</span> : null}<Tag tone={o.tag[1]}>{o.tag[0]}</Tag></header>
         {!op ? (
           <div className="od-sum">{rv != null ? <span className="od-rv"><span className="bar"><i style={{ width: `${rv}%` }} /></span><small>{`${rv}% received`}</small></span> : null}
-            <span className="od-now">{now ? (now.st === 'bad' ? <b className="bad-t">Sent back</b> : <>{'Next: '}<b>{now.l.replace(/ approved$/, ' approval').replace(/^Delivered \d.*$/, 'the rest of the delivery').replace(/^Delivered$/, 'delivery')}</b>{now.who ? (now.k === 'del' ? ` · ${now.who}` : ` · with ${now.who}`) : ''}</>) : rv >= 100 ? 'Everything has arrived' : ''}</span>
+            <span className="od-now">{now ? (now.st === 'bad' ? <b className="bad-t">Sent back</b> : <>{'Next: '}<b>{now.l.replace(/ approved$/, ' approval').replace(/^Delivered \d.*$/, 'the rest of the delivery').replace(/^Delivered$/, 'delivery')}</b>{now.who ? (now.k === 'del' || /^you /.test(now.who) ? ` · ${now.who}` : ` · with ${now.who}`) : ''}</>) : rv >= 100 ? 'Everything has arrived' : ''}</span>
             {acts ? <span className="od-acts">{acts}</span> : null}</div>
         ) : (
           <>

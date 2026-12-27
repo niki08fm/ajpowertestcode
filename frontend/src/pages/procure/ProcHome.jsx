@@ -50,10 +50,11 @@ export default function ProcHome() {
   const iss = (al.data?.rows || []);
   const cues = () => (
     <Stats items={[
-      { label: 'PRN lines to decide', value: d.toDecide, sub: `on ${d.prns} PRNs · store or buy`, tone: 'attention', icon: 'clipboard', go: () => nav('/procure/prns') },
-      { label: 'In the cart', value: d.cart, sub: 'items to compare or order', tone: 'info', icon: 'cart', go: () => nav('/procure/cart') },
-      { label: 'Waiting approval', value: d.wait, sub: 'comparisons and orders', tone: 'info', icon: 'clock', go: () => nav('/procure/orders') },
-      { label: 'Items short', value: d.short.length, sub: 'not covered by stock or orders', tone: 'stopped', icon: 'alert', go: () => nav('/procure/stock?flt=short') },
+      { label: 'In approval', value: d.underApproval.length, sub: 'PRNs', tone: 'info', icon: 'clock', go: () => nav('/procure/prns?tab=appr') },
+      { label: 'To decide', value: d.toDecide, sub: `lines on ${d.prns} PRNs`, tone: 'attention', icon: 'clipboard', go: () => nav('/procure/prns') },
+      { label: 'In the cart', value: d.cart, sub: 'items to order', tone: 'info', icon: 'cart', go: () => nav('/procure/cart') },
+      { label: 'To be signed', value: d.wait, sub: 'purchase orders', tone: 'info', icon: 'clock', go: () => nav('/procure/orders') },
+      { label: 'Items short', value: d.short.length, sub: 'in the store', tone: 'stopped', icon: 'alert', go: () => nav('/procure/stock?flt=short') },
       { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: 'stopped', icon: 'truck', go: () => nav('/procure/orders') }]} />
   );
   const numbers = () => (
@@ -61,9 +62,13 @@ export default function ProcHome() {
       { label: 'PRN lines to decide', value: d.toDecide, sub: `on ${d.prns} PRNs · store or buy`, tone: d.toDecide ? 'attention' : '', go: () => nav('/procure/prns') },
       { label: 'In the cart', value: d.cart, sub: 'items to order', go: () => nav('/procure/cart') },
       { label: 'Items short', value: d.short.length, sub: 'not covered by stock or orders', tone: d.short.length ? 'stopped' : '', go: () => nav('/procure/stock?flt=short') },
-      { label: 'Waiting approval', value: d.wait, sub: 'comparisons and orders', go: () => nav('/procure/orders') },
+      { label: 'Orders in approval', value: d.wait, sub: 'orders to be signed', go: () => nav('/procure/orders') },
       { label: 'Orders late', value: d.late, sub: 'chase the supplier', tone: d.late ? 'stopped' : '', go: () => nav('/procure/orders') },
       { label: 'Ordered this month', value: M(d.month), sub: 'approved orders, incl. GST', go: () => nav('/report-center') }]} />
+  );
+  const appr = () => (
+    <MiniList title="PRNs under approval" sub="With Management" all={() => nav('/procure/prns?tab=appr')} empty="No PRN is waiting for Management"
+      rows={d.underApproval.map((x) => ({ k: x.id, t: `${x.docNo} · ${x.site}`, s: `${x.signedBy ? `Approved by ${x.signedBy} · ` : ''}waiting for ${x.with}`, r: x.days ? `${x.days} ${x.days === 1 ? 'day' : 'days'}` : 'today', tone: x.days >= 2 ? 'bad' : '', go: () => nav(`/indents/${x.id}`) }))} />
   );
   const shortMini = () => (
     <MiniList title="Short in the store" sub="Not covered by the shelf or by orders" all={() => nav('/procure/stock?flt=short')} empty="Nothing is short"
@@ -99,8 +104,9 @@ export default function ProcHome() {
       <div className="page-body">
         <Desk uid={user?.id} home="proc" customizing={customizing} onDone={() => setCustomizing(false)} parts={[
           { key: 'cues', title: 'To do at a glance', render: cues },
+          { key: 'appr', title: 'PRNs under approval', half: true, render: appr },
           { key: 'short', title: 'Short in the store', half: true, render: shortMini },
-          { key: 'needs', title: 'Needs you', half: true, render: needs },
+          { key: 'needs', title: 'Needs you', render: needs },
           { key: 'stockcheck', title: 'Stock check for every open PRN', extra: true, render: stockCheck },
           { key: 'orders', title: 'Orders in flight', extra: true, render: orders },
           { key: 'numbers', title: 'Buying numbers', extra: true, render: numbers },

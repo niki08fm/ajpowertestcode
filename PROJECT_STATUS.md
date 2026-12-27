@@ -52,7 +52,7 @@
 - `setup.js` gives every passwordless active user the trial password (`ajpower@123`) on startup.
 
 ### Two-Level Approvals (`/approvals`, `lib/approvals.js`)
-- **7 document types** handled in the Approvals inbox: PRN, COMPARISON, PO, BILL, AMENDMENT (5 chained) + EXPENSE, TRANSFER (2 single-signature, not chained).
+- **7 document types** handled in the Approvals inbox: PRN, PO, BILL, AMENDMENT (4 chained) + EXPENSE, TRANSFER (2 single-signature, not chained).
 - Five chained types go through `lib/approvals.js`. Two unchained types route to their own decision endpoints.
 - The `/approvals` module has NO `/decide` endpoint — the frontend maps each type to its own document endpoint (`/indents/:id/decide`, `/expenses/:id/decide`, etc.).
 - Level 1: GM of the site. Level 2: any Management user who did not sign level 1.

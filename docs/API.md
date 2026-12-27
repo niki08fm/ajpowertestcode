@@ -215,7 +215,7 @@ can only go to a store, and be issued on from there.
 | `DELETE /comparisons/:id/suppliers/:csId` | |
 | `PATCH /comparisons/:id/suppliers/:csId` | `{discountPct, freight, creditDays, note}` |
 | `PUT /comparisons/:id/quotes` | the whole grid at once; `rate: null` clears one |
-| `POST /comparisons/:id/decide` | `{supplierId, note}` |
+| `POST /comparisons/:id/decide` | `{supplierId, note}`; no approval, an order can be raised from it |
 | `POST /comparisons/:id/reopen` | unless an order already leans on it |
 | `DELETE /comparisons/:id` | same condition |
 
@@ -254,7 +254,8 @@ or deleted.
 | `GET /purchase-orders/:id` | lines, the indents it covers, every receipt |
 | `POST /purchase-orders` | `{supplierId, indentIds, deliverToId, poDate, lines, submit}` |
 | `PUT /purchase-orders/:id` | edit while `DRAFT` or `RETURNED` |
-| `POST /purchase-orders/:id/submit` | to the GM |
+| `POST /purchase-orders/:id/submit` | for approval |
+| `PUT /purchase-orders/:id/rates` | `{lines:[{poLineId, rate, gstRate?}]}` while it is a draft or sent back |
 | `POST /purchase-orders/:id/decide` | `{action:'APPROVED'\|'RETURNED', note}` |
 | `POST /purchase-orders/:id/cancel` | `{note}`, only before anything arrives |
 | `DELETE /purchase-orders/:id` | drafts only |

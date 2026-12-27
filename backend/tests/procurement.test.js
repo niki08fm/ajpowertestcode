@@ -561,7 +561,7 @@ describe('procurement', () => {
     assert.equal(r.body.wasCheapest, false);
 
     const after = (await api(`/comparisons/${S.cmp}`)).body;
-    assert.equal(after.status, 'DECIDED');
+    assert.equal(after.status, 'APPROVED');
     assert.equal(after.chosen_supplier_name, 'Polycab Distributors');
     assert.match(after.decided_note, /delivers to site/);
     assert.equal(after.canEdit, false, 'a decided sheet is not edited underneath the decision');
@@ -576,24 +576,8 @@ describe('procurement', () => {
     assert.equal(r.status, 409);
   });
 
-  test('an order cannot be raised off a comparison nobody has signed', async (t) => {
-    if (!live) return t.skip('no database');
-    const c = (await api(`/comparisons/${S.cmp}`)).body;
-    const early = await api('/purchase-orders', { method: 'POST', body: {
-      supplierId: c.chosen_supplier_id, indentIds: [S.cmpIndent], deliverToId: S.siteb,
-      poDate: '2026-09-24', comparisonId: c.comparison_id,
-      lines: [{ itemId: S.plate, qty: 200, rate: 40, gstRate: 18 }] } });
-    assert.equal(early.status, 409);
-    assert.match(early.body.error.message, /waiting for approval/);
-  });
-
   test('the order carries the comparison it came from', async (t) => {
     if (!live) return t.skip('no database');
-    // both signatures on the chosen rate first
-    const signed = await signOff(api, `/comparisons/${S.cmp}/decide-approval`);
-    assert.equal(signed.status, 200);
-    assert.equal(signed.body.status, 'APPROVED');
-
     const c = (await api(`/comparisons/${S.cmp}`)).body;
     const r = await api('/purchase-orders', { method: 'POST', body: {
       supplierId: c.chosen_supplier_id, indentIds: [S.cmpIndent], deliverToId: S.siteb,

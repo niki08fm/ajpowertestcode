@@ -22,6 +22,22 @@ const money = (n) => {
 const policy = (b) => (!b ? '—' : !Number(b.over_allow) ? 'Hard stop at the estimate' : N(b.over_pct) > 0 ? `Warn, up to ${N(b.over_pct)}% over the estimate` : 'No limit');
 const TYPE = { AMENDMENT: 'WO amendment', BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'Rate comparison', PO: 'Purchase order', BILL: 'RA bill', EXPENSE: 'Expense claim', TRANSFER: 'Transfer request', SITE_TRANSFER: 'Site transfer request', STORE_TRANSFER: 'Store transfer', DAMAGE: 'Damage / missing note' };
 
+/** The quotes an order was chosen from: every supplier, what they land at, and why this one. */
+async function quotesOf(c) {
+  const sups = await many(`SELECT v.*, cs.delivery_days FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id WHERE v.comparison_id = ? ORDER BY v.landed`, [c.id]);
+  const full = sups.filter((s) => Number(s.quoted_lines) >= Number(s.total_lines));
+  const best = (full.length ? full : sups)[0];
+  return {
+    lowest: best ? best.supplier_name : '—',
+    reason: c.decided_note || (best && Number(best.supplier_id) === Number(c.chosen_supplier_id) ? 'Lowest landed cost' : '—'),
+    table: { title: 'Quotes', minw: 520, tools: true,
+      cols: [{ k: 's', label: 'Supplier' }, { k: 'b', label: 'Quoted', al: 'r' }, { k: 'l', label: 'Landed', al: 'r' }, { k: 't', label: 'Terms' }],
+      rows: sups.map((s) => ({ s: `${s.supplier_name}${Number(s.supplier_id) === Number(c.chosen_supplier_id) ? ' · chosen' : ''}`, b: money(s.basic), l: money(s.landed),
+        lTone: best && s.supplier_id === best.supplier_id ? 'good' : '',
+        t: `${N(s.discount_pct) ? `${N(s.discount_pct)}% off · ` : ''}₹${Math.round(N(s.freight))} freight · ${N(s.credit_days)} days credit · ${s.delivery_days || '?'} days`, _key: s.comparison_supplier_id })) },
+  };
+}
+
 async function sheet(type, id, user) {
   const me = Number(user?.id || 0);
   const out = { type, typeName: TYPE[type], id: Number(id), kv: [], banners: [], tables: [], text: null, plan: null, photos: null, open: null };
@@ -121,19 +137,10 @@ async function sheet(type, id, user) {
     const c = await one(`SELECT c.*, sp.name AS chosen FROM comparisons c LEFT JOIN suppliers sp ON sp.id = c.chosen_supplier_id WHERE c.id = ?`, [id]);
     if (!c) throw notFound('No such rate comparison');
     out.docNo = c.doc_no; siteName = 'Buying';
-    const [items, sups] = await Promise.all([
-      many(`SELECT ci.item_id, ci.make_id, ci.qty, it.name, u.code AS uom FROM comparison_items ci JOIN items it ON it.id = ci.item_id JOIN uoms u ON u.id = it.uom_id WHERE ci.comparison_id = ?`, [id]),
-      many(`SELECT v.*, cs.delivery_days FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id WHERE v.comparison_id = ? ORDER BY v.landed`, [id]),
-    ]);
-    const full = sups.filter((s) => Number(s.quoted_lines) >= Number(s.total_lines));
-    const best = (full.length ? full : sups)[0];
-    out.kv = [['Items', items.map((x) => `${Q(x.qty)} ${x.uom} ${x.name}`).join(', ')], ['Chosen', c.chosen || '—'], ['Lowest landed', best ? best.supplier_name : '—'],
-      ['Reason', c.decided_note || (best && Number(best.supplier_id) === Number(c.chosen_supplier_id) ? 'Lowest landed cost' : '—')]];
-    out.tables.push({ title: 'Quotes', minw: 520, tools: true,
-      cols: [{ k: 's', label: 'Supplier' }, { k: 'b', label: 'Quoted', al: 'r' }, { k: 'l', label: 'Landed', al: 'r' }, { k: 't', label: 'Terms' }],
-      rows: sups.map((s) => ({ s: `${s.supplier_name}${Number(s.supplier_id) === Number(c.chosen_supplier_id) ? ' · chosen' : ''}`, b: money(s.basic), l: money(s.landed),
-        lTone: best && s.supplier_id === best.supplier_id ? 'good' : '',
-        t: `${N(s.discount_pct) ? `${N(s.discount_pct)}% off · ` : ''}₹${Math.round(N(s.freight))} freight · ${N(s.credit_days)} days credit · ${s.delivery_days || '?'} days`, _key: s.comparison_supplier_id })) });
+    const items = await many(`SELECT ci.item_id, ci.make_id, ci.qty, it.name, u.code AS uom FROM comparison_items ci JOIN items it ON it.id = ci.item_id JOIN uoms u ON u.id = it.uom_id WHERE ci.comparison_id = ?`, [id]);
+    const qs = await quotesOf(c);
+    out.kv = [['Items', items.map((x) => `${Q(x.qty)} ${x.uom} ${x.name}`).join(', ')], ['Chosen', c.chosen || '—'], ['Lowest landed', qs.lowest], ['Reason', qs.reason]];
+    out.tables.push(qs.table);
     const plan = typeof c.plan_json === 'string' ? JSON.parse(c.plan_json) : c.plan_json;
     if (plan) {
       const P = require('./procure');
@@ -162,6 +169,13 @@ async function sheet(type, id, user) {
     out.tables.push({ title: 'Lines', minw: 460, tools: true,
       cols: [{ k: 'i', label: 'Item' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'r', label: 'Rate', al: 'r' }, { k: 'lp', label: 'Last paid', al: 'r' }],
       rows: ls.map((l) => { const lp = last.get(Number(l.item_id))?.rate || 0; return { i: l.name, q: `${Q(l.qty)} ${l.uom}`, r: inr(l.rate), lp: lp ? inr(lp) : '—', rTone: lp && N(l.rate) > lp ? 'warn' : '', _key: l.item_id }; }) });
+    // the rates are checked here, on the order: the quotes it was chosen from
+    const cmp = po.comparison_id ? await one(`SELECT id, chosen_supplier_id, decided_note FROM comparisons WHERE id = ?`, [po.comparison_id]) : null;
+    if (cmp) {
+      const qs = await quotesOf(cmp);
+      out.kv.push(['Lowest landed', qs.lowest], ['Why this supplier', qs.reason]);
+      out.tables.push(qs.table);
+    }
     out.plan = { title: 'Delivers to', places: [{ name: po.to_name, items: ls.map((l) => `${Q(l.qty)} ${l.uom} ${l.name}`).join(', ') }] };
     out.open = `/purchase-orders/${id}`;
   } else if (type === 'BILL') {

@@ -139,8 +139,11 @@ async function open(conn, { docType, docId, docNo, branchId, siteId, userId, rai
   const existing = await chainOf(docType, docId);
   // who raised it decides a PRN's route, so it is worked out afresh
   // every time it is sent — the site may have a new project manager
-  const pmFirst = await pmSignsFirst(docType, siteId, raisedBy ?? userId) ? 1 : 0;
-  const levels = !pmFirst && await gmMissing(docType, siteId, conn) ? 1 : LEVELS;
+  // sent again, it is still the same project's: an order delivered to the
+  // store keeps the site it was bought for
+  const forSite = existing?.site_id || siteId;
+  const pmFirst = await pmSignsFirst(docType, forSite, raisedBy ?? userId) ? 1 : 0;
+  const levels = !pmFirst && await gmMissing(docType, forSite, conn) ? 1 : LEVELS;
 
   if (existing) {
     if (existing.status === 'PENDING') {

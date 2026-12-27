@@ -35,7 +35,7 @@ export const ACCESS_ROWS = [
   ['Item master', { PLAN: 'see', STORE: 'do', PROC: 'see' }],
   ['Procurement', null],
   ['Decide store or buy, cart', { MGMT: 'see', GM: 'see', PROC: 'do' }],
-  ['Rate comparison', { MGMT: 'sign', GM: 'see', PROC: 'do' }],
+  ['Rate comparison', { MGMT: 'see', GM: 'see', PROC: 'do' }],
   ['Purchase order', { MGMT: 'sign', GM: 'sign', STORE: 'see', PROC: 'do' }],
   ['Raise a transfer between sites', { MGMT: 'see', GM: 'see', PROC: 'do' }],
   ['Billing', null],

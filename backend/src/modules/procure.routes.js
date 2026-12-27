@@ -139,13 +139,35 @@ router.get('/counts', validate(branchQ, 'query'), wrap(async (req, res) => {
   res.json(await counts(req.query.branchId));
 }));
 
+/**
+ * PRNs the project manager or the GM has approved and Management has not
+ * yet: Procurement sees them coming and can ask for the signature. A
+ * project with neither has only Management's to wait for.
+ */
+async function underApproval(branchId) {
+  const [rows, mg] = await Promise.all([
+    many(`SELECT i.id, i.doc_no, i.kind, i.needed_by, i.indent_date, s.name AS site, u.name AS by_name, l1.name AS signed_by, ac.level1_at,
+                 (SELECT COUNT(DISTINCT il.item_id) FROM indent_lines il WHERE il.indent_id = i.id) AS items,
+                 GREATEST(0, FLOOR(TIMESTAMPDIFF(HOUR, ac.waiting_since, NOW()) / 24)) AS days
+            FROM approval_chains ac JOIN indents i ON i.id = ac.doc_id JOIN sites s ON s.id = i.site_id
+            LEFT JOIN users u ON u.id = i.raised_by LEFT JOIN users l1 ON l1.id = ac.level1_by
+           WHERE ac.doc_type = 'PRN' AND ac.status = 'PENDING' AND i.status = 'SUBMITTED'
+             AND (ac.level = 2 OR (ac.levels = 1 AND ac.pm_first = 0)) ${branchId ? 'AND i.branch_id = ?' : ''}
+           ORDER BY ac.waiting_since, i.id`, branchId ? [branchId] : []),
+    many(`SELECT name FROM users WHERE department = 'Management' AND is_active = 1 ORDER BY id`),
+  ]);
+  const who = mg.map((u) => u.name).join(' or ') || 'Management';
+  return rows.map((r) => ({ id: r.id, docNo: r.doc_no, consumable: r.kind === 'CONSUMABLE', site: r.site, by: r.by_name, raised: iso(r.indent_date), need: iso(r.needed_by),
+    items: N(r.items), signedBy: r.signed_by || null, signedOn: iso(r.level1_at), days: N(r.days), with: who }));
+}
+
 router.get('/home', validate(branchQ, 'query'), wrap(async (req, res) => {
   const b = req.query.branchId;
-  const [lines, groups, rows, late, wait, month, inflight] = await Promise.all([
-    P.prnLines(null, { branchId: b }), P.cartGroups(null, { branchId: b }), storeRowsFor(b),
+  const [appr, lines, groups, rows, late, wait, month, inflight] = await Promise.all([
+    underApproval(b), P.prnLines(null, { branchId: b }), P.cartGroups(null, { branchId: b }), storeRowsFor(b),
     many(`SELECT COUNT(*) AS n FROM v_po_status v WHERE v.status = 'APPROVED' AND v.expected_date < CURDATE() AND v.pending_qty > 0.0005 ${b ? 'AND v.branch_id = ?' : ''}`, b ? [b] : []),
     many(`SELECT (SELECT COUNT(*) FROM purchase_orders WHERE status = 'SUBMITTED' ${b ? 'AND branch_id = ?' : ''})
-               + (SELECT COUNT(*) FROM comparisons WHERE status = 'DECIDED' ${b ? 'AND branch_id = ?' : ''}) AS n`, b ? [b, b] : []),
+               AS n`, b ? [b] : []),
     many(`SELECT COALESCE(SUM(v.po_value), 0) AS v FROM v_po_status v WHERE v.status = 'APPROVED'
              AND DATE_FORMAT(v.po_date, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m') ${b ? 'AND v.branch_id = ?' : ''}`, b ? [b] : []),
     many(`SELECT v.po_id, v.doc_no, v.supplier_name, v.deliver_to_name, v.po_value, v.expected_date, v.status, v.ordered_qty, v.received_qty
@@ -155,7 +177,7 @@ router.get('/home', validate(branchQ, 'query'), wrap(async (req, res) => {
   const td = lines.filter((l) => l.toDecide > 0.0005);
   const t = today();
   res.json({
-    toDecide: td.length, prns: new Set(td.map((l) => l.indentId)).size, cart: groups.length,
+    underApproval: appr, toDecide: td.length, prns: new Set(td.map((l) => l.indentId)).size, cart: groups.length,
     short: rows.filter((r) => r.st.k === 'short').map(({ value, ...r }) => r).sort((a, c) => a.after - c.after),
     stockCheck: rows.filter((r) => r.need > 0.0005).map(({ value, ...r }) => r),
     late: N(late[0]?.n), wait: N(wait[0]?.n), month: N(month[0]?.v),
@@ -179,7 +201,7 @@ router.get('/prns', validate(branchQ, 'query'), wrap(async (req, res) => {
   const f = await fills(rest);
   const prog = [...f.entries()].filter(([, x]) => !x.atSite).map(([id, x]) => ({ prn: prns.get(id), fill: x }))
     .sort((a, c) => ((a.prn.need || '9') < (c.prn.need || '9') ? -1 : 1));
-  res.json({ todo, sr: (await storeRequests(b)).filter((q) => q.st.k !== 'done'), prog });
+  res.json({ todo, appr: await underApproval(b), sr: (await storeRequests(b)).filter((q) => q.st.k !== 'done'), prog });
 }));
 
 router.get('/prns/:id', wrap(async (req, res) => {
@@ -505,7 +527,7 @@ const landed = (items, s) => {
   return { landed: Math.round(v * 100) / 100, quoted, complete: quoted === items.length };
 };
 
-/** Send the order for approval: the rates go to Management; the orders place themselves when both have signed. */
+/** Place the order: one purchase order per delivery address, each sent to be signed. The comparison is kept with it and needs no approval. */
 router.post('/orders', validate(orderBody), wrap(async (req, res) => {
   mustBuy(req);
   const b = req.body;
@@ -559,14 +581,16 @@ router.post('/orders', validate(orderBody), wrap(async (req, res) => {
     const gst = {};
     for (const it of items) gst[it.key] = b.gst[it.key] != null ? N(b.gst[it.key]) : 18;
     const plan = { direct: Object.fromEntries(Object.entries(b.direct).filter(([, v]) => v)), gst, notes: b.notes || '', days: ch.days, terms: b.terms || termsFor(ch.credit) };
-    await run(`UPDATE comparisons SET status = 'DECIDED', chosen_supplier_id = ?, decided_note = ?, decided_at = NOW(), plan_json = ? WHERE id = ?`,
+    await run(`UPDATE comparisons SET status = 'APPROVED', chosen_supplier_id = ?, decided_note = ?, decided_at = NOW(), plan_json = ? WHERE id = ?`,
       [ch.supplierId, (b.reason || '').trim() || null, JSON.stringify(plan), c.id], conn);
-    await chain.open(conn, { docType: 'COMPARISON', docId: c.id, docNo: c.doc_no, branchId, userId: req.user?.id, note: b.reason });
-    await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no, action: b.cmpId ? 'Fixed and sent again' : 'Order sent for approval',
-      detail: `${names.get(ch.supplierId)} · ${plural(items.length, 'item')}`, user: req.user });
-    return { id: c.id, docNo: c.doc_no, supplier: names.get(ch.supplierId) };
+    // one Management sent back before comparisons stopped needing approval
+    await run(`UPDATE approval_chains SET status = 'CLOSED' WHERE doc_type = 'COMPARISON' AND doc_id = ? AND status <> 'APPROVED'`, [c.id], conn);
+    const placed = await P.placeOrders(conn, c.id, req.user);
+    await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no, action: 'Ordered',
+      detail: `${names.get(ch.supplierId)} · ${plural(items.length, 'item')} · ${placed.map((p) => p.docNo).join(', ')}`, user: req.user });
+    return { id: c.id, docNo: c.doc_no, supplier: names.get(ch.supplierId), placed };
   });
-  res.status(201).json({ ...out, message: `${out.docNo} sent for approval with ${out.supplier} chosen.` });
+  res.status(201).json({ ...out, message: `${out.placed.map((p) => p.docNo).join(' and ')} to ${out.supplier} sent for approval.` });
 }));
 
 /** A comparison approved before it carried a delivery plan: choose the delivery now and place the orders. */
@@ -606,7 +630,7 @@ router.post('/orders/:id/cancel', wrap(async (req, res) => {
 
 /* ============================================================ orders */
 const STAGE = {
-  rates: ['Rates with Management', 'info'], back: ['Sent back', 'stopped'], toorder: ['Rates approved · to place', 'attention'], draft: ['Draft · not sent', 'neutral'],
+  rates: ['Rates with Management', 'info'], back: ['Sent back', 'stopped'], toorder: ['Ready to place', 'attention'], draft: ['Draft · not sent', 'neutral'],
   order: ['Order waiting for signature', 'info'], placed: ['Placed · nothing delivered yet', 'info'], part: ['Partly delivered', 'attention'], done: ['Delivered', 'done'],
 };
 const GROUP = { rates: 'wait', order: 'wait', back: 'you', toorder: 'you', draft: 'you', placed: 'way', part: 'way', done: 'done' };
@@ -695,7 +719,7 @@ async function orderList({ branchId, siteIds, key } = {}) {
     o.who = o.stage === 'rates' ? `With ${cmpTrail?.waitingOnNames.join(' or ') || 'Management'} to approve the rates`
       : o.stage === 'order' ? `With ${(pend?.approval?.waitingOnNames || []).join(' or ') || 'nobody active'} to sign · level ${pend?.approval?.level} of ${pend?.approval?.levels}`
         : o.stage === 'back' ? `Sent back${o.returnNote ? `: ${o.returnNote}` : ''} · with Procurement`
-          : o.stage === 'toorder' ? 'Rates approved · Procurement chooses delivery and places it'
+          : o.stage === 'toorder' ? 'Procurement chooses delivery and places it'
             : o.stage === 'draft' ? 'Not sent yet'
               : full ? 'Delivered in full' : `${o.pct ? `With the supplier · ${o.pct}% delivered` : 'With the supplier · nothing delivered yet'}${o.late ? ` · ${o.late} days late` : expected ? ` · due ${dm(expected)}` : ''}`;
     o.to = o.pos.length ? o.pos.map((p) => p.place).join(' + ') : '';
@@ -787,7 +811,7 @@ router.get('/orders/:key/paper', wrap(async (req, res) => {
        LEFT JOIN users hu ON hu.id = s.head_user_id LEFT JOIN users ku ON ku.id = s.keeper_user_id
       WHERE ${m[1] === 'C' ? 'po.comparison_id = ?' : 'po.id = ?'} AND po.status <> 'CANCELLED'
       ORDER BY s.site_type = 'STORE', s.name, po.id`, [Number(m[2])]);
-  if (!pos.length) throw notFound('This order has no purchase order yet — it is placed once its rates are approved');
+  if (!pos.length) throw notFound('This order has no purchase order yet — Procurement has not placed it');
   const f = pos[0];
   const [lines, sup, br, cs] = await Promise.all([
     many(`SELECT * FROM v_po_line_status WHERE po_id IN (?) ORDER BY po_line_id`, [pos.map((p) => p.id)]),
