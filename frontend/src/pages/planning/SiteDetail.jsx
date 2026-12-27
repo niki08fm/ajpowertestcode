@@ -17,6 +17,7 @@ import { woDocsFor, seesContract } from '../../lib/planDocs';
 import { M, D, days, pct, todayIso, num } from '../../lib/fmt';
 import { statusTone } from '../../vocab';
 import { WoTab, TeamTab, HistoryTab } from './SiteTabs';
+import { docOrigin, originLabel } from '../../lib/docNav';
 import { Ring, Rings, Legend, CH, CH_MUTED } from '../../components/Charts';
 import '../../storeDash.css';
 
@@ -49,14 +50,20 @@ export default function SiteDetail() {
   const [qs, setQs] = useSearchParams();
   const boqPage = qs.get('boq') === '1';
   const amendBoq = qs.get('amendboq') === '1';
+  const woPage = qs.get('wo') === '1';
   const [amending, setAmending] = useState(false);
   const [amView, setAmView] = useState(null);
   const boqIdNow = ov.data?.boq?.id;
   const ams = useApi(boqIdNow ? `/boq/${boqIdNow}/amendments` : null, [boqIdNow]);
-  const setBoqPage = (on) => { const n = new URLSearchParams(qs); if (on) n.set('boq', '1'); else n.delete('boq'); n.delete('amendboq'); setQs(n); window.scrollTo(0, 0); };
-  const startAmend = () => { const n = new URLSearchParams(qs); n.delete('boq'); n.delete('amendboq'); setQs(n); setTab('wo'); setAmending(true); window.scrollTo(0, 0); };
-  const toItems = () => { const n = new URLSearchParams(qs); n.set('amendboq', '1'); n.delete('boq'); setQs(n); window.scrollTo(0, 0); };
-  useEffect(() => { if (qs.get('amend') === '1') { const n = new URLSearchParams(qs); n.delete('amend'); setQs(n, { replace: true }); setTab('wo'); setAmending(true); } }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* the BOQ and the work order open over the whole window; Back, Close, Lock BOQ go to the page
+     they were opened from; an amendment goes back to the work order (prototype, 27 Dec 2026) */
+  const go = (params, opts) => setQs(new URLSearchParams(params), opts);
+  const origin = () => docOrigin(`/sites/${id}`);
+  const setBoqPage = (on) => { if (on) go({ boq: '1' }); else nav(origin()); };
+  const openWo = () => { setAmending(false); go({ wo: '1' }); };
+  const startAmend = () => { setAmending(true); go({ wo: '1', am: '1' }); };
+  const toItems = () => go({ amendboq: '1' });
+  useEffect(() => { if (qs.get('amend') === '1') { setAmending(true); go({ wo: '1', am: '1' }, { replace: true }); } }, [qs]); // eslint-disable-line react-hooks/exhaustive-deps
   const plan = user.department === 'Planning';
   const refresh = () => { reload(); ov.reload(); wol.reload(); ams.reload?.(); };
 
@@ -103,16 +110,32 @@ export default function SiteDetail() {
   ];
   const TABS = [['overview', 'Overview'], ...(wo ? [['wo', 'Work order', n]] : []), ['details', 'Team'], ['history', 'History', (o.counts.prns || 0) + (o.counts.amendments || 0) + (o.counts.boqChanges || 0) || null]];
 
+  const docSub = `${x.name}${x.client?.name ? ` · ${x.client.name}` : ''}`;
+  const woNo = wo ? wo.clientWoNo || wo.docNo : '';
   if (amendBoq && b) {
-    return <AmendBoqPage boqId={b.id} onBack={() => { setAmending(true); setTab('wo'); const n = new URLSearchParams(qs); n.delete('amendboq'); setQs(n); }}
-      onSent={() => { setAmending(false); setTab('wo'); const n = new URLSearchParams(qs); n.delete('amendboq'); setQs(n); refresh(); }} />;
+    return <AmendBoqPage boqId={b.id} frame={{ backLabel: woNo || 'Work order', sub: docSub }} onBack={startAmend}
+      onSent={() => { refresh(); openWo(); }} />;
   }
   if (boqPage && b) {
     return (
       <>
-        <BoqSheet page backLabel={x.name} boqId={b.id} onClose={() => { setBoqPage(false); refresh(); }}
+        <BoqSheet page backLabel={originLabel(origin(), x.name)} boqId={b.id} onClose={() => { refresh(); nav(origin()); }}
+          onLocked={() => { refresh(); nav(origin()); }}
           onHistory={() => setSheet('boqlog')} onAmend={startAmend} />
         {sheet === 'boqlog' && <BoqHistory boqId={b.id} onClose={() => setSheet(null)} />}
+      </>
+    );
+  }
+  if (woPage && wo) {
+    return (
+      <>
+        <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && !!wol.data?.editable}
+          back={() => nav(origin())} backLabel={originLabel(origin(), x.name)}
+          onAmend={startAmend} amending={qs.get('am') === '1'} boqId={b?.id} boqNo={x.boq?.docNo || b?.docNo || b?.doc_no} amendments={ams.data || []} lockedWhy={wol.data?.lockedBecause}
+          onToBoq={() => { setAmending(false); refresh(); go({ boq: '1' }); }}
+          onAmendStop={openWo} onItems={toItems} onSent={() => { refresh(); openWo(); }} onAmView={(aid, k) => setAmView({ id: aid, n: k })}
+          docs={<span className="ib-more"><DocMenu kind="" label="" icon="download" items={woDocsFor(x.id, seesContract(user.department), toast)} /></span>} />
+        {amView ? <AmendDialog amId={amView.id} n={amView.n} woNo={woNo} siteName={x.name} money={o.seesMoney} onClose={() => setAmView(null)} onOpenBoq={b ? () => { setAmView(null); go({ boq: '1' }); } : null} /> : null}
       </>
     );
   }
@@ -130,20 +153,14 @@ export default function SiteDetail() {
         </>} />
       <div className="page-body">
         <div className="ph-tabrow"><div className="sh2-tabs" role="tablist" aria-label="This site">
-          {TABS.map(([k, l, c]) => (
-            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{c ? <em>{c}</em> : null}</button>
+          {TABS.map(([k, l, c]) => (k === 'wo'
+            ? <button key={k} type="button" className="tab-go" onClick={openWo} title="Opens the work order over the whole window">{l}{c ? <em>{c}</em> : null}<Icon name="arrowRight" size={13} /></button>
+            : <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}{c ? <em>{c}</em> : null}</button>
           ))}
         </div></div>
 
-        {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} onSeeAll={() => { setTab('wo'); window.scrollTo(0, 0); }} />}
+        {tab === 'overview' && <SiteOverview x={x} o={o} w={wol.data} n={n} ready={ready} next={next} back={back} total={total} gone={gone} startsIn={startsIn} onSeeAll={openWo} />}
 
-        {tab === 'wo' && wo && (
-          <WoTab site={x} w={wol.data} money={o.seesMoney} canAmend={plan && live} canEdit={plan && !!wol.data?.editable}
-            onAmend={startAmend} amending={amending} boqId={b?.id} boqNo={x.boq?.docNo || b?.docNo || b?.doc_no} amendments={ams.data || []} lockedWhy={wol.data?.lockedBecause}
-            onToBoq={() => { setAmending(false); refresh(); setBoqPage(true); }}
-            onAmendStop={() => setAmending(false)} onItems={toItems} onSent={() => { setAmending(false); refresh(); }} onAmView={(aid, k) => setAmView({ id: aid, n: k })}
-            docs={<DocMenu kind="sec" label="PDF" icon="download" items={woDocsFor(x.id, seesContract(user.department), toast)} />} />
-        )}
 
         {tab === 'details' && <TeamTab site={x} o={o} board={board} canTeam={canTeam} canEdit={plan} onTeam={() => setTeam(true)} onSaved={refresh} />}
 
@@ -182,45 +199,48 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn, on
   const stepIdx = !wo ? 0 : ['NOBOQ', 'DRAFT', 'RETURNED'].includes(o.stage) ? 1 : 2;
   const done = o.stage === 'LOCKED';
   const steps = [
-    ['Work order', wo ? `${n} lines` : o.draft ? 'Draft kept' : 'Not loaded'],
-    ['BOQ', wo ? `${ready} of ${n} lines` : 'Not started'],
+    ['Work order', wo ? 'Loaded' : o.draft ? 'Draft kept' : 'Not loaded'],
+    ['BOQ', wo ? `${n ? Math.round((ready / n) * 100) : 0}% prepared` : 'Not started'],
     ['Ready', done ? 'Live' : o.stage === 'AMEND' ? 'Amendment due' : ''],
   ];
   const bad = o.stage === 'RETURNED' || o.stage === 'AMEND';
   const depts = [
     { n: 'Planning', p: live ? 100 : n ? Math.round((ready / n) * 80) : 0,
       note: o.stage === 'AMEND' ? 'Amendment due on the lines past the estimate' : live ? 'Done. PRNs are measured against the BOQ.' : next.split('.')[0],
-      f: [['Work order', wo ? `${n} lines` : 'not loaded'], ['BOQ', wo ? `${ready} of ${n} lines` : 'not started'], ['Locked', live ? 'yes' : 'not yet']] },
+      f: [['Work order', wo ? 'loaded' : 'not loaded'], ['BOQ', wo ? `${n ? Math.round((ready / n) * 100) : 0}% prepared` : 'not started'], ['Locked', live ? 'yes' : 'not yet']] },
     { n: 'Procurement', p: dp.arranged || 0, wait: !live, note: live ? (o.counts.prns ? `${dp.arranged || 0}% of what the site asked for is bought or found` : 'Waits for the site’s first PRN.') : 'Starts after the BOQ is locked.',
-      f: [['PRNs raised', o.counts.prns], ['Arranged', `${dp.arranged || 0}%`], ['To decide', dp.toDecide > 0 ? 'some' : 'none']] },
+      f: [['Arranged', `${dp.arranged || 0}%`], ['To decide', dp.toDecide > 0 ? 'some' : 'none']] },
     { n: 'Store', p: dp.sent || 0, wait: !live, note: live ? (dp.sent ? `${dp.sent}% of what was asked is sent` : 'Nothing sent yet.') : 'Waits for material to send.',
-      f: [['Sent', `${dp.sent || 0}%`], ['On the road', dp.inTransit > 0 ? 'some' : 'none'], ['PRNs waiting', dp.prnsWaiting || 0]] },
+      f: [['Sent', `${dp.sent || 0}%`], ['On the road', dp.inTransit > 0 ? 'some' : 'none']] },
     { n: 'Site', p: o.pct.rx, wait: !live, note: live ? (o.pct.rx ? `${o.pct.consumed}% of what came is used` : 'Nothing received yet.') : 'Waits for the first delivery.',
       f: [['Received', `${o.pct.rx}%`], ['Used', `${o.pct.consumed}%`], ['Asked for', `${o.pct.ind}%`]] },
-    { n: 'Billing', p: o.pct.billed, wait: !live, note: live ? (dp.bills ? `${plural(dp.bills, 'RA bill')} so far` : 'No RA bill yet.') : 'Waits for work done at site.',
-      f: [['RA bills', dp.bills || 0], ['Billed', money ? M(billed) : `${o.pct.billed}%`], ['Of the asked', `${o.pct.billed}%`]] },
+    { n: 'Billing', p: o.pct.billed, wait: !live, note: live ? (dp.bills ? `${o.pct.billed}% of what was asked is billed` : 'No RA bill yet.') : 'Waits for work done at site.',
+      f: [['Billed', `${contract ? Math.round((billed / contract) * 100) : o.pct.billed}%`], ['Of the asked', `${o.pct.billed}%`]] },
   ];
   const overall = Math.round(depts.reduce((a, d) => a + (d.wait ? 0 : d.p), 0) / depts.length);
   const lines = (w?.lines || []).map((l) => ({ n: l.description, v: Number(l.line_total) || 0 })).sort((a, b) => b.v - a.v);
   const top = lines.slice(0, 4); const rest = lines.slice(4).reduce((a, l) => a + l.v, 0);
   const parts = top.map((l, i) => ({ name: l.n, v: l.v, color: CH[i] }));
-  if (rest) parts.push({ name: `Other ${plural(lines.length - 4, 'line')}`, v: rest, color: CH[4] });
-  const left = !total ? '—' : startsIn ? `in ${startsIn} days` : gone >= total ? `${Math.max(0, days(x.targetCompletion, todayIso()) * -1)} days late` : `${total - gone} days`;
+  if (rest) parts.push({ name: 'All other lines', v: rest, color: CH[4] });
+  const allV = lines.reduce((a, l) => a + l.v, 0) || 1; const sh = (v) => `${Math.round((v / allV) * 100)}%`;
+  const supV = Number(w?.supplyValue) || contract; const insV = Number(w?.instValue) || 0; const si = supV + insV || 1;
+  const gonePct = total ? Math.round((gone / total) * 100) : 0;
+  const billPct = contract ? Math.round((billed / contract) * 100) : o.pct.billed;
   return <>
     <div className="so-top">
       {money ? (
         <section className="sh2-panel"><header><div><h3>Contract value</h3></div></header><div className="so-rb">
-          {wo ? <Ring parts={[{ name: 'Supply', v: Number(w?.supplyValue) || contract, color: CH[0] }, { name: 'Installation', v: Number(w?.instValue) || 0, color: CH[2] }]} big={M(contract)} small={plural(n, 'line')} />
+          {wo ? <Ring parts={[{ name: 'Supply', v: supV, color: CH[0] }, { name: 'Installation', v: insV, color: CH[2] }]} big={`${Math.round((supV / si) * 100)}%`} small="supply" />
             : <Ring parts={[]} big="—" small="no work order" />}
-          <Legend rows={[{ color: CH[0], name: 'Supply', value: wo ? M(Number(w?.supplyValue) || contract) : '—' }, { color: CH[2], name: 'Installation', value: wo ? M(Number(w?.instValue) || 0) : '—' }].concat(o.counts.amendments ? [{ color: CH[3], name: 'Amendments', value: o.counts.amendments }] : [])} />
+          <Legend rows={[{ color: CH[0], name: 'Supply', value: wo ? `${Math.round((supV / si) * 100)}%` : '—' }, { color: CH[2], name: 'Installation', value: wo ? `${Math.round((insV / si) * 100)}%` : '—' }]} />
         </div></section>) : null}
       <section className="sh2-panel"><header><div><h3>Billing</h3></div></header><div className="so-rb">
-        <Ring parts={[{ name: 'Billed', v: money ? billed : o.pct.billed, color: CH[1] }, { name: 'Not billed', v: money ? Math.max(0, contract - billed) : 100 - o.pct.billed, color: CH_MUTED }]} big={`${contract ? Math.round((billed / contract) * 100) : o.pct.billed}%`} small="billed" />
-        <Legend rows={[{ color: CH[1], name: 'Billed', value: money ? M(billed) : `${o.pct.billed}%` }, { color: 'oklch(0.85 0.02 240)', name: 'Not billed', value: money ? M(Math.max(0, contract - billed)) : `${100 - o.pct.billed}%` }, { color: CH[3], name: 'RA bills', value: dp.bills || 0 }]} />
+        <Ring parts={[{ name: 'Billed', v: money ? billed : o.pct.billed, color: CH[1] }, { name: 'Not billed', v: money ? Math.max(0, contract - billed) : 100 - o.pct.billed, color: CH_MUTED }]} big={`${billPct}%`} small="billed" />
+        <Legend rows={[{ color: CH[1], name: 'Billed', value: `${billPct}%` }, { color: 'oklch(0.85 0.02 240)', name: 'Not billed', value: `${100 - billPct}%` }]} />
       </div></section>
       <section className="sh2-panel"><header><div><h3>Time</h3></div></header><div className="so-rb">
-        <Ring parts={total ? [{ name: 'Gone', v: gone, color: CH[4] }, { name: 'Left', v: Math.max(0, total - gone), color: CH_MUTED }] : []} big={left} small={startsIn ? 'to start' : total && gone >= total ? 'past the target' : 'left'} />
-        <Legend rows={[{ color: CH[4], name: 'Time gone', value: total ? `${Math.round((gone / total) * 100)}%` : '—' }, { color: 'oklch(0.85 0.02 240)', name: 'Target date', value: x.targetCompletion ? D(x.targetCompletion, true) : '—' }]} />
+        <Ring parts={total ? [{ name: 'Gone', v: gone, color: CH[4] }, { name: 'Left', v: Math.max(0, total - gone), color: CH_MUTED }] : []} big={total ? `${gonePct}%` : '—'} small={startsIn ? 'not started' : 'time gone'} />
+        <Legend rows={[{ color: CH[4], name: 'Time gone', value: total ? `${gonePct}%` : '—' }, { color: 'oklch(0.85 0.02 240)', name: 'Time left', value: total ? `${100 - gonePct}%` : '—' }, { color: 'transparent', name: 'Target date', value: x.targetCompletion ? D(x.targetCompletion, true) : '—' }]} />
       </div></section>
     </div>
     <section className="sh2-panel"><header><div><h3>Road to live</h3></div></header>
@@ -242,9 +262,9 @@ function SiteOverview({ x, o, w, n, ready, next, back, total, gone, startsIn, on
     </section>
     <div className="so-two">
       {money && wo ? (
-        <section className="sh2-panel so-wo"><header><div><h3>Work order</h3></div>{onSeeAll ? <Btn kind="sec" onClick={onSeeAll}>See all lines</Btn> : null}</header>
-          {lines.length ? <div className="so-rb"><Ring parts={parts} big={plural(lines.length, 'line')} small="in the work order" size={170} w={20} />
-            <Legend rows={parts.map((p) => ({ color: p.color, name: p.name, value: M(p.v) }))} /></div> : <Loading what="the work order" />}
+        <section className="sh2-panel so-wo"><header><div><h3>Work order</h3></div>{onSeeAll ? <Btn kind="sec" onClick={onSeeAll}>Open full page</Btn> : null}</header>
+          {lines.length ? <div className="so-rb"><Ring parts={parts} big={sh(top[0]?.v || 0)} small="biggest line" size={170} w={20} />
+            <Legend rows={parts.map((p) => ({ color: p.color, name: p.name, value: sh(p.v) }))} /></div> : <Loading what="the work order" />}
         </section>) : null}
       <section className="sh2-panel"><header><div><h3>Site team</h3></div></header>
         <div className="so-people">{[['General manager', x.gm], ['Project manager', x.pm], ['Project engineer', x.head], ['Site store keeper', x.keeper]].map(([r, u]) => (

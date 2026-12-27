@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { PageHead } from '../../App';
 import { api, plural, canWrite } from '../../api';
 import { useApi, Loading, ErrorNote, Modal, useToast, ItemPicker, Clamp, Code } from '../../components/ui';
 import { Btn } from '../../components/proto';
@@ -7,7 +6,7 @@ import { Icon } from '../../components/icons';
 import { M, D, inr, num } from '../../lib/fmt';
 import { personName } from '../../components/ListCard';
 import { MakePrefs, AddToMaster, Stepper } from './BoqList';
-import { Ring, CH, CH_MUTED } from '../../components/Charts';
+import DocFrame, { DocSteps } from '../../components/DocFrame';
 
 /*
  * Work order amendment (Planning prototype, 25 Dec 2026).
@@ -61,18 +60,20 @@ function seedFrom(sheet) {
 }
 
 /** The work order tab in amend mode: quantities in place, new lines at the bottom, why, then Save. */
-export function WoAmendEdit({ boqId, woNo, nextNo, onCancel, onItems, onSent }) {
+export function WoAmendEdit({ boqId, woNo, nextNo, frame = {}, onCancel, onItems, onSent }) {
   const toast = useToast();
   const r = useApi(`/boq/${boqId}/amend-sheet`, [boqId]);
   const [d, setD] = useState(null);
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState(false);   // the confirm before it goes
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!r.data || d) return;
     setD(readDraft(boqId) || seedFrom(r.data) || { reason: '', to: {}, adds: [] });
   }, [r.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (r.error) return <section className="sh2-panel"><ErrorNote error={r.error} onRetry={r.reload} /></section>;
-  if (!r.data || !d) return <section className="sh2-panel"><Loading what="the work order" /></section>;
+  useEffect(() => { if (d) writeDraft(boqId, d); }, [d, boqId]);   // the draft keeps itself
+  const fr = { back: frame.back || onCancel, backLabel: frame.backLabel || woNo, sub: frame.sub };
+  if (r.error) return <DocFrame {...fr} code={`Amend ${woNo}`}><div style={{ padding: 24 }}><ErrorNote error={r.error} onRetry={r.reload} /></div></DocFrame>;
+  if (!r.data || !d) return <DocFrame {...fr} code={`Amend ${woNo}`}><div className="df-none"><Loading what="the work order" /></div></DocFrame>;
   const sheet = r.data;
   const set = (o) => setD((x) => ({ ...x, ...o }));
   const patchAdd = (n, o) => set({ adds: d.adds.map((x, k) => (k === n ? { ...x, ...o } : x)) });
@@ -86,99 +87,95 @@ export function WoAmendEdit({ boqId, woNo, nextNo, onCancel, onItems, onSent }) 
   const amNo = nextNo;
   const firstSno = Math.max(0, ...sheet.woLines.map((w) => Number(w.sno) || 0)) + 1;
 
-  const save = async () => {
-    if (!changed.length && !added.length) return toast('Nothing has changed yet. Change a quantity or add a line.', 'bad');
-    if (changed.some((w) => qOf(w) <= 0)) return toast('A quantity cannot go to nothing. Type the new quantity.', 'bad');
+  const check = () => {
+    if (!changed.length && !added.length) { toast('Nothing has changed yet. Change a quantity or add a line.', 'bad'); return false; }
+    if (changed.some((w) => qOf(w) <= 0)) { toast('A quantity cannot go to nothing. Type the new quantity.', 'bad'); return false; }
     const bad = d.adds.findIndex((l) => l.description.trim().length < 3 || l.qty === '' || Number.isNaN(Number(l.qty)));
-    if (bad >= 0) return toast(`New line ${firstSno + bad}: type what the client added and its quantity (0 for RA).`, 'bad');
-    if (d.reason.trim().length < 5) return toast('Say why the work order changed, so it shows in the history.', 'bad');
-    if (d.adds.length) { writeDraft(boqId, d); setAsk(true); return undefined; }
+    if (bad >= 0) { toast(`New line ${firstSno + bad}: type what the client added and its quantity (0 for RA).`, 'bad'); return false; }
+    if (d.reason.trim().length < 5) { toast('Say why the work order changed, so it shows in the history.', 'bad'); return false; }
+    return true;
+  };
+  // new lines need their BOQ items first: on to step 2; otherwise ask once, then send
+  const next = () => { if (!check()) return; if (d.adds.length) { writeDraft(boqId, d); onItems(); } else setAsk(true); };
+  const send = async () => {
     setBusy(true);
     try {
       const out = await api.post(`/boq/${boqId}/amendments`, payload(sheet, d));
-      dropDraft(boqId); toast(out.message || `${out.docNo} sent for approval.`, 'ok'); onSent();
+      dropDraft(boqId); setAsk(false); toast(out.message || `${out.docNo} sent for approval.`, 'ok'); onSent();
     } catch (e) { toast(e.message, 'bad'); }
     setBusy(false);
-    return undefined;
   };
+  const pctD = old ? (delta / old) * 100 : 0;
+  const addLine = () => set({ adds: [...d.adds, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '', estQty: '', items: [blankItem()] }] });
 
+  const back = sheet.open?.status === 'RETURNED' ? (
+    <div className="am-back"><Icon name="alert" size={16} /><span><b>{`${sheet.open.docNo} was sent back${sheet.open.returned?.by ? ` by ${personName(sheet.open.returned.by)}` : ''}.`}</b>{sheet.open.returned?.note ? ` “${sheet.open.returned.note}”` : ' Change it and send it again.'}</span></div>
+  ) : null;
   return (
-    <>
-      <section className="sh2-panel wo-card amending">
-        <header>
-          <div><h3>{`Amend ${woNo}`}</h3><small>{`Amendment ${amNo}`}</small></div>
-          <span className="wo-acts"><Btn kind="sec" icon="plus" onClick={() => set({ adds: [...d.adds, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '', estQty: '', items: [blankItem()] }] })}>Add a line</Btn></span>
-        </header>
-        {sheet.open?.status === 'RETURNED' ? (
-          <div className="am-back"><Icon name="alert" size={16} /><span><b>{`${sheet.open.docNo} was sent back${sheet.open.returned?.by ? ` by ${personName(sheet.open.returned.by)}` : ''}.`}</b>{sheet.open.returned?.note ? ` “${sheet.open.returned.note}”` : ' Change it and save it again.'}</span></div>
-        ) : null}
-        <div className="am-sum">
-          <div><small>Lines added</small><b>{added.length}</b></div>
-          <div><small>Quantities changed</small><b>{changed.length}</b></div>
-          <div><small>Value change</small><b className={delta >= 0 ? 'up' : 'dn'}>{`${delta >= 0 ? '+' : '−'}${M(Math.abs(delta)).replace('−', '')}`}</b></div>
-          <div><small>New contract value</small><b>{M(tot)}</b></div>
-        </div>
-        <div className="wo-sc">
-          <table className="lt am-t">
-            <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th><th /></tr></thead>
-            <tbody>
-              {sheet.woLines.map((w) => {
-                const ch = changed.includes(w);
-                return (
-                  <tr key={w.boq_wo_line_id} className={ch ? 'chg' : ''}>
-                    <td>{w.sno}</td><td className="wrap">{w.description}</td><td>{w.uom}</td>
-                    <td className="r"><input className="inp sm r qin" inputMode="decimal" aria-label={`Quantity of line ${w.sno}`}
-                      value={d.to[w.boq_wo_line_id] ?? String(n3(w.effective_qty))}
-                      onChange={(e) => set({ to: { ...d.to, [w.boq_wo_line_id]: e.target.value.replace(/[^\d.]/g, '') } })} />
-                      {ch ? <small className="was">{`was ${num(w.effective_qty)}`}</small> : null}</td>
-                    <td className="r">{inr(w.supply_rate)}</td><td className="r">{inr(w.inst_rate)}</td>
-                    <td className="r">{inr(qOf(w) * rateOf(w))}</td><td />
-                  </tr>
-                );
-              })}
-              {d.adds.map((l, n) => (
-                <tr key={`n${n}`} className="nw">
-                  <td>{firstSno + n}</td>
-                  <td><span className="am-desc"><input className="inp sm" value={l.description} placeholder="What the client added" aria-label="New line description" autoFocus={!l.description && n === d.adds.length - 1}
-                    onChange={(e) => patchAdd(n, { description: e.target.value })} /><span className="newtag">New</span></span></td>
-                  <td><select className="inp sm" value={l.uom} aria-label="Unit" onChange={(e) => patchAdd(n, { uom: e.target.value })}>{UNITS.concat(UNITS.includes(l.uom) ? [] : [l.uom]).map((u) => <option key={u}>{u}</option>)}</select></td>
-                  <td className="r"><input className="inp sm r qin" inputMode="decimal" value={l.qty} aria-label="Quantity" onChange={(e) => patchAdd(n, { qty: e.target.value.replace(/[^\d.]/g, '') })} /></td>
-                  <td className="r"><input className="inp sm r" inputMode="decimal" value={l.supplyRate} aria-label="Supply rate" onChange={(e) => patchAdd(n, { supplyRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
-                  <td className="r"><input className="inp sm r" inputMode="decimal" value={l.instRate} aria-label="Install rate" onChange={(e) => patchAdd(n, { instRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
-                  <td className="r">{inr((Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0)))}</td>
-                  <td><button type="button" className="dv-ib" aria-label="Remove new line" onClick={() => set({ adds: d.adds.filter((_, k) => k !== n) })}><Icon name="x" size={15} /></button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="am-why">
-          <label className="field"><span>Why the change</span>
-            <input className="inp" value={d.reason} placeholder="e.g. Client added 4 flood lights for the parking area, letter dated 22 Dec" onChange={(e) => set({ reason: e.target.value })} /></label>
-        </div>
-        <div className="am-warn"><Icon name="info" size={16} /><span>{`${sheet.docNo} is locked. ${d.adds.length ? 'Saving asks you to add the BOQ items for the new lines, then it goes for approval.' : 'Saving sends the change for approval. The BOQ follows once it is approved.'}`}</span></div>
-      </section>
-      <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={() => { dropDraft(boqId); onCancel(); }}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>{`Save amendment ${amNo}`}</Btn></div>
-      {ask ? (
-        <Modal title="Add the new lines to the BOQ" sub={`Amendment ${amNo} · ${woNo}`} onClose={() => setAsk(false)}
-          footer={<><span className="sp" /><Btn kind="sec" onClick={() => setAsk(false)}>Not yet</Btn><Btn kind="pri" icon="list" onClick={() => { setAsk(false); onItems(); }}>Update the BOQ</Btn></>}>
-          <p style={{ margin: 0 }}>{`The work order gets ${plural(added.length, 'new line')}. Each one needs the items it takes in ${sheet.docNo} before the amendment goes for approval.`}</p>
-          <div className="dv-rows" style={{ padding: 0 }}>{added.map((l, n) => (
-            <div key={n} className="dv-rw" style={{ cursor: 'default' }}><span className="t"><b>{`${firstSno + n}. ${l.description}`}</b><small>{`${num(l.qty || 0)} ${l.uom}`}</small></span><span className="tag warn">Needs items</span></div>))}</div>
-          {changed.length ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{changed.length === 1 ? 'The quantity change goes with it. Its items follow on their own.' : `The ${changed.length} quantity changes go with it. Their items follow on their own.`}</p> : null}
-        </Modal>
-      ) : null}
-    </>
+    <DocFrame {...fr} code={`Amend ${woNo}`} tags={<span className="tag warn">{`Amendment ${amNo} · draft`}</span>}
+      actions={<>
+        <span className="bq-save ok" role="status"><Icon name="check" size={14} />Saved</span>
+        <span className="df-chip">Lines added <b>{added.length}</b></span>
+        <span className="df-chip">Quantities changed <b>{changed.length}</b></span>
+        <span className="df-chip">Value <b className={delta >= 0 ? 'up' : 'dn'}>{`${delta >= 0 ? '+' : '−'}${Math.abs(pctD).toFixed(1)}%`}</b></span>
+      </>}
+      banner={back || d.adds.length ? <>{back}{d.adds.length ? <DocSteps step={1} labels={['Changes', 'Items for new lines']} /> : null}</> : null}
+      foot={<>
+        <button type="button" className="bq-link" onClick={addLine}><Icon name="plus" size={14} />Add a line</button>
+        <span className="sp" />
+        <Btn kind="ghost" onClick={() => { dropDraft(boqId); onCancel(); }}>Discard</Btn>
+        <Btn kind="sec" onClick={onCancel}>Close</Btn>
+        {d.adds.length
+          ? <Btn kind="pri" icon="arrowRight" onClick={next}>{`Next: items for ${plural(d.adds.length, 'new line')}`}</Btn>
+          : <Btn kind="pri" icon="send" disabled={busy} onClick={next}>Send for approval</Btn>}
+      </>}>
+      <div className="df-why"><label htmlFor="am-why">Why the change</label>
+        <input id="am-why" className="inp" value={d.reason} placeholder="e.g. Client added 4 flood lights for the parking area, letter dated 22 Dec" onChange={(e) => set({ reason: e.target.value })} /></div>
+      <table className="lt am-t">
+        <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th><th /></tr></thead>
+        <tbody>
+          {sheet.woLines.map((w) => {
+            const ch = changed.includes(w);
+            return (
+              <tr key={w.boq_wo_line_id} className={ch ? 'chg' : ''}>
+                <td>{w.sno}</td><td className="wrap">{w.description}</td><td>{w.uom}</td>
+                <td className="r"><input className="inp sm r qin" inputMode="decimal" aria-label={`Quantity of line ${w.sno}`}
+                  value={d.to[w.boq_wo_line_id] ?? String(n3(w.effective_qty))}
+                  onChange={(e) => set({ to: { ...d.to, [w.boq_wo_line_id]: e.target.value.replace(/[^\d.]/g, '') } })} />
+                  {ch ? <small className="was">{`was ${num(w.effective_qty)}`}</small> : null}</td>
+                <td className="r">{inr(w.supply_rate)}</td><td className="r">{inr(w.inst_rate)}</td>
+                <td className="r">{inr(qOf(w) * rateOf(w))}</td><td />
+              </tr>
+            );
+          })}
+          {d.adds.map((l, n) => (
+            <tr key={`n${n}`} className="nw">
+              <td>{firstSno + n}</td>
+              <td><span className="am-desc"><input className="inp sm" value={l.description} placeholder="What the client added" aria-label="New line description" autoFocus={!l.description && n === d.adds.length - 1}
+                onChange={(e) => patchAdd(n, { description: e.target.value })} /><span className="newtag">New</span></span></td>
+              <td><select className="inp sm" value={l.uom} aria-label="Unit" onChange={(e) => patchAdd(n, { uom: e.target.value })}>{UNITS.concat(UNITS.includes(l.uom) ? [] : [l.uom]).map((u) => <option key={u}>{u}</option>)}</select></td>
+              <td className="r"><input className="inp sm r qin" inputMode="decimal" value={l.qty} aria-label="Quantity" onChange={(e) => patchAdd(n, { qty: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+              <td className="r"><input className="inp sm r" inputMode="decimal" value={l.supplyRate} aria-label="Supply rate" onChange={(e) => patchAdd(n, { supplyRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+              <td className="r"><input className="inp sm r" inputMode="decimal" value={l.instRate} aria-label="Install rate" onChange={(e) => patchAdd(n, { instRate: e.target.value.replace(/[^\d.]/g, '') })} /></td>
+              <td className="r">{inr((Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0)))}</td>
+              <td><button type="button" className="dv-ib" aria-label="Remove new line" onClick={() => set({ adds: d.adds.filter((_, k) => k !== n) })}><Icon name="x" size={15} /></button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {ask ? <SendAsk n={amNo} woNo={woNo} delta={pctD} added={added.length} changed={changed.length} why={d.reason} busy={busy} onClose={() => setAsk(false)} onSend={send} /> : null}
+    </DocFrame>
   );
 }
 
 /** The BOQ, opened by an amendment: only the new lines, each with its items, then Send. */
-export function AmendBoqPage({ boqId, onBack, onSent }) {
+export function AmendBoqPage({ boqId, onBack, onSent, frame = {} }) {
   const toast = useToast();
   const r = useApi(`/boq/${boqId}/amend-sheet`, [boqId]);
   const [d, setD] = useState(() => readDraft(boqId));
   const [busy, setBusy] = useState(false);
   const [addTo, setAddTo] = useState(null);
+  const [ask, setAsk] = useState(false);
   useEffect(() => { if (d) writeDraft(boqId, d); }, [d, boqId]);
   const sheet = r.data;
   const firstSno = sheet ? Math.max(0, ...sheet.woLines.map((w) => Number(w.sno) || 0)) + 1 : 1;
@@ -189,13 +186,16 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
     return null;
   };
   const gaps = useMemo(() => (d ? d.adds.map(gap) : []), [d]);
-  if (r.error) return <><PageHead back={{ onClick: onBack, label: 'Work order' }} title="BOQ" /><div className="page-body"><ErrorNote error={r.error} onRetry={r.reload} /></div></>;
-  if (!sheet) return <><PageHead back={{ onClick: onBack, label: 'Work order' }} title="BOQ" /><div className="page-body"><Loading what="the BOQ" /></div></>;
+  const fr = { back: onBack, backLabel: frame.backLabel || 'Work order', sub: frame.sub };
+  if (r.error) return <DocFrame {...fr} code="Amendment"><div style={{ padding: 24 }}><ErrorNote error={r.error} onRetry={r.reload} /></div></DocFrame>;
+  if (!sheet) return <DocFrame {...fr} code="Amendment"><div className="df-none"><Loading what="the BOQ" /></div></DocFrame>;
+  const woNo = sheet.workOrder.clientWoNo || sheet.workOrder.docNo;
   if (!d || !d.adds.length) {
     return (
-      <><PageHead back={{ onClick: onBack, label: 'Work order' }} title={sheet.docNo} sub={sheet.site.name} />
-        <div className="page-body"><section className="bq-card" style={{ padding: 24 }}><p style={{ margin: 0 }}>There are no new lines waiting for items. Amend the work order first.</p>
-          <div style={{ marginTop: 14 }}><Btn kind="pri" onClick={onBack}>Back to the work order</Btn></div></section></div></>
+      <DocFrame {...fr} code={`Amend ${woNo}`} sub={fr.sub || sheet.site.name}
+        foot={<><span className="sp" /><Btn kind="pri" onClick={onBack}>Back to the work order</Btn></>}>
+        <div className="df-none">There are no new lines waiting for items. Amend the work order first.</div>
+      </DocFrame>
     );
   }
   const patch = (n, fn) => setD((x) => ({ ...x, adds: x.adds.map((l, k) => (k === n ? fn(l) : l)) }));
@@ -204,42 +204,54 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
   const itemsIn = d.adds.reduce((a, l) => a + l.items.filter((x) => x.item).length, 0);
   const ready = d.adds.filter((_, n) => !gaps[n]).length;
   const allReady = ready === d.adds.length;
-  const send = async () => {
+  const check = () => {
     const g = gaps.findIndex(Boolean);
-    if (g >= 0) return toast(`Line ${firstSno + g}: ${gaps[g]}`, 'bad');
+    if (g >= 0) { toast(`Line ${firstSno + g}: ${gaps[g]}`, 'bad'); return; }
+    setAsk(true);
+  };
+  const send = async () => {
     setBusy(true);
     try {
       const out = await api.post(`/boq/${boqId}/amendments`, payload(sheet, d));
-      dropDraft(boqId); toast(out.message || `${out.docNo} sent for approval.`, 'ok'); onSent();
+      dropDraft(boqId); setAsk(false); toast(out.message || `${out.docNo} sent for approval.`, 'ok'); onSent();
     } catch (e) { toast(e.message, 'bad'); }
     setBusy(false);
-    return undefined;
   };
-  const sub = `${sheet.site.name} · ${sheet.workOrder.clientWoNo || sheet.workOrder.docNo}`;
+  const old = sheet.woLines.reduce((a, w) => a + Number(w.effective_qty) * rateOf(w), 0);
+  const tot = sheet.woLines.reduce((a, w) => a + (d.to[w.boq_wo_line_id] === undefined || d.to[w.boq_wo_line_id] === '' ? Number(w.effective_qty) : Number(d.to[w.boq_wo_line_id]) || 0) * rateOf(w), 0)
+    + d.adds.reduce((a, l) => a + (Number(l.qty) || 0) * ((Number(l.supplyRate) || 0) + (Number(l.instRate) || 0)), 0);
+  const pctD = old ? ((tot - old) / old) * 100 : 0;
+  const pct = Math.round((ready / d.adds.length) * 100);
   return (
-    <>
-      <PageHead back={{ onClick: onBack, label: 'Work order' }} title={`Update ${sheet.docNo}`} sub={sub}
-        badge={<span className="tag warn h1-tag">Work order amendment</span>} />
-      <div className="page-body bq-page">
-        <section className="bq-card">
-          <div className="bq-sum">
-            <Ring parts={[{ v: ready, color: CH[0], name: 'Ready' }, { v: d.adds.length - ready, color: CH_MUTED, name: 'To do' }]} big={`${Math.round((ready / d.adds.length) * 100)}%`} small="" size={52} w={5} />
-            <div><small>New lines</small><b>{`${ready} of ${d.adds.length} ready`}</b></div>
-            <div><small>Items added</small><b>{itemsIn}</b></div>
-            <div><small>Quantities changed</small><b>{changed.length}</b></div>
-            <span className="bq-info" title="Only the new lines need items. Lines whose quantity changed keep their items, and their BOQ quantities follow. Nothing changes until it is approved."><Icon name="info" size={17} /></span>
-          </div>
-          <div className="bq-note info"><Icon name="info" size={16} /><span><b>{`Why: ${d.reason}`}</b>{changed.length ? ` · also ${changed.map((w) => `line ${w.sno} ${num(w.effective_qty)} → ${num(d.to[w.boq_wo_line_id])}`).join(', ')}` : ''}</span></div>
-          <div className="bq-scroll">
-            <table className="bq">
-              <thead>
+    <DocFrame {...fr} code={`Amend ${woNo}`} sub={fr.sub || sheet.site.name} progress={pct}
+      tags={<><span className="tag warn">Amendment · draft</span><span className="tag df-pct">{`${pct}% ready`}</span></>}
+      actions={<>
+        <span className="bq-save ok" role="status"><Icon name="check" size={14} />Saved</span>
+        <span className="df-chip">Quantities changed <b>{changed.length}</b></span>
+        <span className="df-chip">Value <b className={pctD >= 0 ? 'up' : 'dn'}>{`${pctD >= 0 ? '+' : '−'}${Math.abs(pctD).toFixed(1)}%`}</b></span>
+      </>}
+      info={<>
+        <div><small>Why</small><b>{d.reason}</b></div>
+        <div><small>Items added</small><b>{itemsIn}</b></div>
+        {changed.length ? <div><small>Also changed</small><b>{changed.map((w) => `line ${w.sno} ${num(w.effective_qty)} → ${num(d.to[w.boq_wo_line_id])}`).join(', ')}</b></div> : null}
+        <div className="df-how"><Icon name="info" size={15} />Only the new lines need items. Lines whose quantity changed keep their items, and their BOQ quantities follow. Nothing changes until it is approved.</div>
+      </>}
+      banner={<DocSteps step={2} labels={['Changes', 'Items for new lines']} onStep={(n) => (n === 1 ? onBack() : null)} />}
+      foot={<>
+        {canWrite('/items') ? <button type="button" className="bq-link" onClick={() => setAddTo(d.adds.length - 1)}><Icon name="plus" size={14} />New item in the master</button> : null}
+        <span className="sp" />
+        <Btn kind="sec" icon="arrowLeft" onClick={onBack}>Back to the changes</Btn>
+        <Btn kind="pri" icon="send" disabled={busy || !allReady} title={allReady ? '' : 'Every new line needs its items first'} onClick={check}>Send for approval</Btn>
+      </>}>
+      <table className="bq">
+        <thead>
                 <tr>
                   <th style={{ width: 52 }}>Sl</th><th style={{ width: 100 }}>Item code</th><th style={{ minWidth: 300 }}>Description</th><th style={{ width: 80 }}>Unit</th>
                   <th className="c" style={{ width: 120 }}>Item qty</th><th className="r" style={{ width: 96 }}>BOQ qty</th><th className="r" style={{ width: 110 }}>Estimate</th>
                   <th style={{ width: 180 }}>Makes</th><th style={{ width: 44 }} />
                 </tr>
               </thead>
-              <tbody>
+        <tbody>
                 {d.adds.map((l, n) => {
                   const sno = firstSno + n;
                   const ra = Number(l.qty) === 0;
@@ -272,23 +284,14 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
                           <td className="r"><button className="btn sm ghost" aria-label="Remove this item" onClick={() => patch(n, (y) => ({ ...y, items: y.items.length > 1 ? y.items.filter((_, k) => k !== j) : [blankItem()] }))}><Icon name="x" size={14} /></button></td>
                         </tr>
                       ))}
-                      <tr><td colSpan={2} /><td colSpan={8} className="bq-addrow">
+                      <tr className="add-row"><td colSpan={2} /><td colSpan={8} className="bq-addrow">
                         <button type="button" className="bq-add" onClick={() => patch(n, (y) => ({ ...y, items: [...y.items, blankItem()] }))}><Icon name="plus" size={14} />Add an item: type its code or name</button>
                       </td></tr>
                     </Fragment>
                   );
                 })}
               </tbody>
-            </table>
-          </div>
-          <footer className="bq-foot">
-            {canWrite('/items') ? <button type="button" className="bq-link" onClick={() => setAddTo(d.adds.length - 1)}><Icon name="plus" size={14} />New item in the master</button> : null}
-            <span className="sp" />
-            <Btn kind="sec" onClick={onBack}>Back to the work order</Btn>
-            <Btn kind="pri" icon="send" disabled={busy || !allReady} title={allReady ? '' : 'Every new line needs its items first'} onClick={send}>Send amendment for approval</Btn>
-          </footer>
-        </section>
-      </div>
+      </table>
       {addTo != null ? (
         <AddToMaster onClose={() => setAddTo(null)} onSaved={async (saved) => {
           const n = addTo; setAddTo(null);
@@ -299,7 +302,8 @@ export function AmendBoqPage({ boqId, onBack, onSent }) {
           } catch (e) { toast(e.message, 'bad'); }
         }} />
       ) : null}
-    </>
+      {ask ? <SendAsk woNo={woNo} delta={pctD} added={d.adds.length} changed={changed.length} why={d.reason} busy={busy} onClose={() => setAsk(false)} onSend={send} /> : null}
+    </DocFrame>
   );
 }
 
@@ -363,7 +367,7 @@ export function AmendDialog({ amId, n, woNo, siteName, money = true, onClose, on
  * or sent back): the same screen as an amendment, but saving changes the
  * work order straight away. New lines then need their items in the BOQ.
  */
-export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
+export function WoEditInline({ w, boqNo, frame = {}, onCancel, onSaved, onToBoq }) {
   const toast = useToast();
   const lines = w.lines || [];
   const [to, setTo] = useState({});
@@ -398,21 +402,24 @@ export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
     setBusy(false);
     return undefined;
   };
+  const pctD = old ? (delta / old) * 100 : 0;
+  const woNo = w.clientWoNo || w.docNo;
   return (
-    <>
-      <section className="sh2-panel wo-card amending">
-        <header>
-          <div><h3>{`Amend ${w.clientWoNo || w.docNo}`}</h3><small>{boqNo ? `${boqNo} is not locked yet, so the work order changes as soon as you save` : 'No BOQ yet, so the work order changes as soon as you save'}</small></div>
-          <span className="wo-acts"><Btn kind="sec" icon="plus" onClick={() => setAdds((xs) => [...xs, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '' }])}>Add a line</Btn></span>
-        </header>
-        <div className="am-sum">
-          <div><small>Lines added</small><b>{added.length}</b></div>
-          <div><small>Quantities changed</small><b>{changed.length}</b></div>
-          <div><small>Value change</small><b className={delta >= 0 ? 'up' : 'dn'}>{`${delta >= 0 ? '+' : '−'}${M(Math.abs(delta)).replace('−', '')}`}</b></div>
-          <div><small>New contract value</small><b>{M(tot)}</b></div>
-        </div>
-        <div className="wo-sc">
-          <table className="lt am-t">
+    <DocFrame back={frame.back || onCancel} backLabel={frame.backLabel || woNo} sub={frame.sub} code={`Amend ${woNo}`}
+      tags={<span className="tag neutral">{boqNo ? 'BOQ not locked yet' : 'No BOQ yet'}</span>}
+      actions={<>
+        <span className="df-chip">Lines added <b>{added.length}</b></span>
+        <span className="df-chip">Quantities changed <b>{changed.length}</b></span>
+        <span className="df-chip">Value <b className={delta >= 0 ? 'up' : 'dn'}>{`${delta >= 0 ? '+' : '−'}${Math.abs(pctD).toFixed(1)}%`}</b></span>
+      </>}
+      info={<div className="df-how"><Icon name="info" size={15} />{boqNo ? `${boqNo} is not locked yet, so the work order changes as soon as you save. New lines go on the BOQ to fill with their items.` : 'There is no BOQ yet, so the work order changes as soon as you save.'}</div>}
+      foot={<>
+        <button type="button" className="bq-link" onClick={() => setAdds((xs) => [...xs, { description: '', uom: 'nos', qty: '', supplyRate: '', instRate: '' }])}><Icon name="plus" size={14} />Add a line</button>
+        <span className="sp" />
+        <Btn kind="sec" onClick={onCancel}>Close</Btn>
+        <Btn kind="pri" disabled={busy} onClick={save}>Save changes</Btn>
+      </>}>
+      <table className="lt am-t">
             <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th><th /></tr></thead>
             <tbody>
               {lines.map((l) => {
@@ -442,16 +449,28 @@ export function WoEditInline({ w, boqNo, onCancel, onSaved, onToBoq }) {
               ))}
             </tbody>
           </table>
-        </div>
-        {boqNo ? <div className="am-warn" style={{ marginTop: 16 }}><Icon name="info" size={16} /><span>{`${boqNo} is a draft. Saving puts the new lines on it, to fill with their items before it is locked.`}</span></div> : <div style={{ height: 16 }} />}
-      </section>
-      <div className="am-bar"><span className="sp" /><Btn kind="sec" onClick={onCancel}>Cancel</Btn><Btn kind="pri" disabled={busy} onClick={save}>Save changes</Btn></div>
       {ask ? (
         <Modal title="Add the new lines to the BOQ" sub={`${w.clientWoNo || w.docNo} · ${boqNo}`} onClose={() => { setAsk(null); onSaved(); }}
           footer={<><span className="sp" /><Btn kind="sec" onClick={() => { setAsk(null); onSaved(); }}>Not yet</Btn><Btn kind="pri" icon="list" onClick={() => { setAsk(null); onToBoq(); }}>Update the BOQ</Btn></>}>
           <p style={{ margin: 0 }}>{`The work order has ${plural(ask, 'new line')}. Each one needs the items it takes in ${boqNo} before the BOQ can be locked.`}</p>
         </Modal>
       ) : null}
-    </>
+    </DocFrame>
+  );
+}
+
+/** The one question before an amendment goes: to whom, what changes, why. */
+function SendAsk({ n, woNo, delta, added, changed, why, busy, onClose, onSend }) {
+  return (
+    <Modal title={n ? `Send amendment ${n} for approval` : 'Send the amendment for approval'} sub={woNo} onClose={onClose}
+      footer={<><span className="sp" /><Btn kind="sec" onClick={onClose}>Cancel</Btn><Btn kind="pri" icon="send" disabled={busy} onClick={onSend}>{busy ? 'Sending…' : 'Send for approval'}</Btn></>}>
+      <div className="rv-grid" style={{ marginBottom: 14 }}>
+        <div><small>Goes</small><b>For approval</b><small>ending with Management</small></div>
+        <div><small>Value change</small><b>{`${delta >= 0 ? '+' : '−'}${Math.abs(delta).toFixed(1)}%`}</b>
+          <small>{[added ? plural(added, 'line') + ' added' : '', changed ? plural(changed, 'quantity', 'quantities') + ' changed' : ''].filter(Boolean).join(', ')}</small></div>
+      </div>
+      <p style={{ margin: '0 0 8px' }}><b>Why:</b> {why}</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>The work order and BOQ change once it is approved. Until then the site works to the current version.</p>
+    </Modal>
   );
 }

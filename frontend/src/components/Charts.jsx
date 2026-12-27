@@ -17,12 +17,12 @@ const smooth = (pts, floor = Infinity) => {
   return d;
 };
 
-/** series: [{ name, color, v: [numbers] }], labels: [text] (one per point). */
-export function AreaChart({ labels, series, h = 280 }) {
+/** series: [{ name, color, v: [numbers] }], labels: [text] (one per point). pct: values are 0 to 100, shown with %. */
+export function AreaChart({ labels, series, h = 280, pct = false }) {
   const [at, setAt] = useState(null);
-  const W = 960; const H = h; const L = 8; const B = 26; const T = 14; const R = 8;
+  const W = 960; const H = h; const L = pct ? 46 : 8; const B = 26; const T = 14; const R = 8;
   const n = labels.length;
-  const mx = Math.max(2, ...series.flatMap((s) => s.v)) * 1.2;
+  const mx = pct ? 100 : Math.max(2, ...series.flatMap((s) => s.v)) * 1.2;
   const x = (i) => L + (i / Math.max(1, n - 1)) * (W - L - R);
   const y = (v) => T + (H - T - B) * (1 - v / mx);
   const every = Math.max(1, Math.ceil(n / 8));
@@ -36,6 +36,7 @@ export function AreaChart({ labels, series, h = 280 }) {
     <svg className="ch-area" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={series.map((s) => s.name).join(' and ')} onMouseMove={move} onMouseLeave={() => setAt(null)}>
       <defs>{series.map((s, k) => <linearGradient key={k} id={`ch-a${k}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={s.color} stopOpacity=".32" /><stop offset="1" stopColor={s.color} stopOpacity=".03" /></linearGradient>)}</defs>
       {[1, 2, 3].map((g) => <line key={g} className="gl" x1={L} x2={W - R} y1={T + ((H - T - B) * g) / 4} y2={T + ((H - T - B) * g) / 4} />)}
+      {pct ? [0, 25, 50, 75, 100].map((v) => <text key={v} className="ax" x={L - 8} y={y(v) + 4} textAnchor="end">{`${v}%`}</text>) : null}
       {series.map((s, k) => {
         const line = smooth(s.v.map((v, i) => [x(i), y(v)]), y(0));
         return <g key={k}><path d={`${line} L${x(n - 1)},${y(0)} L${x(0)},${y(0)} Z`} fill={`url(#ch-a${k})`} /><path d={line} fill="none" stroke={s.color} strokeWidth="2" /></g>;
@@ -48,7 +49,7 @@ export function AreaChart({ labels, series, h = 280 }) {
           <g transform={`translate(${tipX},${T + 6})`}>
             <rect width="190" height={28 + series.length * 17} rx="8" fill="var(--ink)" />
             <text x="12" y="20" className="tip b">{labels[at]}</text>
-            {series.map((s, j) => <g key={j} transform={`translate(12,${38 + j * 17})`}><rect y="-8" width="8" height="8" rx="2" fill={s.color} /><text x="14" y="0" className="tip">{s.name}</text><text x="166" y="0" textAnchor="end" className="tip">{s.v[at]}</text></g>)}
+            {series.map((s, j) => <g key={j} transform={`translate(12,${38 + j * 17})`}><rect y="-8" width="8" height="8" rx="2" fill={s.color} /><text x="14" y="0" className="tip">{s.name}</text><text x="166" y="0" textAnchor="end" className="tip">{pct ? `${s.v[at]}%` : s.v[at]}</text></g>)}
           </g>
         </g>
       ) : null}

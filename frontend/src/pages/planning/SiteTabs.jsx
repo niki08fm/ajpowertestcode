@@ -8,63 +8,84 @@ import { Icon } from '../../components/icons';
 import { M, D, days, todayIso } from '../../lib/fmt';
 import { CH } from '../../components/Charts';
 import { WoAmendEdit, WoEditInline } from './WoAmend';
+import DocFrame, { DocFind, findMatch } from '../../components/DocFrame';
 
 /* The site page's Work order, Team and History tabs (Planning prototype, 25 Dec 2026). */
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const num = (n) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 });
 
-/** The work order: number and date, a summary strip, every line in a table that scrolls inside the card. */
-export function WoTab({ site, w, money, canAmend, canEdit, onAmend, docs, amending, boqId, boqNo, amendments = [], onAmendStop, onItems, onSent, onAmView, onToBoq, lockedWhy }) {
+/** The work order over the whole window (prototype, 27 Dec 2026): the lines under a fixed head, the total
+    fixed at the foot, details behind the info icon, Amend in the footer. Amending happens in the same frame. */
+export function WoTab({ site, w, money, canAmend, canEdit, onAmend, docs, amending, boqId, boqNo, amendments = [], onAmendStop, onItems, onSent, onAmView, onToBoq, lockedWhy, back, backLabel }) {
+  const [q, setQ] = useState('');
   const wo = site.workOrder;
-  if (!w) return <section className="sh2-panel"><Loading what="the work order" /></section>;
+  const woNo = w?.clientWoNo || wo?.docNo || 'Work order';
+  const sub = `${site.name}${site.client?.name ? ` · ${site.client.name}` : ''}`;
+  if (!w) return <DocFrame back={back} backLabel={backLabel} code={woNo} sub={sub}><div className="df-none"><Loading what="the work order" /></div></DocFrame>;
   const ams = [...amendments].sort((a, b) => a.id - b.id);
   const waiting = ams.find((a) => a.status === 'SUBMITTED');
   const nextNo = ams.filter((a) => a.status !== 'RETURNED').length + 1;
-  if (amending && canEdit) return <WoEditInline w={w} boqNo={boqId ? boqNo : null} onCancel={onAmendStop} onSaved={onSent} onToBoq={onToBoq} />;
+  const frame = { back: onAmendStop, backLabel: woNo, sub };
+  if (amending && canEdit) return <WoEditInline w={w} boqNo={boqId ? boqNo : null} frame={frame} onCancel={onAmendStop} onSaved={onSent} onToBoq={onToBoq} />;
   if (amending && boqId && !waiting) {
-    return <WoAmendEdit boqId={boqId} woNo={w.clientWoNo || wo?.docNo} nextNo={nextNo} onCancel={onAmendStop} onItems={onItems} onSent={onSent} />;
+    return <WoAmendEdit boqId={boqId} woNo={woNo} nextNo={nextNo} frame={frame} onCancel={onAmendStop} onItems={onItems} onSent={onSent} />;
   }
   const lines = w.lines || [];
   const eq = (l) => Number(l.qty) + (Number(l.amended) || 0);
   const sup = lines.reduce((a, l) => a + eq(l) * Number(l.supply_rate || 0), 0); const ins = lines.reduce((a, l) => a + eq(l) * Number(l.inst_rate || 0), 0); const tot = sup + ins || Number(w.value) || 0;
+  const shown = lines.filter((l) => !q || findMatch(q, l.sno, l.description));
+  const lastOk = [...ams].reverse().find((a) => a.status === 'APPROVED');
+  const sentBack = !waiting ? [...ams].reverse().find((a) => a.status === 'RETURNED') : null;
+  const pctOf = (v) => (tot ? Math.round((v / tot) * 100) : 0);
+  const tags = <><span className="tag neutral">{lastOk ? `Amendment ${ams.indexOf(lastOk) + 1}` : 'Original'}</span>
+    {waiting ? <span className="tag info">{`Amendment ${ams.indexOf(waiting) + 1} · with approval`}</span> : null}</>;
+  const info = (
+    <>
+      <div><small>Loaded</small><b>{w.woDate ? D(w.woDate) : '—'}</b></div>
+      {w.clientWoNo && wo?.docNo ? <div><small>Our number</small><b>{wo.docNo}</b></div> : null}
+      {money ? (
+        <div className="w2"><small>Supply and installation</small>
+          <div className="wo-bar"><i style={{ width: `${pctOf(sup)}%`, background: CH[0] }} /><i style={{ width: `${pctOf(ins)}%`, background: CH[2] }} /></div>
+          <div className="wo-leg"><span><i style={{ background: CH[0] }} />{`Supply ${pctOf(sup)}%`}</span><span><i style={{ background: CH[2] }} />{`Installation ${pctOf(ins)}%`}</span></div>
+        </div>) : null}
+      <div className="w2"><small>Versions</small>
+        <div className="wo-ver-chips"><span className="wo-chip">{`Original · ${w.woDate ? D(w.woDate) : ''}`}</span>
+          {ams.map((a, i) => <button key={a.id} type="button" className={`wo-chip go${a.status === 'APPROVED' ? '' : ' wait'}`} onClick={() => onAmView(a.id, i + 1)}>{`Amendment ${i + 1} · ${D(a.at)}`}</button>)}</div>
+      </div>
+    </>
+  );
+  const banner = waiting ? (
+    <div className="bq-note info"><Icon name="clock" size={16} /><span><b>{`Amendment ${ams.indexOf(waiting) + 1} is with its approvers.`}</b>{' It changes the work order once it is approved.'}</span>
+      <span className="sp" /><button type="button" className="bq-link" onClick={() => onAmView(waiting.id, ams.indexOf(waiting) + 1)}>View it</button></div>
+  ) : sentBack ? (
+    <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Amendment ${ams.indexOf(sentBack) + 1} was sent back.`}</b>{' Change it and send it again.'}</span></div>
+  ) : null;
+  const foot = (
+    <>
+      <span className="muted">{plural(lines.length, 'line')}</span>
+      <span className="sp" />
+      {!canEdit && !canAmend && lockedWhy ? <span className="tag info" title={lockedWhy}>Work order locked</span> : null}
+      <Btn kind="sec" onClick={back}>Close</Btn>
+      {canEdit ? <Btn kind="pri" icon="edit" onClick={onAmend}>Amend work order</Btn> : null}
+      {canAmend && waiting ? <Btn kind="sec" icon="clock" disabled title={`Amendment ${ams.indexOf(waiting) + 1} is with approval`}>Amend work order</Btn> : null}
+      {canAmend && !waiting ? <Btn kind="pri" icon="edit" onClick={onAmend}>{sentBack ? 'Change the amendment' : 'Amend work order'}</Btn> : null}
+    </>
+  );
   return (
-    <section className="sh2-panel wo-card">
-      <header>
-        <div><h3>{w.clientWoNo || wo?.docNo}</h3><small>{`Loaded ${w.woDate ? D(w.woDate) : ''}${w.clientWoNo ? ` · ours ${wo?.docNo}` : ''}`}</small></div>
-        <span className="wo-acts">
-          {docs}
-          {canEdit ? <Btn kind="pri" icon="edit" onClick={onAmend}>Amend work order</Btn> : null}
-          {!canEdit && !canAmend && lockedWhy ? <span className="tag info" title={lockedWhy}>Work order locked</span> : null}
-          {canAmend && waiting ? <Btn kind="sec" icon="clock" onClick={() => onAmView(waiting.id, ams.indexOf(waiting) + 1)}>{`Amendment ${ams.indexOf(waiting) + 1} with approval`}</Btn> : null}
-          {canAmend && !waiting ? <Btn kind="pri" icon="edit" onClick={onAmend}>{ams.some((a) => a.status === 'RETURNED') ? 'Change the amendment' : 'Amend work order'}</Btn> : null}
-        </span>
-      </header>
-      <div className="wo-sum">
-        {money ? <div className="wo-f"><small>Contract value</small><b>{M(tot)}</b><span>{plural(lines.length, 'line')}</span></div>
-          : <div className="wo-f"><small>Lines</small><b>{lines.length}</b><span>in the work order</span></div>}
-        {money ? (
-          <div className="wo-split"><small>Supply and installation</small>
-            <div className="wo-bar"><i style={{ width: `${tot ? (sup / tot) * 100 : 0}%`, background: CH[0] }} /><i style={{ width: `${tot ? (ins / tot) * 100 : 0}%`, background: CH[2] }} /></div>
-            <div className="wo-leg"><span><i style={{ background: CH[0] }} />{`Supply ${M(sup)}`}</span><span><i style={{ background: CH[2] }} />{`Installation ${M(ins)}`}</span></div>
-          </div>) : <div className="wo-split" />}
-        <div className="wo-ver"><small>Versions</small>
-          <div><span className="wo-chip">{`Original · ${w.woDate ? D(w.woDate) : ''}`}</span>
-            {ams.map((a, i) => <button key={a.id} type="button" className={`wo-chip go${a.status === 'APPROVED' ? '' : ' wait'}`} onClick={() => onAmView(a.id, i + 1)}>{`Amendment ${i + 1} · ${D(a.at)}`}</button>)}</div>
-        </div>
-      </div>
-      <div className="wo-sc">
-        <table className="lt">
-          <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th>{money ? <><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th></> : null}</tr></thead>
-          <tbody>{lines.map((l) => (
-            <tr key={l.id} className={l.amendment_id || Number(l.amended) ? 'amd' : ''}><td>{l.sno}</td>
-              <td>{l.description}{l.amendment_id ? <span className="am-sub">Added in an amendment</span> : Number(l.amended) ? <span className="am-sub">{`Amended: qty ${num(l.qty)} to ${num(eq(l))}`}</span> : null}</td><td>{l.uom}</td>
-              <td className="r">{Number(eq(l)) ? num(eq(l)) : 'RA'}</td>
-              {money ? <><td className="r">{inr(l.supply_rate)}</td><td className="r">{inr(l.inst_rate)}</td><td className="r"><b>{inr(eq(l) * (Number(l.supply_rate || 0) + Number(l.inst_rate || 0)))}</b></td></> : null}</tr>))}</tbody>
-          {money ? <tfoot><tr><td /><td><b>Total</b></td><td /><td /><td className="r"><b>{inr(sup)}</b></td><td className="r"><b>{inr(ins)}</b></td><td className="r"><b>{inr(tot)}</b></td></tr></tfoot> : null}
-        </table>
-      </div>
-    </section>
+    <DocFrame back={back} backLabel={backLabel} code={woNo} tags={tags} sub={sub} info={info} banner={banner} foot={foot}
+      actions={<><DocFind value={q} onChange={setQ} placeholder="Find a line" />{docs}</>}>
+      <table className="lt">
+        <thead><tr><th>Sl</th><th>Description</th><th>Unit</th><th className="r">Qty</th>{money ? <><th className="r">Supply rate</th><th className="r">Install rate</th><th className="r">Value</th></> : null}</tr></thead>
+        <tbody>{shown.map((l) => (
+          <tr key={l.id} className={`go${l.amendment_id || Number(l.amended) ? ' amd' : ''}`}><td>{l.sno}</td>
+            <td className="desc">{l.description}{l.amendment_id ? <span className="am-sub">Added in an amendment</span> : Number(l.amended) ? <span className="am-sub">{`Amended: qty ${num(l.qty)} to ${num(eq(l))}`}</span> : null}</td><td>{l.uom}</td>
+            <td className="r">{Number(eq(l)) ? num(eq(l)) : 'RA'}</td>
+            {money ? <><td className="r">{inr(l.supply_rate)}</td><td className="r">{inr(l.inst_rate)}</td><td className="r"><b>{inr(eq(l) * (Number(l.supply_rate || 0) + Number(l.inst_rate || 0)))}</b></td></> : null}</tr>))}</tbody>
+        {money ? <tfoot><tr><td /><td><b>Total</b></td><td /><td /><td className="r"><b>{inr(sup)}</b></td><td className="r"><b>{inr(ins)}</b></td><td className="r"><b>{inr(tot)}</b></td></tr></tfoot> : null}
+      </table>
+      {q && !shown.length ? <div className="df-none">No line matches.</div> : null}
+    </DocFrame>
   );
 }
 

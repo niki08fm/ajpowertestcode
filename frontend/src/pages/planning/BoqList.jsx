@@ -2,6 +2,7 @@ import { lineNeedsSaving, linePayload } from './boqSubmission';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp, PageHead } from '../../App';
+import DocFrame, { DocFind, DocIcon, findMatch } from '../../components/DocFrame';
 import { AmendSheet, BoqHistory } from './BoqAmend';
 import { NewItem } from './Items';
 import { api, qty, qtyRa, canWrite, plural, dmy } from '../../api';
@@ -170,7 +171,7 @@ const Frame = ({ page, title, sub, onClose, actions, children }) => (page
 
 const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
 
-export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }) {
+export function BoqSheet({ boqId, onClose, onHistory, onAmend, onLocked, page, backLabel }) {
   const id = boqId;
   const toast = useToast();
   const ask = useDialog();
@@ -192,6 +193,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
   // be forgotten, and no ceiling unless Planning chooses one.
   const [policy, setPolicy] = useState(null);
   const [sendNote, setSendNote] = useState('');
+  const [q, setQ] = useState('');        // find a line or item (full-window view)
+  const [fold, setFold] = useState(false);  // work order lines only
 
   const blank = () => ({ item: null, makes: [], itemQty: '1', est: '', estManual: false });
 
@@ -333,11 +336,11 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
   }, [sheetOpen]);
 
   if (loading && !data) {
-    return page ? <><PageHead back={{ onClick: onClose, label: backLabel || 'Back' }} title="BOQ" /><div className="page-body"><Loading what="the BOQ" /></div></>
+    return page ? <DocFrame back={onClose} backLabel={backLabel || 'Back'} code="BOQ"><div className="df-none"><Loading what="the BOQ" /></div></DocFrame>
       : <Modal full title="BOQ" onClose={onClose}><Loading what="the BOQ" /></Modal>;
   }
   if (error) {
-    return page ? <><PageHead back={{ onClick: onClose, label: backLabel || 'Back' }} title="BOQ" /><div className="page-body"><ErrorNote error={error} onRetry={reload} /></div></>
+    return page ? <DocFrame back={onClose} backLabel={backLabel || 'Back'} code="BOQ"><div style={{ padding: 24 }}><ErrorNote error={error} onRetry={reload} /></div></DocFrame>
       : (
         <Modal full title="BOQ" onClose={onClose}>
           <div className="pad"><ErrorNote error={error} onRetry={reload} /></div>
@@ -414,8 +417,8 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
         ...(sendNote.trim() ? { note: sendNote.trim() } : {}),
       });
       setSubmitOpen(false);
-      reload();
       toast(r.message || `${r.docNo} is locked`, 'ok');
+      if (onLocked) onLocked(r); else reload();
     } catch (e) { toast(e.message, 'bad'); }
     finally { setSending(false); }
   };
@@ -460,7 +463,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
   const polLabel = !policy || policy === 'none' ? 'No ceiling' : policy === 'stop' ? 'Hard stop' : `Up to ${policy}%`;
   const pct = data.ofLines ? Math.round((data.prepared / data.ofLines) * 100) : 0;
   const amendBtn = k !== 'DRAFT' && k !== 'RETURNED' && onAmend && canWrite(`/boq/${id}/amendments`)
-    ? <Btn kind="sec" icon="edit" onClick={onAmend}>{data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}</Btn> : null;
+    ? <Btn kind={k === 'AMEND' && !data.openAmendment ? 'pri' : 'sec'} icon="edit" onClick={onAmend}>{data.openAmendment ? (data.openAmendment.status === 'RETURNED' ? `${data.openAmendment.docNo} · sent back` : `${data.openAmendment.docNo} · with approvers`) : 'Amend work order'}</Btn> : null;
   const headActs = (
     <>
       {saveState ? (
@@ -478,23 +481,58 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
   const subTxt = `${data.site.name} · ${data.client || ''} · ${data.workOrder.clientWoNo || data.workOrder.docNo}`;
   const badge = k === 'DRAFT' ? <span className="tag kind h1-tag">{`Draft · ${data.prepared} of ${data.ofLines}`}</span> : <Status tone={words.tone} label={words.label} hint={words.hint} />;
 
-  return (
+  /* the full-window view (prototype, 27 Dec 2026): details behind the info icon, find, fold */
+  const lineFound = (w, lid) => !q || findMatch(q, w.sno, w.description,
+    ...(w.items || []).map((i) => `${i.item_code} ${i.item_name}`),
+    ...((edit[lid]?.items) || []).map((r) => `${r.item?.code || ''} ${r.item?.name || ''}`));
+  const docActs = (
     <>
-      {page ? <PageHead back={{ onClick: close, label: backLabel || data.site.name }} title={titleTxt} badge={badge} sub={subTxt} actions={headActs} /> : null}
-      <Frame page={page} title={titleTxt} sub={subTxt} onClose={close} actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{badge}{headActs}</span>}>
-        <section className="bq-card">
-          <div className="bq-sum">
-            <Ring parts={[{ v: data.prepared, color: CH[0], name: 'Prepared' }, { v: Math.max(0, data.ofLines - data.prepared), color: CH_MUTED, name: 'To prepare' }]} big={`${pct}%`} small="" size={52} w={5} />
-            <div><small>Lines prepared</small><b>{`${data.prepared} of ${data.ofLines}`}</b></div>
-            <div><small>Item lines</small><b>{itemLines}</b>{editable && data.ofLines - data.prepared > 0 ? <em className="bq-need">{`${plural(data.ofLines - data.prepared, 'line')} need${data.ofLines - data.prepared === 1 ? 's' : ''} an item`}</em> : null}</div>
-            <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you lock'}</b></div>
-            <span className="bq-info" title="Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference."><Icon name="info" size={17} /></span>
-          </div>
-          {returned ? (
-            <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and lock it.'}</span></div>
-          ) : null}
-          <div className="bq-scroll">
-              <table className="bq">
+      {saveState ? (
+        <span className={`bq-save ${saveState[0]}`} role="status" aria-live="polite" title={saveTip}>
+          <Icon name={saveState[0] === 'ok' ? 'check' : saveState[0] === 'bad' ? 'alert' : 'clock'} size={14} />{saveState[1]}
+        </span>
+      ) : null}
+      {editable && (save.status === 'failed' || (dirtyNow && save.status !== 'waiting')) ? <Btn kind="sec" disabled={busyNow} onClick={() => saveAll({ quiet: false })}>Save</Btn> : null}
+      <DocFind value={q} onChange={setQ} />
+      <DocIcon icon={fold ? 'chevronDown' : 'list'} label={fold ? 'Show the items' : 'Work order lines only'} on={fold} onClick={() => setFold(!fold)} />
+      {onHistory ? <DocIcon icon="history" label="History" onClick={onHistory} /> : null}
+      <span className="ib-more"><DocMenu kind="" label="" icon="download" items={boqDocs(data, toast)} /></span>
+    </>
+  );
+  const docInfo = (
+    <>
+      <div><small>Work order</small><b>{data.workOrder.clientWoNo || data.workOrder.docNo}</b></div>
+      {data.client ? <div><small>Client</small><b>{data.client}</b></div> : null}
+      <div><small>Lines prepared</small><b>{`${pct}%`}</b></div>
+      <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you lock'}</b></div>
+      <div className="df-how"><Icon name="info" size={15} />Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference.</div>
+    </>
+  );
+  const docBanner = returned ? (
+    <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and lock it.'}</span></div>
+  ) : k === 'AMEND' ? (
+    <div className="bq-note"><Icon name="alert" size={16} /><span><b>Amendment due.</b> PRNs went past the estimate. Change it through a work order amendment.</span></div>
+  ) : null;
+  const docFoot = editable ? (
+    <>
+      {canWrite('/items')
+        ? <button type="button" className="bq-link" onClick={() => setAddItem(data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]) || data.woLines[0])}><Icon name="plus" size={14} />New item in the master</button>
+        : <button type="button" className="bq-link" onClick={() => setAskStore(data.woLines[0])}><Icon name="plus" size={14} />Item not in the master? Ask Store</button>}
+      <span className="sp" />
+      {data.ofLines - data.prepared > 0 ? <span className="muted">{`${plural(data.ofLines - data.prepared, 'line')} left to prepare`}</span> : null}
+      <Btn kind="sec" onClick={close}>Close</Btn>
+      <Btn kind="pri" icon="lock" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>Lock BOQ</Btn>
+    </>
+  ) : (
+    <>
+      <span className="muted">{k === 'AMEND' ? 'Locked. Lines past the estimate change through a work order amendment.' : 'Locked. Changes go through a work order amendment.'}</span>
+      <span className="sp" />
+      <Btn kind="sec" onClick={close}>Close</Btn>
+      {amendBtn}
+    </>
+  );
+  const tableEl = (
+              <table className={`bq${fold ? ' fold' : ''}`}>
                 <thead>
                   <tr>
                     <th style={{ width: 52 }}>Sl</th>
@@ -511,7 +549,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
                 <tbody>
                   {onSheet.map((lid) => {
                     const w = data.woLines.find((x) => x.wo_line_id === lid);
-                    if (!w) return null;
+                    if (!w || !lineFound(w, lid)) return null;
                     const ed = edit[lid];
                     if (locked) {
                       return (
@@ -634,7 +672,7 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
                           </tr>
                         ))}
 
-                        <tr>
+                        <tr className="add-row">
                           <td colSpan={2} />
                           <td colSpan={8} className="bq-addrow">
                             <button type="button" className="bq-add" onClick={() => patch(lid, (x) => ({
@@ -649,9 +687,9 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
                   })}
                 </tbody>
               </table>
-            </div>
-
-          <footer className="bq-foot">
+  );
+  const footEl = (
+    <>
             {editable ? (canWrite('/items')
               ? <button type="button" className="bq-link" onClick={() => setAddItem(data.woLines.find((w) => w.wo_line_id === onSheet[onSheet.length - 1]) || data.woLines[0])}><Icon name="plus" size={14} />New item in the master</button>
               : <button type="button" className="bq-link" onClick={() => setAskStore(data.woLines[0])}><Icon name="plus" size={14} />Item not in the master? Ask Store</button>) : null}
@@ -659,9 +697,10 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
             {editable && data.ofLines - data.prepared > 0 ? <span className="bq-left">{`${plural(data.ofLines - data.prepared, 'line')} left to prepare`}</span> : null}
             <Btn kind="sec" onClick={close}>Close</Btn>
             {editable ? <Btn kind="pri" icon="lock" disabled={!allDone} title={allDone ? '' : 'Prepare every work order line first'} onClick={() => setSubmitOpen(true)}>Lock BOQ</Btn> : null}
-          </footer>
-        </section>
-      </Frame>
+    </>
+  );
+  const modals = (
+    <>
 
       {addItem && (
         <AddToMaster
@@ -717,6 +756,40 @@ export function BoqSheet({ boqId, onClose, onHistory, onAmend, page, backLabel }
           </label>
         </Modal>
       )}
+    </>
+  );
+  if (page) {
+    const shownN = onSheet.filter((lid) => { const w = data.woLines.find((x) => x.wo_line_id === lid); return w && lineFound(w, lid); }).length;
+    return (
+      <DocFrame back={close} backLabel={backLabel || data.site.name} code={data.docNo}
+        tags={<>{badge}{editable ? <span className="tag df-pct">{`${pct}% prepared`}</span> : null}</>}
+        sub={`${data.site.name}${data.client ? ` · ${data.client}` : ''}`} progress={editable ? pct : null}
+        actions={docActs} info={docInfo} banner={docBanner} foot={docFoot}>
+        {tableEl}
+        {q && !shownN ? <div className="df-none">No line or item matches.</div> : null}
+        {modals}
+      </DocFrame>
+    );
+  }
+  return (
+    <>
+      <Frame page={page} title={titleTxt} sub={subTxt} onClose={close} actions={<span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>{badge}{headActs}</span>}>
+        <section className="bq-card">
+          <div className="bq-sum">
+            <Ring parts={[{ v: data.prepared, color: CH[0], name: 'Prepared' }, { v: Math.max(0, data.ofLines - data.prepared), color: CH_MUTED, name: 'To prepare' }]} big={`${pct}%`} small="" size={52} w={5} />
+            <div><small>Lines prepared</small><b>{`${data.prepared} of ${data.ofLines}`}</b></div>
+            <div><small>Item lines</small><b>{itemLines}</b>{editable && data.ofLines - data.prepared > 0 ? <em className="bq-need">{`${plural(data.ofLines - data.prepared, 'line')} need${data.ofLines - data.prepared === 1 ? 's' : ''} an item`}</em> : null}</div>
+            <div><small>Past the estimate</small><b>{locked || returned ? polLabel : 'Chosen when you lock'}</b></div>
+            <span className="bq-info" title="Item qty is how many go into one unit of the work order line; BOQ qty follows from it. The estimate is yours to type and the items follow it unless you type one of theirs. Makes go in order of preference."><Icon name="info" size={17} /></span>
+          </div>
+          {returned ? (
+            <div className="bq-note"><Icon name="alert" size={16} /><span><b>{`Sent back by ${returned.by || 'the approver'}${returned.at ? ` on ${dmy(returned.at)}` : ''}.`}</b>{returned.note ? <i>{` “${returned.note}”`}</i> : ' Change it and lock it.'}</span></div>
+          ) : null}
+          <div className="bq-scroll">{tableEl}</div>
+          <footer className="bq-foot">{footEl}</footer>
+        </section>
+      </Frame>
+      {modals}
     </>
   );
 }

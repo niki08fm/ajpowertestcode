@@ -26,12 +26,6 @@ const REPORTS = [
   ]],
 ];
 
-const lakh = (v) => {
-  const n = Number(v) || 0;
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)} Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(1)} L`;
-  return `₹${Math.round(n).toLocaleString('en-IN')}`;
-};
 const days = (a, b) => (a && b ? Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5)) : null);
 const dayWord = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
@@ -192,13 +186,12 @@ function WoValues({ sites, title }) {
       <div className="rp-bars">
         {rows.map(({ s, v }) => (
           <button key={s.id} type="button" className="rp-bar" onClick={() => nav(`/sites/${s.id}`)}>
-            <span className="rp-bl"><span>{`${s.name} · ${s.workOrder.clientWoNo || s.workOrder.docNo}`}</span><b>{lakh(v)}</b></span>
+            <span className="rp-bl"><span>{`${s.name} · ${s.workOrder.clientWoNo || s.workOrder.docNo}`}</span><b>{`${tot ? Math.round((v / tot) * 100) : 0}%`}</b></span>
             <span className="rp-bt"><i style={{ width: `${(v / max) * 100}%` }} /></span>
           </button>
         ))}
         {!rows.length ? <p className="muted">No work order loaded yet.</p> : null}
       </div>
-      {rows.length ? <p className="rp-tot">{`${lakh(tot)} across ${rows.length} work ${rows.length === 1 ? 'order' : 'orders'}`}</p> : null}
     </>
   );
 }
@@ -209,11 +202,12 @@ function BoqTime({ sites, boqs, title }) {
   const rows = boqs.map((b) => {
     const s = sites.find((x) => x.id === b.site_id);
     const all = days(b.wo_at || b.created_at, b.status === 'LOCKED' ? b.approval_since || now : now) || 0;
-    return { b, s, all, open: b.status !== 'LOCKED', back: Number(b.returns) || 0 };
+    // the chart shows the BOQ's time as a share of the project's own time (start to target)
+    const span = s ? days(s.startDate, s.targetCompletion) : null;
+    return { b, s, all, open: b.status !== 'LOCKED', back: Number(b.returns) || 0, share: span ? Math.min(100, Math.round((all / span) * 100)) : null };
   }).sort((a, b) => b.all - a.all);
-  const top = rows.slice(0, 10);
-  const max = Math.max(4, ...top.map((r) => r.all));
-  const step = Math.ceil(max / 4);
+  const top = rows.filter((r) => r.share != null).sort((a, b) => b.share - a.share).slice(0, 10);
+  const step = Math.max(5, Math.ceil(Math.max(20, ...top.map((r) => r.share)) / 4 / 5) * 5);
   const H = 200;
   return (
     <>
@@ -221,12 +215,12 @@ function BoqTime({ sites, boqs, title }) {
         rows.map((r) => [r.b.site_name, r.b.doc_no, r.all, r.back]))} />
       {top.length ? (
         <div className="rp-chart">
-          <div className="rp-axis">{[4, 3, 2, 1, 0].map((k) => <span key={k}>{k * step}</span>)}</div>
+          <div className="rp-axis">{[4, 3, 2, 1, 0].map((k) => <span key={k}>{`${k * step}%`}</span>)}</div>
           <div className="rp-cols" style={{ height: H }}>
             {[1, 2, 3, 4].map((k) => <i key={k} className="rp-gl" style={{ bottom: `${(k / 4) * 100}%` }} />)}
             {top.map((r) => (
-              <div key={r.b.id} className="rp-col" title={`${r.b.site_name}: ${dayWord(r.all)}`}>
-                <span className="rp-stack" style={{ height: `${(r.all / (step * 4)) * 100}%` }}>
+              <div key={r.b.id} className="rp-col" title={`${r.b.site_name}: the BOQ took ${r.share}% of the project's time`}>
+                <span className="rp-stack" style={{ height: `${(r.share / (step * 4)) * 100}%` }}>
                   <i style={{ flex: 1, background: CH[0] }} />
                 </span>
                 <small>{(r.b.site_name || '').split(' ')[0]}</small>

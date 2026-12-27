@@ -21,6 +21,7 @@ import { usePlanningBoard, needsOf, stateOf } from './pages/planning/board';
 
 import Login from './pages/Login';
 import { DocHost } from './components/DocPanel';
+import { useTrackOrigin } from './lib/docNav';
 import StoreTabs, { onStoreTab } from './pages/store/app/Tabs';
 import { usePhone } from './lib/usePhone';
 
@@ -526,6 +527,7 @@ function Shell({ children }) {
   } = outer;
   const { pathname, state } = useLocation();
   const section = sectionFor(sections, pathname, state?.dept);
+  useTrackOrigin();   // where a full-window BOQ or work order goes back to
   const [pwOpen, setPwOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   // the store's badges: PRNs ready to pack, orders to receive, notes waiting (design: counts for STORE)
