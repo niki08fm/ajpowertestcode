@@ -11,8 +11,8 @@ import { plural, r3, clean, q, Tip } from './common';
 
 const TERMS = [['disc', 'Discount %'], ['freight', 'Freight (₹)'], ['fg', 'GST on freight %'], ['credit', 'Credit days'], ['days', 'Delivery days']];
 const N = (v) => Number(v) || 0;
-const GSTS = ['0', '5', '12', '18', '28'];
-const rates = (v) => (GSTS.includes(String(N(v))) ? GSTS : [...GSTS, String(N(v))]);
+// a percentage as it is typed: two digits, two decimals; anything else is not taken
+const PCT = /^\d{0,2}(\.\d{0,2})?$/;
 
 /** Where an order would deliver each item (design/prototype: ERP.planSplit). */
 function planSplit(groups, qty, direct, storeId) {
@@ -185,9 +185,7 @@ function CheckoutBody({ data }) {
                 {f.sups.map((s) => { const v = f.quotes[s][it.key]; const n = N(v); return (
                   <td key={s} className={`r${n > 0 && n === lo && f.sups.length > 1 ? ' lo' : ''}${Number(f.chosen) === s ? ' on' : ''}`}><input className="inp num" inputMode="decimal" placeholder={it.last ? String(it.last) : ''} value={v} aria-label={`${name(s)} rate for ${it.name}`} onChange={(e) => setQ(s, it.key, e.target.value)} /></td>); })}</tr>); })}
             {TERMS.map((tm) => (
-              <tr key={tm[0]} className="ck-tm"><td className="it" colSpan="2">{tm[1]}</td>{f.sups.map((s) => <td key={s} className={`r${Number(f.chosen) === s ? ' on' : ''}`}>{tm[0] === 'fg'
-                ? <select className="inp num" value={String(N(f.terms[s].fg))} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => setT(s, 'fg', e.target.value)}>{rates(f.terms[s].fg).map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select>
-                : <input className="inp num" inputMode="decimal" value={f.terms[s][tm[0]]} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => setT(s, tm[0], e.target.value)} />}</td>)}</tr>
+              <tr key={tm[0]} className="ck-tm"><td className="it" colSpan="2">{tm[1]}</td>{f.sups.map((s) => <td key={s} className={`r${Number(f.chosen) === s ? ' on' : ''}`}><input className="inp num" inputMode="decimal" value={f.terms[s][tm[0]]} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => (tm[0] !== 'fg' || PCT.test(e.target.value)) && setT(s, tm[0], e.target.value)} /></td>)}</tr>
             ))}
             <tr className="ck-totr"><td className="it" colSpan="2">Landed cost<small>quoted − discount + freight, before GST</small></td>{f.sups.map((s) => { const l = land(s); return (
               <td key={s} className={`r${s === best ? ' lo' : ''}${Number(f.chosen) === s ? ' on' : ''}`}><b>{l.complete ? M(l.landed) : `${l.quoted} of ${items.length} quoted`}</b>{s === best ? <small className="good-t">lowest</small> : null}</td>); })}</tr>
@@ -304,7 +302,7 @@ function CheckoutBody({ data }) {
                 { k: 'a', label: 'Amount', al: 'r' }]}
                 rows={Object.keys(qty).map((k) => ({ i: itemOf(k).name, c: itemOf(k).code, q: q(qty[k], itemOf(k).uom), r: inr(rateOf(k)), a: inr(qty[k] * rateOf(k) * (1 + N(f.gst[k]) / 100)), _k: k, _key: k }))} />
               <div className="ck-tot"><div><span>Basic</span><b>{inr(basic)}</b></div><div><span>GST on items</span><b>{inr(gstAmt)}</b></div>{N(t.freight) ? <><div><span>Freight</span><b>{inr(N(t.freight))}</b></div>
-                <div><span className="gap" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>GST on freight <select className="inp" style={{ width: 84 }} aria-label="GST on freight" value={String(N(t.fg))} onChange={(e) => setF({ terms: { ...f.terms, [f.chosen]: { ...t, fg: e.target.value } } })}>{rates(t.fg).map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select></span><b>{inr(freightGst)}</b></div></> : null}<div className="big"><span>Total</span><b>{inr(total)}</b></div></div>
+                <div><span className="gap" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>GST on freight <input className="inp num" style={{ width: 72 }} inputMode="decimal" aria-label="GST on freight %" value={t.fg} onChange={(e) => PCT.test(e.target.value) && setF({ terms: { ...f.terms, [f.chosen]: { ...t, fg: e.target.value } } })} />%</span><b>{inr(freightGst)}</b></div></> : null}<div className="big"><span>Total</span><b>{inr(total)}</b></div></div>
             </Card>
             <Card title="Deliveries">{places.map((pl) => { const o = split[pl]; const isStore = Number(pl) === store?.id; return (
               <div key={pl} className="ck-del"><span className="ic"><Icon name={isStore ? 'store' : 'building'} size={18} /></span><span className="t"><b>{placeName(pl)}</b><small>{Object.keys(o.items).map((k) => `${q(o.items[k], itemOf(k).uom)} ${itemOf(k).name}`).join(', ')}</small>

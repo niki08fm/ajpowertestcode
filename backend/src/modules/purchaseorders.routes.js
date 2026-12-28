@@ -399,7 +399,7 @@ router.put('/:id/rates',
     gstRate: z.coerce.number().min(0).max(28).optional(),
   })).min(1).max(300),
   freight: z.coerce.number().min(0).optional(),
-  freightGst: z.coerce.number().min(0).max(28).optional() })),
+  freightGst: z.coerce.number().min(0).max(99.99).optional() })),
   wrap(async (req, res) => {
     const po = await one(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
     if (!po) throw notFound('No such purchase order');

@@ -508,7 +508,7 @@ const orderBody = z.object({
     supplierId: z.coerce.number().int().positive(),
     disc: z.coerce.number().min(0).max(100).default(0),
     freight: z.coerce.number().min(0).default(0),
-    freightGst: z.coerce.number().min(0).max(28).default(0),
+    freightGst: z.coerce.number().min(0).max(99.99).default(0),
     credit: z.coerce.number().int().min(0).max(365).default(30),
     days: z.coerce.number().int().min(0).max(365).default(7),
     rates: z.record(z.coerce.number().min(0)).default({}),
@@ -598,7 +598,7 @@ router.post('/orders', validate(orderBody), wrap(async (req, res) => {
 router.post('/orders/:id/place', validate(z.object({
   direct: z.record(z.boolean()).default({}),
   gst: z.record(z.coerce.number().min(0).max(28)).default({}),
-  freightGst: z.coerce.number().min(0).max(28).optional(),
+  freightGst: z.coerce.number().min(0).max(99.99).optional(),
   notes: z.string().trim().max(500).optional(),
   terms: TERMS.optional(),
 })), wrap(async (req, res) => {

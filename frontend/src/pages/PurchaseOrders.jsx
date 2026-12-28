@@ -194,7 +194,7 @@ export function PurchaseOrderDetail() {
                   <tr><td colSpan={6} className="rt">Freight</td>
                     <td className="rt"><span className="gap" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                       <input className="inp" style={{ width: 96, textAlign: 'right' }} inputMode="decimal" aria-label="Freight" value={fr} onChange={(e) => setFreight({ v: e.target.value.replace(/[^\d.]/g, '') })} />
-                      <select className="inp" style={{ width: 78 }} aria-label="GST on freight" value={fg} onChange={(e) => setFreight({ gst: e.target.value })}>{[...new Set(['0', '5', '12', '18', '28', fg])].map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select></span></td>
+                      <input className="inp" style={{ width: 64, textAlign: 'right' }} inputMode="decimal" aria-label="GST on freight %" value={fg} onChange={(e) => /^\d{0,2}(\.\d{0,2})?$/.test(e.target.value) && setFreight({ gst: e.target.value })} />%</span></td>
                     <td className="rt mono">{money((Number(fr) || 0) + freightGst)}</td></tr>
                 ) : Number(data.freight) ? (
                   <tr><td colSpan={6} className="rt">Freight</td><td className="rt mono">{money(data.freight)}<small>{`${Number(data.freight_gst)}% GST`}</small></td>

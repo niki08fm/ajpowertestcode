@@ -262,10 +262,10 @@ describe('procurement', () => {
     const now = (await call(U.buyer)(`/purchase-orders/${S.po}`)).body;
     assert.equal(Number(now.lines.find((l) => l.po_line_id === lines[0].po_line_id).rate), 80.5);
     assert.ok(now.events.some((e) => e.action === 'EDITED' && /₹100 → ₹80.5, GST 18% → 12%/.test(e.note)), 'the change is in its history');
-    const fr = await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 80.5, gstRate: 12 }], freight: 500, freightGst: 5 });
+    const fr = await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 80.5, gstRate: 12 }], freight: 500, freightGst: 7.5 });
     assert.equal(fr.status, 200, JSON.stringify(fr.body));
     const [[po]] = await pool.query(`SELECT freight, freight_gst FROM purchase_orders WHERE id = ?`, [S.po]);
-    assert.deepEqual([Number(po.freight), Number(po.freight_gst)], [500, 5], 'the freight and its GST are corrected the same way');
+    assert.deepEqual([Number(po.freight), Number(po.freight_gst)], [500, 7.5], 'the freight and its GST are corrected the same way');
     const after2 = await pool.query('SELECT COUNT(*) AS n FROM po_line_indents WHERE po_line_id IN (?)', [lines.map((l) => l.po_line_id)]);
     assert.equal(after2[0][0].n, before[0][0].n, 'still for the same PRNs');
     assert.equal((await call(U.buyer)(`/purchase-orders/${S.po}/submit`, { method: 'POST' })).status, 200);
