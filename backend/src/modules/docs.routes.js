@@ -101,7 +101,7 @@ async function po(id, money) {
   return {
     head: { docNo: h.doc_no, kind: 'Purchase order', status: tag(PO_STAGE, h.stage), date: iso(h.po_date) },
     sites: [h.deliver_to_id, ...prns.map((p) => p.site_id)],
-    facts: [['Supplier', h.supplier_name], ['Deliver to', h.deliver_to_name], ['Due', iso(h.expected_date) || '—', h.overdue ? 'late' : ''], money ? ['Value', N(h.po_value), 'money'] : null].filter(Boolean),
+    facts: [['Supplier', h.supplier_name], ['Deliver to', h.deliver_to_name], ['Due', iso(h.expected_date) || '—', h.overdue ? 'late' : ''], money ? ['Value', N(h.po_value), 'money'] : null, money && N(h.freight) ? ['Freight with GST', N(h.freight) + N(h.freight_gst_amt), 'money'] : null].filter(Boolean),
     cols,
     rows: lines.map((l) => ({ item: l.item_name, sub: `${l.item_code}${l.make_name ? ` · ${l.make_name}` : ''} · ${l.uom}`, ord: r3(l.ordered_qty), rec: r3(l.received_qty), pend: r3(l.pending_qty),
       ...(money ? { rate: N(l.rate), val: N(l.total) } : {}) })),

@@ -185,7 +185,7 @@ describe('procurement', () => {
     assert.ok(co.terms.length >= 5 && co.terms.some((x) => /\{days\}/.test(x.text)), 'the house terms, with the credit days to fill in');
     const body = {
       items: co.items.map((it) => ({ key: it.key, qty: it.qty })),
-      sups: [{ supplierId: s1.id, rates: Object.fromEntries(keys.map((k) => [k, 100])) }, { supplierId: s2.id, rates: Object.fromEntries(keys.map((k) => [k, 90])) }],
+      sups: [{ supplierId: s1.id, freight: 1000, freightGst: 18, rates: Object.fromEntries(keys.map((k) => [k, 100])) }, { supplierId: s2.id, rates: Object.fromEntries(keys.map((k) => [k, 90])) }],
       chosen: s1.id, direct: { [S.site.id]: true }, gst: {}, notes: 'Deliver before noon',
       terms: [{ title: 'Payment', text: '100% within 45 days of delivery' }, { title: 'Delivery schedule', text: 'Within 7 days of the order' }],
     };
@@ -211,6 +211,12 @@ describe('procurement', () => {
     assert.equal(paper.supplier.name, 'Deccan Electricals Buy');
     assert.ok(paper.branch.name && paper.company.name === 'AJ Power Solutions');
     assert.equal(paper.places.length, 1); assert.equal(paper.summary.length, 2);
+    // the freight carries its own GST, and the order's value is the same wherever it is read
+    assert.equal(paper.places[0].freight, 1000); assert.equal(paper.places[0].freightGst, 18);
+    const whole = Math.round((paper.summary.reduce((a, l) => a + l.basic + l.gst, 0) + 1180) * 100) / 100;
+    assert.equal(Number((await call(U.buyer)(`/purchase-orders/${S.po}`)).body.po_value), whole, 'the order page');
+    assert.equal((await call(U.buyer)('/procure/orders')).body.find((x) => x.key === `C${S.cmp}`).value, whole, 'the orders list');
+    assert.equal(Number((await pool.query(`SELECT po_value FROM v_po_status WHERE po_id = ?`, [S.po]))[0][0].po_value), whole, 'every report');
     assert.equal((await call(U.site)(`/procure/orders/C${S.cmp}/paper`)).status, 403, 'a site login does not read rates');
     const empty = (await call(U.buyer)('/procure/cart')).body;
     assert.equal(empty.groups.length, 0, 'ordered lines leave the cart');
@@ -228,6 +234,7 @@ describe('procurement', () => {
     // the approval sheet carries the quotes and why this supplier, dearer than the other
     const sh = (await call(U.gm || U.mgmt)(`/approvals/sheet/PO/${S.po}`)).body;
     assert.equal(sh.tables.find((x) => x.title === 'Quotes').rows.length, 2);
+    assert.ok(sh.kv.some(([k, v]) => k === 'Freight' && /1,000.*18% GST/.test(v)), 'whoever signs sees the freight and its GST');
     assert.ok(sh.kv.some(([k, v]) => k === 'Why this supplier' && v === 'Delivers in two days'));
     assert.ok(sh.kv.some(([k, v]) => k === 'Lowest landed' && v === 'Sri Balaji Cables Buy'));
     // its history: oldest first, and the last line says what it waits for
@@ -255,6 +262,10 @@ describe('procurement', () => {
     const now = (await call(U.buyer)(`/purchase-orders/${S.po}`)).body;
     assert.equal(Number(now.lines.find((l) => l.po_line_id === lines[0].po_line_id).rate), 80.5);
     assert.ok(now.events.some((e) => e.action === 'EDITED' && /₹100 → ₹80.5, GST 18% → 12%/.test(e.note)), 'the change is in its history');
+    const fr = await put({ lines: [{ poLineId: lines[0].po_line_id, rate: 80.5, gstRate: 12 }], freight: 500, freightGst: 5 });
+    assert.equal(fr.status, 200, JSON.stringify(fr.body));
+    const [[po]] = await pool.query(`SELECT freight, freight_gst FROM purchase_orders WHERE id = ?`, [S.po]);
+    assert.deepEqual([Number(po.freight), Number(po.freight_gst)], [500, 5], 'the freight and its GST are corrected the same way');
     const after2 = await pool.query('SELECT COUNT(*) AS n FROM po_line_indents WHERE po_line_id IN (?)', [lines.map((l) => l.po_line_id)]);
     assert.equal(after2[0][0].n, before[0][0].n, 'still for the same PRNs');
     assert.equal((await call(U.buyer)(`/purchase-orders/${S.po}/submit`, { method: 'POST' })).status, 200);

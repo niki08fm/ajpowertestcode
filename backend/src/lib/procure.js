@@ -320,10 +320,10 @@ async function placeOrders(conn, cmpId, user) {
     const sites = [...new Set(o.allocs.filter((a) => a.part?.siteId).map((a) => a.part.siteId))];
     const po = await run(
       `INSERT INTO purchase_orders (doc_no, branch_id, supplier_id, comparison_id, deliver_to_id, po_date, expected_date,
-                                    status, submitted_at, notes, terms_json, freight, created_by)
-       VALUES (?, ?, ?, ?, ?, CURDATE(), ?, 'SUBMITTED', NOW(), ?, ?, ?, ?)`,
+                                    status, submitted_at, notes, terms_json, freight, freight_gst, created_by)
+       VALUES (?, ?, ?, ?, ?, CURDATE(), ?, 'SUBMITTED', NOW(), ?, ?, ?, ?, ?)`,
       [docNo, c.branch_id, c.chosen_supplier_id, c.id, place, addDays(days), plan.notes || null, JSON.stringify(plan.terms || termsFor(cs.credit_days)),
-        place === places[places.length - 1] ? freightLeft : 0, c.created_by || user?.id || null], conn);
+        place === places[places.length - 1] ? freightLeft : 0, place === places[places.length - 1] && freightLeft ? N(cs.freight_gst) : 0, c.created_by || user?.id || null], conn);
     if (place === places[places.length - 1]) freightLeft = 0;
     for (const id of prnIds) await run(`INSERT IGNORE INTO purchase_order_indents (po_id, indent_id) VALUES (?, ?)`, [po.insertId, id], conn);
     for (const [key, q] of o.items) {

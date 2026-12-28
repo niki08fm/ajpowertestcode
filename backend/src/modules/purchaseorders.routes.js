@@ -388,7 +388,7 @@ router.post('/:id/decide',
 
 /**
  * New rates on an order that is the buyer's again (sent back, or a
- * draft): the rate or GST of its lines and nothing else, so what each
+ * draft): the rate or GST of its lines and its freight, nothing else, so what each
  * line is bought for stays as it is. Another supplier is another order:
  * cancel this one, and its items are Procurement's to buy again.
  */
@@ -397,7 +397,9 @@ router.put('/:id/rates',
     poLineId: z.coerce.number().int().positive(),
     rate: z.coerce.number().positive('Every line needs a rate'),
     gstRate: z.coerce.number().min(0).max(28).optional(),
-  })).min(1).max(300) })),
+  })).min(1).max(300),
+  freight: z.coerce.number().min(0).optional(),
+  freightGst: z.coerce.number().min(0).max(28).optional() })),
   wrap(async (req, res) => {
     const po = await one(`SELECT * FROM purchase_orders WHERE id = ?`, [req.params.id]);
     if (!po) throw notFound('No such purchase order');
@@ -412,6 +414,11 @@ router.put('/:id/rates',
         if (Math.abs(rate - Number(was.rate)) < 0.005 && gst === Number(was.gst_rate)) continue;
         await run(`UPDATE purchase_order_lines SET rate = ?, gst_rate = ? WHERE id = ?`, [rate, gst, was.id], conn);
         said.push(`${was.name} ₹${Number(was.rate)} → ₹${rate}${gst !== Number(was.gst_rate) ? `, GST ${Number(was.gst_rate)}% → ${gst}%` : ''}`);
+      }
+      const fr = Math.round((req.body.freight ?? Number(po.freight)) * 100) / 100; const fg = req.body.freightGst ?? Number(po.freight_gst);
+      if (Math.abs(fr - Number(po.freight)) >= 0.005 || (fr && fg !== Number(po.freight_gst))) {
+        await run(`UPDATE purchase_orders SET freight = ?, freight_gst = ? WHERE id = ?`, [fr, fr ? fg : 0, po.id], conn);
+        said.push(`Freight ₹${Number(po.freight)} → ₹${fr}, GST ${Number(po.freight_gst)}% → ${fr ? fg : 0}%`);
       }
       if (said.length) {
         await run(`INSERT INTO po_events (po_id, action, user_id, note) VALUES (?, 'EDITED', ?, ?)`, [po.id, req.user?.id || null, said.join(' · ').slice(0, 400)], conn);

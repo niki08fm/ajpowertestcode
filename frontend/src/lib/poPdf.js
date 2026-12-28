@@ -135,16 +135,20 @@ export async function poPdf(x, { status = false } = {}) {
       }) });
   };
   // the totals: basic, GST by rate (CGST + SGST in the same state, IGST across states), freight, grand total, in words
-  const totals = (y, rows, freight) => {
+  const totals = (y, rows, freight, freightRate) => {
     const basic = rows.reduce((a, l) => a + l.basic, 0);
     const byRate = new Map(); for (const l of rows) byRate.set(l.gstRate, (byRate.get(l.gstRate) || 0) + l.gst);
+    const fGst = Math.round((freight || 0) * (freightRate || 0)) / 100;
+    if (fGst) byRate.set(freightRate, (byRate.get(freightRate) || 0) + fGst);
     const gstLines = [];
     for (const [r, g] of [...byRate.entries()].sort((a, b) => a[0] - b[0])) {
       if (!g) continue;
       if (sameState) { gstLines.push([`Add: CGST ${r / 2}%`, g / 2], [`Add: SGST ${r / 2}%`, g / 2]); } else gstLines.push([`Add: IGST ${r}%`, g]);
     }
-    const gst = rows.reduce((a, l) => a + l.gst, 0); const grand = basic + gst + (freight || 0);
-    const lines = [['Total', basic, true], ...gstLines, ...(freight ? [['Add: Freight', freight]] : [])];
+    const gst = rows.reduce((a, l) => a + l.gst, 0); const grand = basic + gst + (freight || 0) + fGst;
+    // freight with GST is part of the taxable value; an older order's freight carried none and stays below the GST
+    const lines = fGst ? [['Total', basic, true], ['Add: Freight', freight], ['Taxable value', basic + freight, true], ...gstLines]
+      : [['Total', basic, true], ...gstLines, ...(freight ? [['Add: Freight', freight]] : [])];
     y = room(y, 24 + lines.length * 15 + 40);
     const bx = R - 250; let yy = y - 4;
     lines.forEach(([k, v, b]) => { d.text(bx + 10, yy + 8, k, { size: 8.4, bold: !!b, color: INK }); d.text(R - 8, yy + 8, amt(v), { size: 8.4, bold: !!b, align: 'r', color: INK }); d.line(bx, yy + 13, R, yy + 13, HAIR, 0.4); yy += 15; });
@@ -184,7 +188,7 @@ export async function poPdf(x, { status = false } = {}) {
   y = section(y, x.places.length > 1 ? 'Summary  -  all delivery locations' : 'Items', `${x.summary.length} ${x.summary.length === 1 ? 'item' : 'items'}`);
   y = items(y, x.summary, slim);
   const freightAll = x.places.reduce((a, p) => a + p.freight, 0);
-  y = totals(y + 4, x.summary, freightAll);
+  y = totals(y + 4, x.summary, freightAll, x.places.find((p) => p.freight)?.freightGst || 0);
   if (x.order.discount) y = d.para(L, y, `Rates above are net of the ${x.order.discount}% discount agreed.`, W, { size: 8, color: MUTE });
   if (x.order.notes) y = d.para(L, y + 2, `Note: ${x.order.notes}`, W, { size: 8.2, color: INK });
 
@@ -199,7 +203,7 @@ export async function poPdf(x, { status = false } = {}) {
       yy += Math.max(a, b) + 22;
       yy = section(yy, 'Items for this location', `${p.lines.length} ${p.lines.length === 1 ? 'item' : 'items'}`);
       yy = items(yy, p.lines, slim);
-      totals(yy + 4, p.lines, p.freight);
+      totals(yy + 4, p.lines, p.freight, p.freightGst);
     });
   }
 

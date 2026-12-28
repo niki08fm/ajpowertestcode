@@ -24,7 +24,7 @@ const TYPE = { AMENDMENT: 'WO amendment', BOQ: 'BOQ', PRN: 'PRN', COMPARISON: 'R
 
 /** The quotes an order was chosen from: every supplier, what they land at, and why this one. */
 async function quotesOf(c) {
-  const sups = await many(`SELECT v.*, cs.delivery_days FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id WHERE v.comparison_id = ? ORDER BY v.landed`, [c.id]);
+  const sups = await many(`SELECT v.*, cs.delivery_days, cs.freight_gst FROM v_comparison_supplier v JOIN comparison_suppliers cs ON cs.id = v.comparison_supplier_id WHERE v.comparison_id = ? ORDER BY v.landed`, [c.id]);
   const full = sups.filter((s) => Number(s.quoted_lines) >= Number(s.total_lines));
   const best = (full.length ? full : sups)[0];
   return {
@@ -34,7 +34,7 @@ async function quotesOf(c) {
       cols: [{ k: 's', label: 'Supplier' }, { k: 'b', label: 'Quoted', al: 'r' }, { k: 'l', label: 'Landed', al: 'r' }, { k: 't', label: 'Terms' }],
       rows: sups.map((s) => ({ s: `${s.supplier_name}${Number(s.supplier_id) === Number(c.chosen_supplier_id) ? ' · chosen' : ''}`, b: money(s.basic), l: money(s.landed),
         lTone: best && s.supplier_id === best.supplier_id ? 'good' : '',
-        t: `${N(s.discount_pct) ? `${N(s.discount_pct)}% off · ` : ''}₹${Math.round(N(s.freight))} freight · ${N(s.credit_days)} days credit · ${s.delivery_days || '?'} days`, _key: s.comparison_supplier_id })) },
+        t: `${N(s.discount_pct) ? `${N(s.discount_pct)}% off · ` : ''}₹${Math.round(N(s.freight))} freight${N(s.freight) && N(s.freight_gst) ? ` + ${N(s.freight_gst)}% GST` : ''} · ${N(s.credit_days)} days credit · ${s.delivery_days || '?'} days`, _key: s.comparison_supplier_id })) },
   };
 }
 
@@ -165,7 +165,7 @@ async function sheet(type, id, user) {
     out.docNo = po.doc_no; siteName = po.to_name;
     const ls = await many(`SELECT pl.item_id, pl.qty, pl.rate, it.name, u.code AS uom FROM purchase_order_lines pl JOIN items it ON it.id = pl.item_id JOIN uoms u ON u.id = it.uom_id WHERE pl.po_id = ? ORDER BY pl.id`, [id]);
     const last = await require('./procure').lastPaid(null, ls.map((l) => l.item_id));
-    out.kv = [['Supplier', po.sup], ['Value incl. GST', inr(po.po_value)], ['Expected', iso(po.expected_date) || '—'], ['From comparison', po.cmp_no || 'none']];
+    out.kv = [['Supplier', po.sup], ['Value incl. GST', inr(po.po_value)], ...(N(po.freight) ? [['Freight', `${inr(po.freight)} + ${N(po.freight_gst)}% GST`]] : []), ['Expected', iso(po.expected_date) || '—'], ['From comparison', po.cmp_no || 'none']];
     out.tables.push({ title: 'Lines', minw: 460, tools: true,
       cols: [{ k: 'i', label: 'Item' }, { k: 'q', label: 'Qty', al: 'r' }, { k: 'r', label: 'Rate', al: 'r' }, { k: 'lp', label: 'Last paid', al: 'r' }],
       rows: ls.map((l) => { const lp = last.get(Number(l.item_id))?.rate || 0; return { i: l.name, q: `${Q(l.qty)} ${l.uom}`, r: inr(l.rate), lp: lp ? inr(lp) : '—', rTone: lp && N(l.rate) > lp ? 'warn' : '', _key: l.item_id }; }) });

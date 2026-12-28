@@ -9,8 +9,10 @@ import { Icon } from '../../components/icons';
 import { D, M, inr, todayIso } from '../../lib/fmt';
 import { plural, r3, clean, q, Tip } from './common';
 
-const TERMS = [['disc', 'Discount %'], ['freight', 'Freight (₹)'], ['credit', 'Credit days'], ['days', 'Delivery days']];
+const TERMS = [['disc', 'Discount %'], ['freight', 'Freight (₹)'], ['fg', 'GST on freight %'], ['credit', 'Credit days'], ['days', 'Delivery days']];
 const N = (v) => Number(v) || 0;
+const GSTS = ['0', '5', '12', '18', '28'];
+const rates = (v) => (GSTS.includes(String(N(v))) ? GSTS : [...GSTS, String(N(v))]);
 
 /** Where an order would deliver each item (design/prototype: ERP.planSplit). */
 function planSplit(groups, qty, direct, storeId) {
@@ -57,10 +59,12 @@ function CheckoutBody({ data }) {
   const [f, setF0] = useState(() => {
     const sups = old ? old.sups.map((s) => s.supplierId) : suppliers.slice(0, 2).map((s) => s.id);
     const quotes = {}; const terms = {};
+    // freight follows the items: it starts at the highest GST among them
+    const topGst = String(Math.max(0, ...its.map((it) => N(it.gst ?? 18))));
     suppliers.forEach((s) => {
       const o = old?.sups.find((x) => x.supplierId === s.id);
       quotes[s.id] = Object.fromEntries(its.map((it) => [it.key, o?.rates[it.key] != null ? String(o.rates[it.key]) : '']));
-      terms[s.id] = { disc: String(o?.disc || 0), freight: String(o?.freight || 0), credit: String(o ? o.credit : s.credit || 30), days: String(o?.days || 7) };
+      terms[s.id] = { disc: String(o?.disc || 0), freight: String(o?.freight || 0), fg: o?.freightGst ? String(o.freightGst) : topGst, credit: String(o ? o.credit : s.credit || 30), days: String(o?.days || 7) };
     });
     return { sups, quotes, terms, qty: Object.fromEntries(its.map((it) => [it.key, String(it.qty)])), gst: Object.fromEntries(its.map((it) => [it.key, String(it.gst ?? 18)])),
       chosen: old?.chosen || '', reason: old?.reason || '', direct: { ...(old?.plan?.direct || {}) }, notes: old?.plan?.notes || '',
@@ -99,11 +103,12 @@ function CheckoutBody({ data }) {
   const placeName = (pl) => (Number(pl) === store?.id ? store.name : sites.find((x) => x.id === Number(pl))?.name || 'Site');
   const itemOf = (k) => its.find((x) => x.key === k) || {};
   const sitesIn = sites.filter((s) => groups.some((g) => qty[g.key] && g.parts.some((pt) => pt.siteId === s.id)));
-  const t = chosenOk ? f.terms[f.chosen] : { disc: 0, freight: 0, credit: 0, days: 0 };
+  const t = chosenOk ? f.terms[f.chosen] : { disc: 0, freight: 0, fg: 0, credit: 0, days: 0 };
   const rateOf = (k) => Math.round(N(f.quotes[f.chosen]?.[k]) * (1 - N(t.disc) / 100) * 100) / 100;
   const basic = Object.keys(qty).reduce((a, k) => a + qty[k] * rateOf(k), 0);
   const gstAmt = Object.keys(qty).reduce((a, k) => a + qty[k] * rateOf(k) * N(f.gst[k]) / 100, 0);
-  const total = basic + gstAmt + N(t.freight);
+  const freightGst = Math.round(N(t.freight) * N(t.fg)) / 100;
+  const total = basic + gstAmt + N(t.freight) + freightGst;
   const stepper = (
     <div className="pk-steps" role="list" aria-label="Steps">{steps.map((x, i) => {
       const at = steps.map((y) => y[0]).indexOf(step); const on = i === at; const past = i < at;
@@ -122,7 +127,7 @@ function CheckoutBody({ data }) {
       rows.push([]);
       TERMS.forEach((tm) => rows.push(['', '', { v: tm[1], s: 'bold' }, '', ''].concat(cols.map((s) => N(f.terms[s][tm[0]])))));
       const blob = XL.write([{ name: 'Comparison', headAt: 3, widths: [6, 14, 40, 8, 10].concat(cols.map(() => 24)), rows },
-        { name: 'How to fill', wrap: true, widths: [100], rows: [['How to fill the rate comparison'], ['One column per supplier. Type the rate per unit, before GST, against each item. Leave it blank if the supplier did not quote.'], ['Under the items: discount %, freight in rupees, credit days and delivery days for each supplier.'], ['Keep the item codes and the supplier names in the heading row as they are. Save the file and upload it on the same screen.']] }]);
+        { name: 'How to fill', wrap: true, widths: [100], rows: [['How to fill the rate comparison'], ['One column per supplier. Type the rate per unit, before GST, against each item. Leave it blank if the supplier did not quote.'], ['Under the items: discount %, freight in rupees before GST, the GST % on freight, credit days and delivery days for each supplier.'], ['Keep the item codes and the supplier names in the heading row as they are. Save the file and upload it on the same screen.']] }]);
       const res = await XL.save(`Rate comparison ${todayIso()}.xlsx`, blob);
       if (res === 'saved') toast('Comparison sheet downloaded. Fill it in and upload it back here.', 'ok');
     } catch (e) { toast(e.message || 'The download did not go through', 'bad'); }
@@ -142,7 +147,7 @@ function CheckoutBody({ data }) {
         const code = String(row[codeC] == null ? '' : row[codeC]).trim().toUpperCase(); const lab = String(labC >= 0 && row[labC] != null ? row[labC] : '').trim().toLowerCase();
         const it = items.find((x) => String(x.code).toUpperCase() === code);
         if (code && it) { n += 1; Object.keys(supC).forEach((s) => { const v = Number(String(row[supC[s]] == null ? '' : row[supC[s]]).replace(/[^0-9.]/g, '')); if (v > 0) { quotes[s][it.key] = String(v); got[s] = 1; } }); return; }
-        const key = /discount/.test(lab) ? 'disc' : /freight/.test(lab) ? 'freight' : /credit/.test(lab) ? 'credit' : /delivery/.test(lab) ? 'days' : null;
+        const key = /discount/.test(lab) ? 'disc' : /gst/.test(lab) ? 'fg' : /freight/.test(lab) ? 'freight' : /credit/.test(lab) ? 'credit' : /delivery/.test(lab) ? 'days' : null;
         if (key) Object.keys(supC).forEach((s) => { const raw = row[supC[s]]; if (raw == null || raw === '') return; const v = Number(String(raw).replace(/[^0-9.]/g, '')); if (Number.isFinite(v)) terms[s][key] = String(v); });
       });
       const sups = f.sups.slice(); Object.keys(got).forEach((s) => { if (!sups.includes(Number(s))) sups.push(Number(s)); });
@@ -180,9 +185,11 @@ function CheckoutBody({ data }) {
                 {f.sups.map((s) => { const v = f.quotes[s][it.key]; const n = N(v); return (
                   <td key={s} className={`r${n > 0 && n === lo && f.sups.length > 1 ? ' lo' : ''}${Number(f.chosen) === s ? ' on' : ''}`}><input className="inp num" inputMode="decimal" placeholder={it.last ? String(it.last) : ''} value={v} aria-label={`${name(s)} rate for ${it.name}`} onChange={(e) => setQ(s, it.key, e.target.value)} /></td>); })}</tr>); })}
             {TERMS.map((tm) => (
-              <tr key={tm[0]} className="ck-tm"><td className="it" colSpan="2">{tm[1]}</td>{f.sups.map((s) => <td key={s} className={`r${Number(f.chosen) === s ? ' on' : ''}`}><input className="inp num" inputMode="decimal" value={f.terms[s][tm[0]]} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => setT(s, tm[0], e.target.value)} /></td>)}</tr>
+              <tr key={tm[0]} className="ck-tm"><td className="it" colSpan="2">{tm[1]}</td>{f.sups.map((s) => <td key={s} className={`r${Number(f.chosen) === s ? ' on' : ''}`}>{tm[0] === 'fg'
+                ? <select className="inp num" value={String(N(f.terms[s].fg))} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => setT(s, 'fg', e.target.value)}>{rates(f.terms[s].fg).map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select>
+                : <input className="inp num" inputMode="decimal" value={f.terms[s][tm[0]]} aria-label={`${tm[1]}, ${name(s)}`} onChange={(e) => setT(s, tm[0], e.target.value)} />}</td>)}</tr>
             ))}
-            <tr className="ck-totr"><td className="it" colSpan="2">Landed cost<small>quoted − discount + freight</small></td>{f.sups.map((s) => { const l = land(s); return (
+            <tr className="ck-totr"><td className="it" colSpan="2">Landed cost<small>quoted − discount + freight, before GST</small></td>{f.sups.map((s) => { const l = land(s); return (
               <td key={s} className={`r${s === best ? ' lo' : ''}${Number(f.chosen) === s ? ' on' : ''}`}><b>{l.complete ? M(l.landed) : `${l.quoted} of ${items.length} quoted`}</b>{s === best ? <small className="good-t">lowest</small> : null}</td>); })}</tr>
             <tr className="ck-pickr"><td className="it" colSpan="2">Order from</td>{f.sups.map((s) => { const on = Number(f.chosen) === s; return (
               <td key={s} className={on ? 'on' : ''}><button type="button" className={`ck-pick${on ? ' on' : ''}`} aria-pressed={on ? 'true' : 'false'} title={on ? 'Click again to undo the choice' : undefined} onClick={() => setF({ chosen: on ? '' : s })}><span className="box" aria-hidden="true">{on ? '✓' : ''}</span>{on ? 'Chosen' : 'Choose'}</button></td>); })}</tr>
@@ -268,13 +275,13 @@ function CheckoutBody({ data }) {
       setBusy(true);
       try {
         if (legacy) {
-          const out = await api.post(`/procure/orders/${old.id}/place`, { direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList });
+          const out = await api.post(`/procure/orders/${old.id}/place`, { direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), freightGst: N(t.fg), notes: f.notes, terms: tcList });
           toast(out.message, 'ok'); setDone({ id: out.placed.map((p) => p.docNo).join(' and ') });
         } else {
           const out = await api.post('/procure/orders', {
             cmpId: old ? old.id : undefined,
             items: items.map((it) => ({ key: it.key, qty: it.qty })),
-            sups: f.sups.map((s) => ({ supplierId: s, disc: N(f.terms[s].disc), freight: N(f.terms[s].freight), credit: N(f.terms[s].credit), days: N(f.terms[s].days),
+            sups: f.sups.map((s) => ({ supplierId: s, disc: N(f.terms[s].disc), freight: N(f.terms[s].freight), freightGst: N(f.terms[s].fg), credit: N(f.terms[s].credit), days: N(f.terms[s].days),
               rates: Object.fromEntries(items.filter((it) => N(f.quotes[s][it.key]) > 0).map((it) => [it.key, N(f.quotes[s][it.key])])) })),
             chosen: Number(f.chosen), reason: f.reason, direct: f.direct, gst: Object.fromEntries(items.map((it) => [it.key, N(f.gst[it.key])])), notes: f.notes, terms: tcList,
           });
@@ -296,7 +303,8 @@ function CheckoutBody({ data }) {
                 { k: 'g', label: 'GST', render: (row) => <select className="inp" style={{ width: '84px' }} aria-label={`GST on ${row.i}`} value={f.gst[row._k]} onChange={(e) => setF({ gst: { ...f.gst, [row._k]: e.target.value } })}>{['0', '5', '12', '18', '28'].map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select> },
                 { k: 'a', label: 'Amount', al: 'r' }]}
                 rows={Object.keys(qty).map((k) => ({ i: itemOf(k).name, c: itemOf(k).code, q: q(qty[k], itemOf(k).uom), r: inr(rateOf(k)), a: inr(qty[k] * rateOf(k) * (1 + N(f.gst[k]) / 100)), _k: k, _key: k }))} />
-              <div className="ck-tot"><div><span>Basic</span><b>{inr(basic)}</b></div><div><span>GST</span><b>{inr(gstAmt)}</b></div>{N(t.freight) ? <div><span>Freight</span><b>{inr(N(t.freight))}</b></div> : null}<div className="big"><span>Total</span><b>{inr(total)}</b></div></div>
+              <div className="ck-tot"><div><span>Basic</span><b>{inr(basic)}</b></div><div><span>GST on items</span><b>{inr(gstAmt)}</b></div>{N(t.freight) ? <><div><span>Freight</span><b>{inr(N(t.freight))}</b></div>
+                <div><span className="gap" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>GST on freight <select className="inp" style={{ width: 84 }} aria-label="GST on freight" value={String(N(t.fg))} onChange={(e) => setF({ terms: { ...f.terms, [f.chosen]: { ...t, fg: e.target.value } } })}>{rates(t.fg).map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select></span><b>{inr(freightGst)}</b></div></> : null}<div className="big"><span>Total</span><b>{inr(total)}</b></div></div>
             </Card>
             <Card title="Deliveries">{places.map((pl) => { const o = split[pl]; const isStore = Number(pl) === store?.id; return (
               <div key={pl} className="ck-del"><span className="ic"><Icon name={isStore ? 'store' : 'building'} size={18} /></span><span className="t"><b>{placeName(pl)}</b><small>{Object.keys(o.items).map((k) => `${q(o.items[k], itemOf(k).uom)} ${itemOf(k).name}`).join(', ')}</small>

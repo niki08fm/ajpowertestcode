@@ -100,11 +100,14 @@ export function PurchaseOrderDetail() {
   const gstOf = (l) => rates[l.po_line_id]?.gst ?? String(Number(l.gst_rate));
   const setLine = (l, o) => setRates((r) => ({ ...r, [l.po_line_id]: { rate: rateOf(l), gst: gstOf(l), ...o } }));
   const amount = (l) => Number(l.ordered_qty) * (Number(rateOf(l)) || 0) * (1 + (Number(gstOf(l)) || 0) / 100);
+  const fr = rates.freight?.v ?? String(Number(data.freight || 0)); const fg = rates.freight?.gst ?? String(Number(data.freight_gst || 0));
+  const setFreight = (o) => setRates((r) => ({ ...r, freight: { v: fr, gst: fg, ...o } }));
+  const freightGst = Math.round((Number(fr) || 0) * (Number(fg) || 0)) / 100;
   const noRate = fixing && data.lines.some((l) => !(Number(rateOf(l)) > 0));
   const submit = async () => {
     try {
       if (Object.keys(rates).length) {
-        await api.put(`/purchase-orders/${id}/rates`, { lines: data.lines.map((l) => ({ poLineId: l.po_line_id, rate: Number(rateOf(l)), gstRate: Number(gstOf(l)) })) });
+        await api.put(`/purchase-orders/${id}/rates`, { lines: data.lines.map((l) => ({ poLineId: l.po_line_id, rate: Number(rateOf(l)), gstRate: Number(gstOf(l)) })), freight: Number(fr) || 0, freightGst: Number(fg) || 0 });
         setRates({});
       }
       await api.post(`/purchase-orders/${id}/submit`);
@@ -187,9 +190,19 @@ export function PurchaseOrderDetail() {
                 ))}
               </tbody>
               {noMoney ? null : (<tfoot>
+                {fixing ? (
+                  <tr><td colSpan={6} className="rt">Freight</td>
+                    <td className="rt"><span className="gap" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
+                      <input className="inp" style={{ width: 96, textAlign: 'right' }} inputMode="decimal" aria-label="Freight" value={fr} onChange={(e) => setFreight({ v: e.target.value.replace(/[^\d.]/g, '') })} />
+                      <select className="inp" style={{ width: 78 }} aria-label="GST on freight" value={fg} onChange={(e) => setFreight({ gst: e.target.value })}>{[...new Set(['0', '5', '12', '18', '28', fg])].map((v) => <option key={v} value={v}>{`${v}%`}</option>)}</select></span></td>
+                    <td className="rt mono">{money((Number(fr) || 0) + freightGst)}</td></tr>
+                ) : Number(data.freight) ? (
+                  <tr><td colSpan={6} className="rt">Freight</td><td className="rt mono">{money(data.freight)}<small>{`${Number(data.freight_gst)}% GST`}</small></td>
+                    <td className="rt mono">{money(Number(data.freight) + freightGst)}</td></tr>
+                ) : null}
                 <tr>
                   <th colSpan={7} className="rt">Order value incl. GST</th>
-                  <th className="rt mono">{money(fixing ? data.lines.reduce((a, l) => a + amount(l), 0) : data.po_value)}</th>
+                  <th className="rt mono">{money(fixing ? data.lines.reduce((a, l) => a + amount(l), (Number(fr) || 0) + freightGst) : data.po_value)}</th>
                 </tr>
               </tfoot>)}
             </table>

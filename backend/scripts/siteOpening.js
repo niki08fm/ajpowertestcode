@@ -23,8 +23,9 @@
  * writes site-opening-review.xlsx: every line, the item it matched and how,
  * whether it is on the BOQ, where it goes, what needs a decision, and the
  * nearest items for a line that matched nothing. Fill the two last columns:
- *   Use item   — an item code, NEW (add it to the master as a consumable) or
- *                SKIP; blank keeps the match
+ *   Use item   — an item's code or its exact name, NEW (the master's item if it
+ *                has one by this name, else added as a consumable) or SKIP;
+ *                blank keeps the match
  *   Use qty    — the quantity in the item's own unit, where the sheet's
  *                unit is not the item's (or OK to keep the sheet's number)
  *
@@ -77,7 +78,7 @@ function editDistance(a, b) {
   }
   return d[a.length][b.length];
 }
-const NO_MAKE = new Set(['', '-', '--', 'na', 'nil', 'none', 'reputed', 'any']);
+const NO_MAKE = new Set(['', '-', '--', 'na', 'nil', 'none', 'reputed', 'any', 'consumable', 'consumables']);
 
 function readSheet(file) {
   const wb = XLSX.readFile(file);
@@ -173,8 +174,8 @@ async function main() {
     const m = map.get(String(s.sl)) || { use: '', qty: '' };
     let it = null; let how = '';
     if (m.use && m.use !== 'NEW' && m.use !== 'SKIP') {
-      it = byCode.get(m.use); how = it ? 'chosen' : `no item ${m.use}`;
-    } else if (!m.use) {
+      it = byCode.get(m.use) || byNorm.get(normKey(m.use)); how = it ? 'chosen' : `no item ${m.use}`;
+    } else if (!m.use || m.use === 'NEW') {
       it = byNorm.get(normKey(s.name)); how = it ? 'same name' : '';
       if (!it) { it = byWords.get(wordKey(s.name)); how = it ? 'same words' : ''; }
       if (!it) { it = byBag.get(bagKey(s.name)); how = it ? 'same words, other order' : ''; }
@@ -191,7 +192,7 @@ async function main() {
     let goes; const need = [];
     if (m.use === 'SKIP') goes = 'left out';
     else if (!s.qty && useQty == null) { goes = 'left out'; need.push('no quantity'); }
-    else if (m.use === 'NEW') goes = 'site stock (new consumable)';
+    else if (m.use === 'NEW' && !it) goes = 'site stock (new consumable)';
     else if (!it) { goes = '?'; need.push(how.startsWith('no item') ? how : 'match an item, NEW or SKIP'); }
     else if (bl) goes = 'PRN + challan';
     else goes = CONSUMABLE_CATS.has(it.cat) || it.item_type === 'CONSUMABLE' ? 'site stock (consumable)' : 'site stock (not on the BOQ)';
@@ -224,6 +225,19 @@ async function main() {
   if (offMake.length) say(`Received in a make the BOQ does not list: ${offMake.length} lines (see Note)`);
   const newMakes = [...new Set(lines.filter((l) => l.makeNote.startsWith('new make')).map((l) => l.makeName))];
   if (newMakes.length) say(`New makes for the master: ${newMakes.join(', ')}`);
+  // what the system already has at this site: a sheet of everything received would count it twice
+  const [before, prior] = await Promise.all([
+    one(`SELECT COUNT(*) AS n, COUNT(DISTINCT item_id) AS items FROM stock_movements WHERE site_id = ? AND qty > 0`, [boq.site_id]),
+    many(`SELECT doc_no, dc_date, status FROM delivery_challans WHERE to_site_id = ? AND status <> 'CANCELLED' ORDER BY dc_date, id LIMIT 30`, [boq.site_id]),
+  ]);
+  if (Number(before.n) || prior.length) {
+    say(`ALREADY IN THE SYSTEM at this site: ${before.items} items received${prior.length ? `, challans ${prior.map((d) => `${d.doc_no} (${String(d.dc_date).slice(0, 10)}, ${d.status})`).join(', ')}` : ''}. If the sheet counts them too, they would be added twice.`);
+  } else say('Nothing is recorded at this site yet, so nothing is counted twice.');
+  if (open.length) {
+    say('');
+    for (const l of open) say(`SL ${l.sl} | ${l.name} | ${l.unit} ${l.qty} | ${l.makeName} | ${l.need.join('; ')}${l.near ? `\n     nearest: ${l.near}` : ''}`);
+    say('');
+  }
   say(`The review is in ${review}`);
   say('');
 
@@ -233,7 +247,7 @@ async function main() {
     if (!open.length && boq.status === 'LOCKED') say(`To load, run:\n  node scripts/siteOpening.js "${file}" --boq ${boqNo} --date ${date} --map "${mapFile || review}" --confirm ${word}`);
     await pool.end(); return;
   }
-  if (!['LOCKED'].includes(boq.status)) { say(`STOP: ${boq.doc_no} is ${boq.status}. A PRN stands on a locked BOQ: send it for approval first. Nothing was changed.`); process.exit(2); }
+  if (!['LOCKED'].includes(boq.status)) { say(`STOP: ${boq.doc_no} is ${boq.status}. A PRN stands on a locked BOQ: Planning locks it first (Lock BOQ on the site's page). Nothing was changed.`); process.exit(2); }
   if (open.length) { say(`STOP: ${open.length} lines still need a decision (see Needs in the review). Nothing was changed.`); process.exit(2); }
   const done = await one(`SELECT id FROM audit_log WHERE entity = 'SITE' AND entity_id = ? AND action = 'Opening at site' LIMIT 1`, [boq.site_id]);
   if (done) { say(`STOP: ${boq.site_name}'s opening is already recorded. Nothing was changed.`); process.exit(2); }

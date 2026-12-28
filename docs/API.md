@@ -225,7 +225,7 @@ can only go to a store, and be issued on from there.
 basic   = Σ rate × quantity
 less    = basic × discount%
 plus    = freight, charged on the whole consignment
-landed  = basic − discount + freight
+landed  = basic − discount + freight          (before GST; the freight's own GST rate is freight_gst)
 ```
 
 Discount and freight belong to the **quote**, not to a line — which is

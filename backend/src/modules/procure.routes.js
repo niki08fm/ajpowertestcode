@@ -460,7 +460,7 @@ async function cmpOut(id) {
     id: c.id, docNo: c.doc_no, branchId: c.branch_id, status: c.status === 'DRAFT' && plan ? 'RETURNED' : c.status, chosen: c.chosen_supplier_id,
     chosenName: c.chosen_name, reason: c.decided_note || '', plan, returnNote: ev[0]?.note || '', returnedBy: ev[0]?.name || '',
     items: items.map((it) => ({ key: k(it), itemId: it.item_id, makeId: it.make_id, qty: N(it.qty) })),
-    sups: sups.map((s) => ({ supplierId: s.supplier_id, disc: N(s.discount_pct), freight: N(s.freight), credit: N(s.credit_days), days: N(s.delivery_days) || 7,
+    sups: sups.map((s) => ({ supplierId: s.supplier_id, disc: N(s.discount_pct), freight: N(s.freight), freightGst: N(s.freight_gst), credit: N(s.credit_days), days: N(s.delivery_days) || 7,
       rates: Object.fromEntries(items.map((it) => [k(it), N(quotes.find((q) => q.comparison_item_id === it.id && q.comparison_supplier_id === s.id)?.rate) || null]).filter(([, v]) => v != null)) })),
   };
 }
@@ -508,6 +508,7 @@ const orderBody = z.object({
     supplierId: z.coerce.number().int().positive(),
     disc: z.coerce.number().min(0).max(100).default(0),
     freight: z.coerce.number().min(0).default(0),
+    freightGst: z.coerce.number().min(0).max(28).default(0),
     credit: z.coerce.number().int().min(0).max(365).default(30),
     days: z.coerce.number().int().min(0).max(365).default(7),
     rates: z.record(z.coerce.number().min(0)).default({}),
@@ -567,8 +568,8 @@ router.post('/orders', validate(orderBody), wrap(async (req, res) => {
     }
     for (const s of sups) {
       const r = await run(
-        `INSERT INTO comparison_suppliers (comparison_id, supplier_id, discount_pct, freight, credit_days, delivery_days, delivery_destination, quote_date)
-         VALUES (?, ?, ?, ?, ?, ?, 'STORE', CURDATE())`, [c.id, s.supplierId, s.disc, s.freight, s.credit, s.days], conn);
+        `INSERT INTO comparison_suppliers (comparison_id, supplier_id, discount_pct, freight, freight_gst, credit_days, delivery_days, delivery_destination, quote_date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'STORE', CURDATE())`, [c.id, s.supplierId, s.disc, s.freight, s.freightGst, s.credit, s.days], conn);
       for (const it of items) {
         const v = N(s.rates[it.key]);
         if (v > 0) await run(`INSERT INTO comparison_quotes (comparison_item_id, comparison_supplier_id, rate) VALUES (?, ?, ?)`, [ci.get(it.key), r.insertId, v], conn);
@@ -597,6 +598,7 @@ router.post('/orders', validate(orderBody), wrap(async (req, res) => {
 router.post('/orders/:id/place', validate(z.object({
   direct: z.record(z.boolean()).default({}),
   gst: z.record(z.coerce.number().min(0).max(28)).default({}),
+  freightGst: z.coerce.number().min(0).max(28).optional(),
   notes: z.string().trim().max(500).optional(),
   terms: TERMS.optional(),
 })), wrap(async (req, res) => {
@@ -610,6 +612,7 @@ router.post('/orders/:id/place', validate(z.object({
     const plan = { direct: Object.fromEntries(Object.entries(req.body.direct).filter(([, v]) => v)), gst: req.body.gst, notes: req.body.notes || '', days: N(cs?.delivery_days) || 7,
       terms: req.body.terms || termsFor(cs?.credit_days) };
     await run(`UPDATE comparisons SET plan_json = ? WHERE id = ?`, [JSON.stringify(plan), c.id], conn);
+    if (req.body.freightGst != null) await run(`UPDATE comparison_suppliers SET freight_gst = ? WHERE comparison_id = ? AND supplier_id = ?`, [req.body.freightGst, c.id, c.chosen_supplier_id], conn);
     const placed = await P.placeOrders(conn, c.id, req.user);
     await log(conn, { entity: 'COMPARISON', entityId: c.id, docNo: c.doc_no, action: 'Ordered', detail: placed.map((p) => p.docNo).join(', '), user: req.user });
     return placed;
@@ -640,7 +643,7 @@ async function orderList({ branchId, siteIds, key } = {}) {
   const b = branchId;
   const [reqs, pos] = await Promise.all([
     P.openRequests(null, { branchId: b }),
-    many(`SELECT v.*, po.comparison_id, po.freight, po.created_by, po.notes, u.name AS by_name, c.doc_no AS cmp_no, c.plan_json, d.location AS deliver_to_location
+    many(`SELECT v.*, po.comparison_id, po.created_by, po.notes, u.name AS by_name, c.doc_no AS cmp_no, c.plan_json, d.location AS deliver_to_location
             FROM v_po_status v JOIN purchase_orders po ON po.id = v.po_id LEFT JOIN users u ON u.id = po.created_by
             LEFT JOIN comparisons c ON c.id = po.comparison_id JOIN sites d ON d.id = v.deliver_to_id
            WHERE po.status <> 'CANCELLED' ${b ? 'AND po.branch_id = ?' : ''} ORDER BY po.po_date DESC, po.id DESC`, b ? [b] : []),
@@ -665,7 +668,7 @@ async function orderList({ branchId, siteIds, key } = {}) {
         qty: N(l.ordered_qty), rcv: N(l.received_qty), rate: N(l.rate), gst: N(l.gst_rate), total: N(l.total) }));
       const o = ls.reduce((a, l) => a + l.qty * (l.rate || 1), 0); const rv = ls.reduce((a, l) => a + Math.min(l.rcv, l.qty) * (l.rate || 1), 0);
       return { id: p.po_id, docNo: p.doc_no, status: p.status, placeId: p.deliver_to_id, place: p.deliver_to_name, placeKind: p.deliver_to_type, location: p.deliver_to_location,
-        date: iso(p.po_date), expected: iso(p.expected_date), value: N(p.po_value), freight: N(p.freight), by: p.by_name, notes: p.notes, lines: ls,
+        date: iso(p.po_date), expected: iso(p.expected_date), value: N(p.po_value), freight: N(p.freight), freightGst: N(p.freight_gst), by: p.by_name, notes: p.notes, lines: ls,
         pct: o ? Math.round(rv / o * 100) : 0, full: ls.every((l) => l.rcv >= l.qty - 0.0005), none: ls.every((l) => l.rcv < 0.0005),
         late: p.status === 'APPROVED' && iso(p.expected_date) < t && !ls.every((l) => l.rcv >= l.qty - 0.0005) };
     });
@@ -682,7 +685,7 @@ async function orderList({ branchId, siteIds, key } = {}) {
   if (key) list = list.filter((o) => o.key === key);
   for (const o of list) {
     o.group = GROUP[o.stage]; o.tag = STAGE[o.stage];
-    o.value = o.pos.length ? o.pos.reduce((a, p) => a + p.value + p.freight, 0) : 0;
+    o.value = o.pos.length ? o.pos.reduce((a, p) => a + p.value, 0) : 0;
     if (!o.pos.length && o.cmp) {
       const c = await one(`SELECT v.landed FROM comparisons c JOIN v_comparison_supplier v ON v.comparison_id = c.id AND v.supplier_id = c.chosen_supplier_id WHERE c.id = ?`, [o.cmp.id]);
       o.value = N(c?.landed);
@@ -804,7 +807,7 @@ router.get('/orders/:key/paper', wrap(async (req, res) => {
   const m = /^([CP])(\d+)$/.exec(req.params.key);
   if (!m) throw notFound('No such order');
   const pos = await many(
-    `SELECT po.id, po.doc_no, po.status, po.po_date, po.expected_date, po.freight, po.notes, po.terms_json, po.branch_id, po.supplier_id, po.comparison_id,
+    `SELECT po.id, po.doc_no, po.status, po.po_date, po.expected_date, po.freight, po.freight_gst, po.notes, po.terms_json, po.branch_id, po.supplier_id, po.comparison_id,
             s.id AS place_id, s.name AS place, s.site_type, s.location, s.billing_address, c.doc_no AS cmp_no,
             COALESCE(hu.name, ku.name) AS contact, COALESCE(hu.phone, ku.phone) AS contact_phone
        FROM purchase_orders po JOIN sites s ON s.id = po.deliver_to_id LEFT JOIN comparisons c ON c.id = po.comparison_id
@@ -822,7 +825,7 @@ router.get('/orders/:key/paper', wrap(async (req, res) => {
   const line = (l) => ({ itemId: l.item_id, code: l.item_code, name: l.item_name, make: l.make_name || null, uom: l.uom, qty: r3(l.ordered_qty), rate: N(l.rate),
     gstRate: N(l.gst_rate), basic: N(l.basic), gst: N(l.gst_amt), total: N(l.total), received: r3(l.received_qty), pending: r3(l.pending_qty) });
   const terms = (typeof f.terms_json === 'string' ? JSON.parse(f.terms_json) : f.terms_json) || termsFor(cs?.credit_days || sup.terms_days);
-  const places = pos.map((p) => ({ poId: p.id, docNo: p.doc_no, status: p.status, date: iso(p.po_date), due: iso(p.expected_date), freight: N(p.freight),
+  const places = pos.map((p) => ({ poId: p.id, docNo: p.doc_no, status: p.status, date: iso(p.po_date), due: iso(p.expected_date), freight: N(p.freight), freightGst: N(p.freight_gst),
     place: { id: p.place_id, name: p.place, store: p.site_type === 'STORE', address: p.billing_address || p.location || '', contact: p.contact, phone: p.contact_phone },
     lines: lines.filter((l) => l.po_id === p.id).map(line) }));
   // the whole order, item by item, across every location
@@ -848,7 +851,7 @@ router.get('/orders/:key/paper', wrap(async (req, res) => {
 router.get('/suppliers', wrap(async (req, res) => {
   const [sups, pos] = await Promise.all([
     many(`SELECT id, code, name, gstin, address, contact_name, contact_phone, terms_days, status FROM suppliers ORDER BY sort_key`),
-    many(`SELECT v.po_id, v.supplier_id, v.po_value, v.expected_date, v.pending_qty, po.freight,
+    many(`SELECT v.po_id, v.supplier_id, v.po_value, v.expected_date, v.pending_qty,
                  (SELECT MAX(g.receipt_date) FROM goods_receipts g WHERE g.po_id = v.po_id AND g.status = 'CONFIRMED') AS last_in
             FROM v_po_status v JOIN purchase_orders po ON po.id = v.po_id WHERE v.status = 'APPROVED'`),
   ]);
@@ -859,7 +862,7 @@ router.get('/suppliers', wrap(async (req, res) => {
     const late = ps.filter((p) => (N(p.pending_qty) <= 0.0005 ? p.expected_date && iso(p.last_in) > iso(p.expected_date) : p.expected_date && iso(p.expected_date) < t));
     return { id: s.id, code: s.code, name: s.name, gstin: s.gstin, city: (s.address || '').split(',').map((x) => x.trim()).filter(Boolean).pop() || '',
       contact: s.contact_name, phone: s.contact_phone, terms: N(s.terms_days), status: s.status,
-      n: ps.length, value: ps.reduce((a, p) => a + N(p.po_value) + N(p.freight), 0), late: late.length, open: ps.length - done.length,
+      n: ps.length, value: ps.reduce((a, p) => a + N(p.po_value), 0), late: late.length, open: ps.length - done.length,
       ontime: ps.length ? Math.round(((ps.length - late.length) / ps.length) * 100) : 0 };
   }));
 }));
