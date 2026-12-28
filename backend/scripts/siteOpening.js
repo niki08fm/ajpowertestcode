@@ -25,16 +25,18 @@
  * nearest items for a line that matched nothing. Fill the two last columns:
  *   Use item   — an item's code or its exact name, NEW (the master's item if it
  *                has one by this name, else added as a consumable) or SKIP;
- *                blank keeps the match
+ *                blank keeps the match; several with | between: the one on the BOQ
  *   Use qty    — the quantity in the item's own unit, where the sheet's
  *                unit is not the item's (or OK to keep the sheet's number)
  *
- * Pass 2 — the load (one transaction; the BOQ must be locked):
+ * With --map and nothing left to decide it asks for a typed LOAD and records it.
+ * Pass 2 without the question (one transaction; the BOQ must be locked):
  *   node scripts/siteOpening.js <sheet.xlsx> --boq BOQ/26-27/0006 --date 2026-12-12 \
  *     --map site-opening-review.xlsx --confirm OPEN-<database>
  */
 const fs = require('fs');
 const path = require('path');
+const readline = require('readline');
 const XLSX = require('xlsx');
 const { pool, one, many, run, tx } = require('../src/config/db');
 const env = require('../src/config/env');
@@ -44,6 +46,7 @@ const { log } = require('../src/lib/audit');
 
 const GENERAL = 'GENERAL';
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
+const ask = (q) => new Promise((ok) => { const rl = readline.createInterface({ input: process.stdin, output: process.stdout }); let said = ''; rl.on('close', () => ok(said)); rl.question(q, (a) => { said = a.trim(); rl.close(); }); });
 const say = (s = '') => process.stdout.write(`${s}\n`);
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const clean = (s) => String(s ?? '').replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
@@ -174,7 +177,9 @@ async function main() {
     const m = map.get(String(s.sl)) || { use: '', qty: '' };
     let it = null; let how = '';
     if (m.use && m.use !== 'NEW' && m.use !== 'SKIP') {
-      it = byCode.get(m.use) || byNorm.get(normKey(m.use)); how = it ? 'chosen' : `no item ${m.use}`;
+      // several, with | between: the one on this site's BOQ, else the first the master has
+      const some = m.use.split('|').map(clean).filter(Boolean).map((u) => byCode.get(u) || byNorm.get(normKey(u))).filter(Boolean);
+      it = some.find((x) => onBoq.has(Number(x.id))) || some[0]; how = it ? 'chosen' : `no item ${m.use}`;
     } else if (!m.use || m.use === 'NEW') {
       it = byNorm.get(normKey(s.name)); how = it ? 'same name' : '';
       if (!it) { it = byWords.get(wordKey(s.name)); how = it ? 'same words' : ''; }
@@ -238,13 +243,25 @@ async function main() {
     for (const l of open) say(`SL ${l.sl} | ${l.name} | ${l.unit} ${l.qty} | ${l.makeName} | ${l.need.join('; ')}${l.near ? `\n     nearest: ${l.near}` : ''}`);
     say('');
   }
+  // a line that was decided by hand and misses the BOQ, though the BOQ has something very like it
+  const doubt = lines.filter((l) => l.use && l.use !== 'SKIP' && !l.bl && l.goes !== 'left out').map((l) => [l, boqItems.map((i) => [i, likeness(l.name, i.name)]).sort((a, b) => b[1] - a[1])[0]]).filter(([, b]) => b && b[1] >= 0.7);
+  if (doubt.length) {
+    say('\nCHECK: these go to the site stock outside the BOQ, but the BOQ has an item much like them:');
+    for (const [l, b] of doubt) say(`     SL ${l.sl} ${l.name} (${l.unit} ${l.qty})  ~  ${b[0].code} ${b[0].name}`);
+    say('');
+  }
   say(`The review is in ${review}`);
   say('');
 
   const word = `OPEN-${dbName}`;
-  if (confirm !== word) {
+  let go = confirm === word;
+  if (!go && mapFile && !open.length && boq.status === 'LOCKED') {
+    const again = Number(before.n) || prior.length ? 'LOAD ON TOP' : 'LOAD';
+    go = await ask(`Type ${again} to record all of it at ${boq.site_name}, or press Enter to stop: `) === again;
+  }
+  if (!go) {
     say('Nothing was changed. This was the review.');
-    if (!open.length && boq.status === 'LOCKED') say(`To load, run:\n  node scripts/siteOpening.js "${file}" --boq ${boqNo} --date ${date} --map "${mapFile || review}" --confirm ${word}`);
+    if (boq.status !== 'LOCKED') say(`${boq.doc_no} is ${boq.status}: Planning locks it first (Lock BOQ on the site's page), then run this again.`);
     await pool.end(); return;
   }
   if (!['LOCKED'].includes(boq.status)) { say(`STOP: ${boq.doc_no} is ${boq.status}. A PRN stands on a locked BOQ: Planning locks it first (Lock BOQ on the site's page). Nothing was changed.`); process.exit(2); }
